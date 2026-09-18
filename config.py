@@ -1,0 +1,126 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Módulo de configuração centralizada da aplicação AstroTools.
+
+Suporta múltiplos ambientes (desenvolvimento, testes e produção) com valores
+por defeito seguros e leitura de variáveis de ambiente.
+"""
+
+import os
+from pathlib import Path
+
+# Directório base da aplicação (raiz do projecto)
+BASE_DIR = Path(__file__).resolve().parent
+
+
+def get_database_uri(database_path=None, database_url=None, base_dir=BASE_DIR):
+    """Calcula o URI do SQLAlchemy para SQLite de forma segura e agnóstica de SO."""
+    if database_url:
+        return database_url
+
+    path_str = database_path or os.getenv("DATABASE_PATH")
+    if not path_str:
+        # Predefinição: ficheiro instance/astrotools.db relativo à raiz do projecto
+        db_file = base_dir / "instance" / "astrotools.db"
+    else:
+        p = Path(path_str)
+        db_file = p if p.is_absolute() else base_dir / p
+
+    # Assegura que o directório pai da base de dados existe
+    db_file.parent.mkdir(parents=True, exist_ok=True)
+    return f"sqlite:///{db_file.as_posix()}"
+
+
+class Config:
+    """Configuração base comum a todos os ambientes."""
+
+    # Chave secreta da aplicação
+    SECRET_KEY = os.getenv("SECRET_KEY", "chave-secreta-padrao-desenvolvimento")
+
+    # Base de dados SQLite
+    SQLALCHEMY_DATABASE_URI = get_database_uri(
+        database_path=os.getenv("DATABASE_PATH"),
+        database_url=os.getenv("DATABASE_URL"),
+    )
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+
+    # Pastas de dados e carregamento de imagens
+    GALLERY_UPLOAD_FOLDER = os.getenv(
+        "GALLERY_UPLOAD_FOLDER", str(BASE_DIR / "uploads" / "gallery")
+    )
+    SEESTAR_IMPORT_PATH = os.getenv("SEESTAR_IMPORT_PATH", "")
+
+    # Astrometria e resolução de coordenadas
+    ASTROMETRY_API_KEY = os.getenv("ASTROMETRY_API_KEY", "")
+    ASTROMETRY_URL = os.getenv("ASTROMETRY_URL", "http://nova.astrometry.net/api/")
+
+    # Proxy Telescopius
+    TELESCOPIUS_BASE_URL = os.getenv("TELESCOPIUS_BASE_URL", "https://telescopius.com")
+
+    # Cópia de segurança remota (rclone)
+    RCLONE_REMOTE = os.getenv("RCLONE_REMOTE", "")
+    RCLONE_PATH = os.getenv("RCLONE_PATH", "")
+
+    # Resolução astrométrica local ASTAP
+    ASTAP_CLI_PATH = os.getenv("ASTAP_CLI_PATH", "/usr/bin/astap_cli")
+    ASTAP_CATALOG_PATH = os.getenv("ASTAP_CATALOG_PATH", "/opt/astap/d80")
+
+    # Configurações de rede e registo (logging)
+    HOST = os.getenv("HOST", "127.0.0.1")
+    PORT = int(os.getenv("PORT", "5000"))
+    LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+    DEBUG = False
+    TESTING = False
+
+
+class DevelopmentConfig(Config):
+    """Configuração destinada ao ambiente de desenvolvimento local (PC / WSL)."""
+
+    DEBUG = True
+    # Em desenvolvimento local, o host predefinido é 127.0.0.1
+    HOST = os.getenv("HOST", "127.0.0.1")
+
+
+class TestingConfig(Config):
+    """Configuração destinada à execução da suite de testes automatizados."""
+
+    TESTING = True
+    DEBUG = True
+    WTF_CSRF_ENABLED = False
+    # Base de dados em memória para isolamento total dos testes
+    SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
+
+
+class ProductionConfig(Config):
+    """Configuração destinada à execução em produção (Raspberry Pi 5 / Servidor)."""
+
+    DEBUG = False
+    TESTING = False
+    # Em produção na rede local, permite escutar em todas as interfaces se configurado
+    HOST = os.getenv("HOST", "0.0.0.0")
+
+    @classmethod
+    def init_app(cls, app):
+        """Validações estritas de segurança para o ambiente de produção."""
+        secret = os.getenv("SECRET_KEY")
+        chaves_inseguras = {
+            "chave-secreta-padrao-desenvolvimento",
+            "dev-secret-key",
+            "change-me-in-production",
+            "altere-esta-chave-em-producao",
+            "",
+            None,
+        }
+        if secret in chaves_inseguras:
+            raise ValueError(
+                "ERRO DE SEGURANÇA: É obrigatório definir uma variável de ambiente SECRET_KEY "
+                "segura e não predefinida para executar em ambiente de produção."
+            )
+
+
+# Dicionário mapeador de ambientes para seleção na Application Factory
+config_by_name = {
+    "development": DevelopmentConfig,
+    "testing": TestingConfig,
+    "production": ProductionConfig,
+    "default": DevelopmentConfig,
+}

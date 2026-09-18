@@ -1,11 +1,20 @@
 # SPDX-License-Identifier: GPL-2.0-only
-from flask import Flask
-from flask_sqlalchemy import SQLAlchemy
-from flask_migrate import Migrate
-from flask_login import LoginManager
-from flask_wtf.csrf import CSRFProtect
-from dotenv import load_dotenv
+"""Application Factory principal da aplicação AstroTools."""
+
+import logging
 import os
+import sqlite3
+
+from dotenv import load_dotenv
+from flask import Flask, jsonify, render_template, request
+from flask_login import LoginManager
+from flask_migrate import Migrate
+from flask_sqlalchemy import SQLAlchemy
+from flask_wtf.csrf import CSRFProtect
+from sqlalchemy import event, inspect
+from sqlalchemy.engine import Engine
+
+from config import config_by_name
 
 load_dotenv()
 
@@ -13,74 +22,151 @@ db = SQLAlchemy()
 migrate = Migrate()
 login_manager = LoginManager()
 csrf = CSRFProtect()
-login_manager.login_view = 'auth.login'
-login_manager.login_message = 'Por favor inicie sessão para aceder a esta página.'
-login_manager.login_message_category = 'info'
+
+login_manager.login_view = "auth.login"
+login_manager.login_message = "Por favor inicie sessão para aceder a esta página."
+login_manager.login_message_category = "info"
+
+
+@event.listens_for(Engine, "connect")
+def set_sqlite_pragma(dbapi_connection, connection_record):
+    """Garante a ativação da integridade referencial em todas as ligações SQLite."""
+    if isinstance(dbapi_connection, sqlite3.Connection):
+        cursor = dbapi_connection.cursor()
+        cursor.execute("PRAGMA foreign_keys=ON")
+        cursor.close()
 
 
 def get_config(key, default=None):
+    """Obtém um valor de configuração global a partir da tabela app_configs."""
     from app.models import AppConfig
-    config = AppConfig.query.filter_by(key=key).first()
-    return config.value if config else default
 
-def create_app():
+    try:
+        config = AppConfig.query.filter_by(key=key).first()
+        return config.value if config else default
+    except Exception:
+        return default
+
+
+def configure_logging(app):
+    """Configura o sistema de registo (logging) para saída em consola legível no journalctl."""
+    log_level_name = app.config.get("LOG_LEVEL", "INFO").upper()
+    log_level = getattr(logging, log_level_name, logging.INFO)
+
+    # Configura o logger do Flask se ainda não tiver manipuladores customizados
+    if not app.logger.handlers:
+        handler = logging.StreamHandler()
+        formatter = logging.Formatter(
+            "[%(asctime)s] %(levelname)s em %(name)s (%(module)s): %(message)s"
+        )
+        handler.setFormatter(formatter)
+        handler.setLevel(log_level)
+        app.logger.addHandler(handler)
+
+    app.logger.setLevel(log_level)
+
+
+def register_error_handlers(app):
+    """Regista gestores semânticos para erros HTTP comuns (404 e 500)."""
+
+    @app.errorhandler(404)
+    def page_not_found(e):
+        if request.is_json or request.path.startswith("/api"):
+            return jsonify({"error": "Recurso não encontrado", "code": 404}), 404
+        return render_template("errors/404.html"), 404
+
+    @app.errorhandler(500)
+    def internal_server_error(e):
+        app.logger.error(f"Erro interno de servidor: {e}")
+        if request.is_json or request.path.startswith("/api"):
+            return jsonify({"error": "Erro interno de servidor", "code": 500}), 500
+        return render_template("errors/500.html"), 500
+
+
+def create_app(config_name=None):
+    """Application Factory principal da aplicação AstroTools."""
+    if config_name is None:
+        config_name = os.getenv("APP_ENV", "development")
+
+    config_class = config_by_name.get(config_name, config_by_name["default"])
+
     app = Flask(__name__)
+    app.config.from_object(config_class)
 
-    app.config['SECRET_KEY'] = os.getenv('SECRET_KEY', 'dev-secret-key')
-    app.config['SQLALCHEMY_DATABASE_URI'] = os.getenv('DATABASE_URL', 'sqlite:///astrotools.db')
-    app.config['SQLALCHEMY_TRACK_MODIFICATIONS'] = False
+    # Executa validações adicionais de ambiente caso definidas
+    if hasattr(config_class, "init_app"):
+        config_class.init_app(app)
 
+    configure_logging(app)
     db.init_app(app)
-    
+
     with app.app_context():
-        # Carregar configs da DB
         try:
-            app.config['GALLERY_UPLOAD_FOLDER'] = get_config('GALLERY_UPLOAD_FOLDER', 'uploads/gallery')
-            app.config['SEESTAR_IMPORT_PATH'] = get_config('SEESTAR_IMPORT_PATH', '')
-            app.config['ASTROMETRY_API_KEY'] = get_config('ASTROMETRY_API_KEY', '')
-            app.config['ASTROMETRY_URL'] = get_config('ASTROMETRY_URL', 'http://nova.astrometry.net/api/')
-            app.config['TELESCOPIUS_BASE_URL'] = get_config('TELESCOPIUS_BASE_URL', 'https://telescopius.com')
-            app.config['RCLONE_REMOTE'] = get_config('RCLONE_REMOTE', '')
-            app.config['RCLONE_PATH'] = get_config('RCLONE_PATH', '')
+            inspector = inspect(db.engine)
+            if inspector.has_table("app_configs"):
+                app.config["GALLERY_UPLOAD_FOLDER"] = get_config(
+                    "GALLERY_UPLOAD_FOLDER", app.config.get("GALLERY_UPLOAD_FOLDER")
+                )
+                app.config["SEESTAR_IMPORT_PATH"] = get_config(
+                    "SEESTAR_IMPORT_PATH", app.config.get("SEESTAR_IMPORT_PATH")
+                )
+                app.config["ASTROMETRY_API_KEY"] = get_config(
+                    "ASTROMETRY_API_KEY", app.config.get("ASTROMETRY_API_KEY")
+                )
+                app.config["ASTROMETRY_URL"] = get_config(
+                    "ASTROMETRY_URL", app.config.get("ASTROMETRY_URL")
+                )
+                app.config["TELESCOPIUS_BASE_URL"] = get_config(
+                    "TELESCOPIUS_BASE_URL", app.config.get("TELESCOPIUS_BASE_URL")
+                )
+                app.config["RCLONE_REMOTE"] = get_config(
+                    "RCLONE_REMOTE", app.config.get("RCLONE_REMOTE")
+                )
+                app.config["RCLONE_PATH"] = get_config("RCLONE_PATH", app.config.get("RCLONE_PATH"))
         except Exception as e:
-            print(f"Aviso: Não foi possível carregar configurações da base de dados: {e}. Certifique-se de que a migração foi executada.")
+            app.logger.warning(
+                f"Aviso durante leitura de app_configs (modo inicial de migração): {e}"
+            )
 
-
-    from app import models
+    # Inicialização das extensões do ecossistema Flask
     migrate.init_app(app, db)
     login_manager.init_app(app)
     csrf.init_app(app)
 
+    # Processador de contexto para traduções
     @app.context_processor
     def inject_t():
         def t(key):
-            # Esta é uma implementação simples de tradução baseada em chaves, 
-            # seria ideal integrar com um sistema de i18n real.
             return key
+
         return dict(t=t)
 
-    from app.auth.routes import auth_bp
-    from app.gallery.routes import gallery_bp
+    # Registo modular dos Blueprints
     from app.astrometry.routes import astrometry_bp
-    from app.ephemeris.routes import ephemeris_bp
-    from app.telescopius.routes import telescopius_bp
+    from app.auth.routes import auth_bp
     from app.backup.routes import backup_bp
-    from app.dashboard.routes import dashboard_bp
     from app.config.routes import config_bp
+    from app.dashboard.routes import dashboard_bp
+    from app.ephemeris.routes import ephemeris_bp
+    from app.gallery.routes import gallery_bp
     from app.observations.routes import observations_bp
     from app.planner.routes import planner_bp
+    from app.telescopius.routes import telescopius_bp
     from app.weather.routes import weather_bp
 
-    app.register_blueprint(auth_bp, url_prefix='/auth')
-    app.register_blueprint(gallery_bp, url_prefix='/gallery')
-    app.register_blueprint(astrometry_bp, url_prefix='/astrometry')
-    app.register_blueprint(ephemeris_bp, url_prefix='/ephemeris')
-    app.register_blueprint(telescopius_bp, url_prefix='/telescopius')
-    app.register_blueprint(backup_bp, url_prefix='/backup')
-    app.register_blueprint(dashboard_bp, url_prefix='/')
-    app.register_blueprint(config_bp, url_prefix='/config')
-    app.register_blueprint(observations_bp, url_prefix='/observations')
-    app.register_blueprint(planner_bp, url_prefix='/planner')
-    app.register_blueprint(weather_bp, url_prefix='/weather')
+    app.register_blueprint(auth_bp, url_prefix="/auth")
+    app.register_blueprint(gallery_bp, url_prefix="/gallery")
+    app.register_blueprint(astrometry_bp, url_prefix="/astrometry")
+    app.register_blueprint(ephemeris_bp, url_prefix="/ephemeris")
+    app.register_blueprint(telescopius_bp, url_prefix="/telescopius")
+    app.register_blueprint(backup_bp, url_prefix="/backup")
+    app.register_blueprint(dashboard_bp, url_prefix="/")
+    app.register_blueprint(config_bp, url_prefix="/config")
+    app.register_blueprint(observations_bp, url_prefix="/observations")
+    app.register_blueprint(planner_bp, url_prefix="/planner")
+    app.register_blueprint(weather_bp, url_prefix="/weather")
+
+    # Registo de páginas semânticas de erro
+    register_error_handlers(app)
 
     return app

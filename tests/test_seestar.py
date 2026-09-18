@@ -1,13 +1,17 @@
 # SPDX-License-Identifier: GPL-2.0-only
+from unittest.mock import MagicMock, patch
+
 import pytest
-from unittest.mock import patch, MagicMock
+
 from app.seestar import SeestarController
+
 
 @pytest.fixture
 def seestar():
     return SeestarController(ip_address="192.168.1.100")
 
-@patch('requests.get')
+
+@patch("requests.get")
 def test_get_connected(mock_get, seestar):
     mock_response = MagicMock()
     mock_response.status_code = 200
@@ -18,7 +22,8 @@ def test_get_connected(mock_get, seestar):
     mock_get.assert_called_once()
     assert "telescope/0/connected" in mock_get.call_args[0][0]
 
-@patch('requests.get')
+
+@patch("requests.get")
 def test_get_status_connected(mock_get, seestar):
     # Mock para 5 chamadas _get:
     # 1. connected
@@ -33,26 +38,26 @@ def test_get_status_connected(mock_get, seestar):
         {"Value": 1.5, "ErrorNumber": 0},
         {"Value": 45.0, "ErrorNumber": 0},
     ]
-    
-    mock_get.side_effect = [
-        MagicMock(status_code=200, json=lambda r=r: r) for r in responses
-    ]
+
+    mock_get.side_effect = [MagicMock(status_code=200, json=lambda r=r: r) for r in responses]
 
     status = seestar.get_status()
     assert status is not None
-    assert status['connected'] is True
-    assert status['slewing'] is False
-    assert status['tracking'] is True
-    assert status['ra'] == 1.5
-    assert status['dec'] == 45.0
+    assert status["connected"] is True
+    assert status["slewing"] is False
+    assert status["tracking"] is True
+    assert status["ra"] == 1.5
+    assert status["dec"] == 45.0
     assert mock_get.call_count == 5
 
-@patch('app.seestar.SeestarController.get_connected', return_value=False)
+
+@patch("app.seestar.SeestarController.get_connected", return_value=False)
 def test_get_status_disconnected(mock_connected, seestar):
     status = seestar.get_status()
     assert status is None
 
-@patch('requests.put')
+
+@patch("requests.put")
 def test_slew_to_coordinates(mock_put, seestar):
     mock_response = MagicMock()
     mock_response.status_code = 200
@@ -63,8 +68,9 @@ def test_slew_to_coordinates(mock_put, seestar):
     assert success is True
     # Uma chamada para tracking, uma chamada para slewtocoordinatesasync
     assert mock_put.call_count == 2
-    
-@patch('requests.put')
+
+
+@patch("requests.put")
 def test_capture_image(mock_put, seestar):
     mock_response = MagicMock()
     mock_response.status_code = 200
@@ -76,7 +82,8 @@ def test_capture_image(mock_put, seestar):
     assert mock_put.call_count == 1
     assert "camera/0/startexposure" in mock_put.call_args[0][0]
 
-@patch('requests.put')
+
+@patch("requests.put")
 def test_abort_and_park(mock_put, seestar):
     mock_response = MagicMock()
     mock_response.status_code = 200

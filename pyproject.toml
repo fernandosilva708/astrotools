@@ -1,0 +1,49 @@
+[project]
+name = "astrotools"
+version = "0.2.0"
+description = "Plataforma de ferramentas astronómicas para observação, astrofotografia e controlo Seestar"
+readme = "README.md"
+requires-python = ">=3.11"
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+exclude = [
+    ".git",
+    "__pycache__",
+    "venv",
+    ".venv",
+    "instance",
+    "migrations",
+    "uploads",
+]
+
+[tool.ruff.lint]
+select = [
+    "E",   # pycodestyle erros
+    "W",   # pycodestyle avisos
+    "F",   # pyflakes
+    "I",   # isort
+    "B",   # flake8-bugbear
+    "UP",  # pyupgrade
+]
+ignore = [
+    "E501", # Linhas longas toleradas quando justificado
+    "B008", # Valores por defeito de funções
+    "B904", # raise ... from err em exceções simples
+]
+
+[tool.ruff.lint.isort]
+known-first-party = ["app", "config"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]
+filterwarnings = [
+    "ignore::DeprecationWarning:skyfield.*",
+    "ignore::DeprecationWarning:passlib.*",
+    "ignore::sqlalchemy.exc.LegacyAPIWarning",
+]
+
+[tool.pyrefly]
+# Configuração base do verificador de tipos Pyrefly

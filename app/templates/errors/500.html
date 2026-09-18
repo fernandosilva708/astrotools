@@ -1,0 +1,19 @@
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+{% extends "base.html" %}
+
+{% block title %}Erro de Servidor (500) - AstroTools{% endblock %}
+
+{% block content %}
+<article style="text-align: center; max-width: 650px; margin: 3rem auto; padding: 2.5rem 1.5rem;">
+    <header>
+        <hgroup>
+            <h1>⚡ 500</h1>
+            <p><strong>Perturbação no Sinal do Observatório</strong></p>
+        </hgroup>
+    </header>
+    <p>Ocorreu uma falha interna inesperada durante o processamento do pedido. Os detalhes foram enviados para o registo do sistema (consulte <code>journalctl</code> se estiver na Raspberry Pi).</p>
+    <footer>
+        <a href="{{ url_for('dashboard.index') }}" role="button" class="contrast">Voltar ao Painel Principal</a>
+    </footer>
+</article>
+{% endblock %}

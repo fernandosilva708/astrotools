@@ -1,35 +1,195 @@
+/* SPDX-License-Identifier: GPL-2.0-only */
+/* AstroTools - Estilos Customizados e Tokens de Design Semânticos */
+
 :root {
-  --pico-primary: #007bff;
+    --pico-primary: #007bff;
+    --at-accent-blue: #0d6efd;
+    --at-nav-bg: rgba(20, 24, 33, 0.95);
+    --at-focus-ring: 0 0 0 3px rgba(13, 110, 253, 0.45);
+    --at-transition-base: 0.2s ease-in-out;
 }
 
-/* Alertas customizados baseados nas cores do Pico */
+/* Link de acessibilidade para navegação por teclado */
+.skip-link {
+    position: absolute;
+    top: -100px;
+    left: 1rem;
+    background: var(--pico-primary);
+    color: #fff;
+    padding: 0.5rem 1rem;
+    border-radius: var(--pico-border-radius);
+    z-index: 9999;
+    text-decoration: none;
+    font-weight: bold;
+    transition: top var(--at-transition-base);
+}
+
+.skip-link:focus {
+    top: 1rem;
+    box-shadow: var(--at-focus-ring);
+}
+
+/* Melhoria no anel de foco para conformidade com normas de acessibilidade (WCAG) */
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible {
+    outline: 2px solid var(--pico-primary) !important;
+    outline-offset: 2px !important;
+}
+
+/* Alertas semânticos estilizados */
 .alert {
-    padding: 1rem;
-    margin-bottom: 1rem;
+    padding: 0.85rem 1.15rem;
+    margin-bottom: 1.25rem;
     border-radius: var(--pico-border-radius);
     border: 1px solid transparent;
+    font-size: 0.95rem;
 }
 
 .alert-success {
     color: var(--pico-ins-color);
-    background-color: rgba(56, 142, 60, 0.1);
-    border-color: var(--pico-ins-color);
+    background-color: rgba(56, 142, 60, 0.12);
+    border-color: rgba(56, 142, 60, 0.35);
 }
 
 .alert-danger, .alert-error {
     color: var(--pico-del-color);
-    background-color: rgba(211, 47, 47, 0.1);
-    border-color: var(--pico-del-color);
+    background-color: rgba(211, 47, 47, 0.12);
+    border-color: rgba(211, 47, 47, 0.35);
 }
 
 .alert-warning {
     color: #f57c00;
-    background-color: rgba(245, 124, 0, 0.1);
-    border-color: #f57c00;
+    background-color: rgba(245, 124, 0, 0.12);
+    border-color: rgba(245, 124, 0, 0.35);
 }
 
 .alert-info {
     color: var(--pico-primary);
-    background-color: rgba(0, 123, 255, 0.1);
-    border-color: var(--pico-primary);
+    background-color: rgba(0, 123, 255, 0.12);
+    border-color: rgba(0, 123, 255, 0.35);
+}
+
+/* Barra de navegação responsiva mobile-first */
+.site-header {
+    margin-bottom: 1.5rem;
+}
+
+.nav-container {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    position: relative;
+}
+
+.brand-section {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+}
+
+.mobile-nav-toggle {
+    display: none;
+    background: transparent;
+    border: 1px solid var(--pico-muted-border-color);
+    color: var(--pico-color);
+    font-size: 1.35rem;
+    padding: 0.35rem 0.65rem;
+    border-radius: var(--pico-border-radius);
+    cursor: pointer;
+    line-height: 1;
+}
+
+.nav-menu {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+    list-style: none;
+    margin: 0;
+    padding: 0;
+}
+
+.nav-menu li {
+    padding: 0;
+    margin: 0;
+}
+
+.nav-menu a {
+    padding: 0.35rem 0.55rem;
+    font-size: 0.92rem;
+    white-space: nowrap;
+    text-decoration: none;
+    border-radius: var(--pico-border-radius);
+    transition: background-color var(--at-transition-base);
+}
+
+.nav-menu a:hover {
+    background-color: var(--pico-primary-background);
+}
+
+/* Otimização responsiva para ecrãs menores (< 1024px) */
+@media (max-width: 1024px) {
+    .mobile-nav-toggle {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .nav-menu {
+        display: none;
+        flex-direction: column;
+        align-items: stretch;
+        width: 100%;
+        margin-top: 0.75rem;
+        padding: 0.75rem;
+        background-color: var(--pico-card-background-color);
+        border: 1px solid var(--pico-muted-border-color);
+        border-radius: var(--pico-border-radius);
+        gap: 0.35rem;
+    }
+
+    .nav-menu.is-open {
+        display: flex;
+    }
+
+    .nav-menu a {
+        display: block;
+        padding: 0.65rem 0.85rem;
+        font-size: 1rem;
+    }
+}
+
+/* Envolvente de tabela responsiva */
+.table-responsive {
+    width: 100%;
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    margin-bottom: 1.25rem;
+}
+
+/* Estados vazios (Empty States) */
+.empty-state {
+    text-align: center;
+    padding: 3rem 1.5rem;
+    border: 1px dashed var(--pico-muted-border-color);
+    border-radius: var(--pico-border-radius);
+    margin: 1.5rem 0;
+}
+
+.empty-state-icon {
+    font-size: 2.5rem;
+    margin-bottom: 0.5rem;
+}
+
+/* Respeito pela preferência de redução de animação (Acessibilidade) */
+@media (prefers-reduced-motion: reduce) {
+    *, ::before, ::after {
+        animation-duration: 0.001ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.001ms !important;
+    }
 }

@@ -1,6 +1,6 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 <!DOCTYPE html>
-<html lang="pt-br">
+<html lang="pt-PT">
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -14,12 +14,21 @@
     {% block head %}{% endblock %}
 </head>
 <body>
-    <main class="container">
-        <nav>
-            <ul>
-                <li><a href="{{ url_for('dashboard.index') }}"><img src="{{ url_for('static', filename='img/logo.png') }}" alt="AstroTools" style="height: 50px;"></a></li>
-            </ul>
-            <ul>
+    <a href="#main-content" class="skip-link">Saltar para o conteúdo principal</a>
+
+    <header class="container site-header">
+        <nav class="nav-container" aria-label="Navegação Principal">
+            <div class="brand-section">
+                <a href="{{ url_for('dashboard.index') }}" aria-label="Página inicial do AstroTools">
+                    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="AstroTools" style="height: 48px; width: auto;">
+                </a>
+            </div>
+
+            <button class="mobile-nav-toggle" id="mobileNavToggle" aria-expanded="false" aria-controls="mainNavMenu" aria-label="Alternar menu de navegação">
+                <span aria-hidden="true">☰</span>
+            </button>
+
+            <ul class="nav-menu" id="mainNavMenu">
                 <li><a href="{{ url_for('dashboard.index') }}" data-i18n="nav_dashboard">Dashboard</a></li>
                 <li><a href="{{ url_for('gallery.index') }}" data-i18n="nav_gallery">Galeria</a></li>
                 <li><a href="{{ url_for('observations.index') }}" data-i18n="nav_observations">Observações</a></li>
@@ -36,7 +45,7 @@
                 {% endif %}
                 <li>
                     <details class="dropdown">
-                      <summary aria-haspopup="listbox" role="link" class="secondary" style="padding: 0.5rem;">🌐</summary>
+                      <summary aria-haspopup="listbox" role="link" class="secondary" style="padding: 0.35rem 0.65rem;" aria-label="Selecionar Idioma">🌐</summary>
                       <ul role="listbox">
                         <li><a href="#" onclick="setLanguage('pt'); return false;">Português</a></li>
                         <li><a href="#" onclick="setLanguage('en'); return false;">English</a></li>
@@ -48,18 +57,46 @@
                 </li>
             </ul>
         </nav>
+    </header>
 
+    <main class="container" id="main-content">
         <section>
             {% with messages = get_flashed_messages(with_categories=true) %}
                 {% for category, message in messages %}
                     {% set cat = 'danger' if category in ['error', 'danger'] else category %}
-                    <div class="alert alert-{{ cat }}">{{ message }}</div>
+                    <div class="alert alert-{{ cat }}" role="alert">{{ message }}</div>
                 {% endfor %}
             {% endwith %}
 
             {% block content %}{% endblock %}
         </section>
     </main>
+
+    <script>
+        // Gestão semântica e acessível do menu móvel
+        document.addEventListener('DOMContentLoaded', function() {
+            var toggleBtn = document.getElementById('mobileNavToggle');
+            var navMenu = document.getElementById('mainNavMenu');
+
+            if (toggleBtn && navMenu) {
+                toggleBtn.addEventListener('click', function() {
+                    var isOpen = navMenu.classList.toggle('is-open');
+                    toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+                    toggleBtn.querySelector('span').textContent = isOpen ? '✕' : '☰';
+                });
+
+                // Fecha o menu ao pressionar a tecla Escape
+                document.addEventListener('keydown', function(event) {
+                    if (event.key === 'Escape' && navMenu.classList.contains('is-open')) {
+                        navMenu.classList.remove('is-open');
+                        toggleBtn.setAttribute('aria-expanded', 'false');
+                        toggleBtn.querySelector('span').textContent = '☰';
+                        toggleBtn.focus();
+                    }
+                });
+            }
+        });
+    </script>
 
     {% block scripts %}{% endblock %}
 </body>

@@ -1,71 +1,95 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-2.0-only
-set -e
+set -euo pipefail
 
-# AstroTools - Setup para Raspberry Pi / Linux
+# AstroTools - Script de preparação de ambiente para Raspberry Pi 5 / WSL Debian
 # Executar: chmod +x setup.sh && ./setup.sh
 
-echo "--- AstroTools: Iniciando configuração para Raspberry Pi ---"
+echo "========================================================"
+echo "🔭 AstroTools: Preparação de Ambiente (Linux / RPi 5)"
+echo "========================================================"
 
-# 1. Instalar dependências do sistema
-echo "Instalando dependências do sistema..."
+# 1. Instalar dependências do sistema operativo (Debian / Raspberry Pi OS)
+echo "📦 [1/5] A verificar e instalar dependências do sistema via APT..."
 sudo apt-get update
-sudo apt-get install -y python3-venv python3-dev python3-pip build-essential libffi-dev libssl-dev rclone libopenjp2-7 libtiff6 libjpeg-dev libopenblas-dev wget unzip
+sudo apt-get install -y \
+    python3-venv \
+    python3-dev \
+    python3-pip \
+    build-essential \
+    libffi-dev \
+    libssl-dev \
+    rclone \
+    libopenjp2-7 \
+    libtiff6 \
+    libjpeg-dev \
+    libopenblas-dev \
+    wget \
+    unzip \
+    rsync
 
-# 1.1 Instalar ASTAP CLI e Catálogo
-echo "Instalando ASTAP CLI e catálogo D80..."
-sudo apt-get install -y astap-cli || echo "Aviso: Não foi possível instalar astap-cli via apt, poderá ser necessário instalar manualmente."
+# 1.1 Resolução astrométrica local (ASTAP e catálogo D80)
+echo "🌌 [1.1] A verificar ASTAP CLI..."
+if ! command -v astap_cli &> /dev/null; then
+    sudo apt-get install -y astap-cli || echo "⚠️ Aviso: Pacote astap-cli não disponível via apt no repositório atual."
+fi
 
-# Instalar catálogo D80 (copiar da pasta local)
-echo "Instalando catálogo D80..."
-sudo mkdir -p /opt/astap/d80
+# Instalação opcional do catálogo D80 se fornecido na pasta local
 if [ -d "D80" ]; then
+    echo "📁 A configurar catálogo estelar D80 em /opt/astap/d80..."
+    sudo mkdir -p /opt/astap/d80
     sudo cp -r D80/* /opt/astap/d80/
 fi
 
-# 2. Criar e configurar o .env
-echo "Configurando .env..."
+# 2. Configurar ficheiro de ambiente .env
+echo "⚙️ [2/5] A configurar variáveis de ambiente..."
 if [ ! -f .env ]; then
     cp .env.example .env
-    echo "Ficheiro .env criado a partir de .env.example."
+    echo "✅ Ficheiro .env criado com sucesso a partir de .env.example."
+    echo "   Por favor, configure as suas credenciais no ficheiro .env antes de executar em produção."
 else
-    echo "Ficheiro .env já existe."
+    echo "ℹ️  O ficheiro .env já existe, mantido inalterado."
 fi
 
-# 3. Criar e ativar ambiente virtual
-echo "Configurando ambiente virtual Python (venv)..."
-if [ -d "venv" ]; then
-    echo "Removendo venv antigo para garantir integridade..."
-    rm -rf venv
+# 3. Criar ou ativar o ambiente virtual Python (sem apagar dados existentes)
+echo "🐍 [3/5] A preparar ambiente virtual Python (venv)..."
+if [ ! -d "venv" ]; then
+    python3 -m venv venv
+    echo "✅ Ambiente virtual venv criado com sucesso."
+else
+    echo "ℹ️  Ambiente virtual venv existente detetado, mantendo a integridade dos pacotes."
 fi
 
-# Tentar criar venv. Em algumas distros, o venv não traz o pip por defeito.
-python3 -m venv venv || { echo "Erro ao criar venv"; exit 1; }
+# Activação do venv
 source venv/bin/activate
 
-# Garantir que o pip existe dentro do venv
-if ! python3 -m pip --version > /dev/null 2>&1; then
-    echo "Pip não encontrado no venv, tentando instalar..."
-    curl -sS https://bootstrap.pypa.io/get-pip.py | python3
-fi
-
-# 3. Instalar dependências Python
-echo "Instalando dependências Python (isto pode demorar no Pi 2)..."
+# 4. Instalar dependências Python
+echo "📥 [4/5] A instalar dependências Python de produção e desenvolvimento..."
 python3 -m pip install --upgrade pip
 python3 -m pip install -r requirements.txt
+if [ -f "requirements-dev.txt" ]; then
+    python3 -m pip install -r requirements-dev.txt
+fi
 
-# 4. Criar estrutura de diretórios
-echo "Criando pastas de sistema..."
-mkdir -p uploads/gallery
-mkdir -p instance
+# 5. Criar directórios persistentes e inicializar base de dados
+echo "💾 [5/5] A inicializar pastas e base de dados SQLite..."
+mkdir -p uploads/gallery uploads/avatars instance
 
-# 5. Inicializar base de dados
-echo "Inicializando base de dados..."
-export FLASK_APP=run.py
-flask db upgrade
-python3 seed_db.py
+# Executa migrações ou inicialização segura
+export FLASK_APP=wsgi.py
+if [ -d "migrations" ]; then
+    flask db upgrade || python3 scripts/init-db.py --seed
+else
+    python3 scripts/init-db.py --seed
+fi
 
-echo "--- Configuração concluída com sucesso! ---"
-echo "Para iniciar o servidor, execute:"
-echo "source venv/bin/activate"
-echo "gunicorn -c gunicorn_config.py run:app"
+echo "========================================================"
+echo "🎉 Configuração concluída com sucesso!"
+echo "========================================================"
+echo "Para iniciar em modo de desenvolvimento local:"
+echo "  source venv/bin/activate"
+echo "  python run.py"
+echo ""
+echo "Para iniciar com Gunicorn em produção:"
+echo "  source venv/bin/activate"
+echo "  gunicorn -c gunicorn_config.py wsgi:app"

@@ -78,9 +78,9 @@
                 <tbody>
                     {% for obs in recent_observations %}
                     <tr>
-                        <td><small>{{ obs.observed_at.strftime('%d/%m') }}</small></td>
+                        <td><small>{{ obs.observed_at.strftime('%d/%m') if obs.observed_at else '—' }}</small></td>
                         <td><strong>{{ obs.target }}</strong></td>
-                        <td><small>{{ obs.notes|truncate(50) }}</small></td>
+                        <td><small>{{ obs.notes|truncate(50) if obs.notes else '—' }}</small></td>
                     </tr>
                     {% endfor %}
                 </tbody>

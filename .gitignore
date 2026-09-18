@@ -15,6 +15,10 @@ build/
 instance/
 astrotools.db
 *.db
+*.bak
+
+# Ephemeris binary data
+*.bsp
 
 # Uploads (user data, not code)
 uploads/

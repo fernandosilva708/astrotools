@@ -1,0 +1,92 @@
+# SPDX-License-Identifier: GPL-2.0-only
+import io
+
+from app import db
+from app.models import GalleryImage, User
+
+
+def create_user(app, username, email, password="password123"):
+    """Helper para criar um utilizador na base de testes."""
+    with app.app_context():
+        user = User(username=username, email=email)
+        user.set_password(password)
+        db.session.add(user)
+        db.session.commit()
+        return user.id
+
+
+def test_gallery_upload_valid_and_invalid_extensions(client, app):
+    """Testa a validação estrita de extensões no upload da galeria."""
+    user_id = create_user(app, "astro1", "astro1@example.com")
+    client.post("/auth/login", data={"username": "astro1", "password": "password123"})
+
+    # 1. Upload com extensão inválida (.exe)
+    invalid_file = (io.BytesIO(b"dummy content"), "malicioso.exe")
+    resp = client.post(
+        "/gallery/upload", data={"image": invalid_file, "title": "Tentativa"}, follow_redirects=True
+    )
+    assert (
+        b"Extens\xc3\xa3o de ficheiro n\xc3\xa3o permitida" in resp.data
+        or b"permitida" in resp.data
+    )
+
+    with app.app_context():
+        assert GalleryImage.query.filter_by(user_id=user_id).count() == 0
+
+    # 2. Upload com extensão válida (.jpg)
+    valid_file = (io.BytesIO(b"\xff\xd8\xff\xe0..."), "foto_lua.jpg")
+    resp = client.post(
+        "/gallery/upload", data={"image": valid_file, "title": "Lua Cheia"}, follow_redirects=True
+    )
+    assert resp.status_code == 200
+    with app.app_context():
+        img = GalleryImage.query.filter_by(user_id=user_id).first()
+        assert img is not None
+        assert img.title == "Lua Cheia"
+
+
+def test_gallery_idor_protection(client, app):
+    """Testa a proteção contra IDOR: um utilizador não pode aceder nem apagar imagens de outro."""
+    u1_id = create_user(app, "vitima", "vitima@example.com")
+    create_user(app, "invasor", "invasor@example.com")
+
+    # Criar imagem pertencente à vitima
+    with app.app_context():
+        img = GalleryImage(
+            filename="nebulosa_orion.jpg",
+            title="M42 Orion",
+            filepath="/tmp/fake_m42.jpg",
+            user_id=u1_id,
+        )
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    # Iniciar sessão com o utilizador invasor
+    client.post("/auth/login", data={"username": "invasor", "password": "password123"})
+
+    # 1. Tentar visualizar detalhes da imagem da vitima -> deve devolver 403 Forbidden
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 403
+
+    # 2. Tentar eliminar a imagem da vitima -> deve devolver 403 Forbidden
+    resp = client.post(f"/gallery/delete/{img_id}")
+    assert resp.status_code == 403
+
+    # Garantir que a imagem continua intacta na base de dados
+    with app.app_context():
+        assert db.session.get(GalleryImage, img_id) is not None
+
+    # Iniciar sessão com a vitima e verificar que tem acesso legítimo
+    client.get("/auth/logout")
+    client.post("/auth/login", data={"username": "vitima", "password": "password123"})
+
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    assert b"M42 Orion" in resp.data
+
+    # Eliminar validamente
+    resp = client.post(f"/gallery/delete/{img_id}", follow_redirects=True)
+    assert resp.status_code == 200
+    with app.app_context():
+        assert db.session.get(GalleryImage, img_id) is None

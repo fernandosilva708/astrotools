@@ -1,0 +1,40 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Ficheiro de unidade systemd para a aplicação web AstroTools na Raspberry Pi 5
+#
+# Instruções de instalação:
+# 1. Copiar este ficheiro para o directório do systemd:
+#    sudo cp systemd/astrotools.service /etc/systemd/system/astrotools.service
+# 2. Recarregar o daemon do systemd:
+#    sudo systemctl daemon-reload
+# 3. Ativar o arranque automático no arranque do sistema:
+#    sudo systemctl enable astrotools.service
+# 4. Iniciar o serviço:
+#    sudo systemctl start astrotools.service
+# 5. Consultar estado e registos:
+#    sudo systemctl status astrotools.service
+#    journalctl -u astrotools.service -f
+
+[Unit]
+Description=AstroTools - Plataforma Web para Astronomia Amadora e Controlo Seestar
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=notify
+User=pi
+Group=pi
+WorkingDirectory=/home/pi/astrotools
+EnvironmentFile=/home/pi/astrotools/.env
+
+# Execução com Gunicorn a partir do ambiente virtual
+ExecStart=/home/pi/astrotools/venv/bin/gunicorn -c gunicorn_config.py wsgi:app
+ExecReload=/bin/kill -s HUP $MAINPID
+
+Restart=on-failure
+RestartSec=5s
+KillMode=mixed
+TimeoutStopSec=30
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target

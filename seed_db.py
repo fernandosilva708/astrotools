@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
+
 from app import create_app, db
-from app.models import User, Location
-from sqlalchemy.exc import IntegrityError
+from app.models import Location, User
+
 
 def seed():
     app = create_app()
@@ -10,7 +11,7 @@ def seed():
         username = "xx2"
         password = "xx2"
         email = "xx2@example.com"
-        
+
         user = User.query.filter_by(username=username).first()
         if not user:
             user = User(username=username, email=email)
@@ -38,7 +39,7 @@ def seed():
             {"name": "Funchal (Madeira)", "lat": 32.6500, "lon": -16.9080, "elev": 98},
             {"name": "Ponta Delgada (Açores)", "lat": 37.7412, "lon": -25.6756, "elev": 45},
             {"name": "Observatório Alqueva", "lat": 38.2667, "lon": -7.5333, "elev": 200},
-            {"name": "Serra da Estrela (Torre)", "lat": 40.3218, "lon": -7.6129, "elev": 1993}
+            {"name": "Serra da Estrela (Torre)", "lat": 40.3218, "lon": -7.6129, "elev": 1993},
         ]
 
         default_loc = None
@@ -50,7 +51,7 @@ def seed():
                     latitude=loc_info["lat"],
                     longitude=loc_info["lon"],
                     elevation=loc_info["elev"],
-                    user_id=user.id
+                    user_id=user.id,
                 )
                 db.session.add(loc)
                 db.session.commit()
@@ -62,7 +63,7 @@ def seed():
                 loc.elevation = loc_info["elev"]
                 db.session.commit()
                 print(f"Localização {loc.name} atualizada com dados precisos.")
-            
+
             if loc_info.get("is_default"):
                 default_loc = loc
 
@@ -73,18 +74,78 @@ def seed():
 
         # 3. Adicionar objetos celestes do catálogo (DSOs e Estrelas)
         from app.models import CelestialObject
-        
+
         objects_data = [
-            {"name": "M31", "ra": 0.712, "dec": 41.269, "category": "DSO", "description": "Galáxia de Andromeda"},
-            {"name": "M42", "ra": 5.588, "dec": -5.391, "category": "DSO", "description": "Nebulosa de Orion"},
-            {"name": "M45", "ra": 3.790, "dec": 24.117, "category": "DSO", "description": "Pleiades"},
-            {"name": "M13", "ra": 16.695, "dec": 36.460, "category": "DSO", "description": "Enxame de Hércules"},
-            {"name": "M51", "ra": 13.498, "dec": 47.195, "category": "DSO", "description": "Galáxia do Remoinho"},
-            {"name": "M81", "ra": 9.926, "dec": 69.065, "category": "DSO", "description": "Galáxia de Bode"},
-            {"name": "M27", "ra": 19.993, "dec": 22.721, "category": "DSO", "description": "Nebulosa do Haltere"},
-            {"name": "M57", "ra": 18.885, "dec": 33.029, "category": "DSO", "description": "Nebulosa do Anel"},
-            {"name": "M44", "ra": 8.667, "dec": 19.667, "category": "DSO", "description": "Enxame da Colmeia"},
-            {"name": "Polaris", "ra": 2.530, "dec": 89.264, "category": "Star", "description": "Estrela Polar"}
+            {
+                "name": "M31",
+                "ra": 0.712,
+                "dec": 41.269,
+                "category": "DSO",
+                "description": "Galáxia de Andromeda",
+            },
+            {
+                "name": "M42",
+                "ra": 5.588,
+                "dec": -5.391,
+                "category": "DSO",
+                "description": "Nebulosa de Orion",
+            },
+            {
+                "name": "M45",
+                "ra": 3.790,
+                "dec": 24.117,
+                "category": "DSO",
+                "description": "Pleiades",
+            },
+            {
+                "name": "M13",
+                "ra": 16.695,
+                "dec": 36.460,
+                "category": "DSO",
+                "description": "Enxame de Hércules",
+            },
+            {
+                "name": "M51",
+                "ra": 13.498,
+                "dec": 47.195,
+                "category": "DSO",
+                "description": "Galáxia do Remoinho",
+            },
+            {
+                "name": "M81",
+                "ra": 9.926,
+                "dec": 69.065,
+                "category": "DSO",
+                "description": "Galáxia de Bode",
+            },
+            {
+                "name": "M27",
+                "ra": 19.993,
+                "dec": 22.721,
+                "category": "DSO",
+                "description": "Nebulosa do Haltere",
+            },
+            {
+                "name": "M57",
+                "ra": 18.885,
+                "dec": 33.029,
+                "category": "DSO",
+                "description": "Nebulosa do Anel",
+            },
+            {
+                "name": "M44",
+                "ra": 8.667,
+                "dec": 19.667,
+                "category": "DSO",
+                "description": "Enxame da Colmeia",
+            },
+            {
+                "name": "Polaris",
+                "ra": 2.530,
+                "dec": 89.264,
+                "category": "Star",
+                "description": "Estrela Polar",
+            },
         ]
 
         for obj_info in objects_data:
@@ -95,7 +156,7 @@ def seed():
                     ra=obj_info["ra"],
                     dec=obj_info["dec"],
                     category=obj_info["category"],
-                    description=obj_info["description"]
+                    description=obj_info["description"],
                 )
                 db.session.add(obj)
                 db.session.commit()
@@ -108,6 +169,6 @@ def seed():
                 db.session.commit()
                 print(f"Objeto {obj.name} atualizado.")
 
+
 if __name__ == "__main__":
     seed()
-
