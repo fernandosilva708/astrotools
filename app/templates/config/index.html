@@ -43,11 +43,33 @@
             <input type="password" name="new_password">
         </label>
         
-        <h3 data-i18n="config_apis_backup">APIs & Backup</h3>
-        <label>
-            <span data-i18n="config_api_astrometry">Astrometry.net API Key</span>
-            <input type="text" name="astrometry_key" value="{{ current_user.astrometry_api_key or '' }}">
-        </label>
+        <h3 data-i18n="config_apis_backup">APIs & Integrações</h3>
+        
+        <!-- Secção Astrometry.net com Mascaramento e Teste de Ligação -->
+        <div style="background: var(--pico-card-background-color); padding: 1rem; border-radius: var(--pico-border-radius); margin-bottom: 1.5rem; border: 1px solid var(--pico-muted-border-color);">
+            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+                <strong data-i18n="config_api_astrometry">Astrometry.net API Key</strong>
+                {% if is_astrometry_configured %}
+                    <mark style="background-color: var(--pico-ins-color, #2e7d32); color: #fff; font-size: 0.8rem;">Configurada</mark>
+                {% else %}
+                    <mark style="background-color: var(--pico-del-color, #c62828); color: #fff; font-size: 0.8rem;">Não configurada</mark>
+                {% endif %}
+            </div>
+            
+            <label>
+                <span style="font-size: 0.85rem; color: var(--pico-muted-color);">Chave de API (guardada de forma encriptada na base de dados):</span>
+                <input type="text" name="astrometry_key" value="{{ masked_astrometry_key }}" placeholder="Introduza a chave de API (ex: vldbxyzw...)" autocomplete="off">
+            </label>
+            
+            <div style="display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap;">
+                <button type="button" id="btn-test-astrometry" class="outline secondary" style="margin-bottom: 0; padding: 0.3rem 0.8rem; font-size: 0.85rem;" onclick="testAstrometryKey()">Testar Ligação</button>
+                {% if is_astrometry_configured %}
+                <button type="submit" name="action" value="remove_astrometry_key" class="outline secondary" style="margin-bottom: 0; padding: 0.3rem 0.8rem; font-size: 0.85rem; color: var(--pico-del-color);" onclick="return confirm('Tem a certeza que deseja remover a chave da API do Astrometry.net?');">Remover Chave</button>
+                {% endif %}
+            </div>
+            <div id="astrometry-test-result" style="margin-top: 0.5rem; font-size: 0.85rem; display: none;"></div>
+        </div>
+
         <label>
             <span>Telescopius Base URL</span>
             <input type="text" name="telescopius_url" value="{{ current_user.telescopius_base_url or 'https://telescopius.com' }}">
@@ -94,5 +116,39 @@
         <button type="submit" data-i18n="config_save">Guardar</button>
     </form>
 </article>
-{% endblock %}
 
+<script>
+function testAstrometryKey() {
+    const btn = document.getElementById('btn-test-astrometry');
+    const resultDiv = document.getElementById('astrometry-test-result');
+    btn.setAttribute('aria-busy', 'true');
+    resultDiv.style.display = 'none';
+
+    fetch('{{ url_for("config.test_astrometry") }}', {
+        method: 'POST',
+        headers: {
+            'X-CSRFToken': '{{ csrf_token() }}',
+            'Content-Type': 'application/json'
+        }
+    })
+    .then(response => response.json())
+    .then(data => {
+        btn.removeAttribute('aria-busy');
+        resultDiv.style.display = 'block';
+        if (data.success) {
+            resultDiv.style.color = 'var(--pico-ins-color, #2e7d32)';
+            resultDiv.innerHTML = '✔ ' + data.message;
+        } else {
+            resultDiv.style.color = 'var(--pico-del-color, #c62828)';
+            resultDiv.innerHTML = '✖ ' + data.message;
+        }
+    })
+    .catch(err => {
+        btn.removeAttribute('aria-busy');
+        resultDiv.style.display = 'block';
+        resultDiv.style.color = 'var(--pico-del-color, #c62828)';
+        resultDiv.innerHTML = '✖ Erro de comunicação com o servidor local.';
+    });
+}
+</script>
+{% endblock %}

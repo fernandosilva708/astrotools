@@ -62,9 +62,24 @@ Regista sessões de observação no diário.
 - `user_id`: Foreign Key para o `users` (autor).
 - `images`: Relação (One-to-Many) com `gallery_images`.
 
+### 4. `plate_solve_attempts` (Histórico e Auditoria de Plate Solving)
+Regista todas as tentativas de resolução astrométrica (ASTAP e Astrometry.net) para auditoria e diagnóstico.
+- `id`: Identificador único (Primary Key).
+- `image_id`: Foreign Key opcional para `gallery_images` (ON DELETE SET NULL).
+- `observation_id`: Foreign Key opcional para `observations` (ON DELETE SET NULL).
+- `user_id`: Foreign Key opcional para `users` (ON DELETE SET NULL).
+- `image_path` / `filename`: Metadados do ficheiro de imagem.
+- `method`: `ASTAP` ou `ASTROMETRY_NET`.
+- `attempt_order`: Ordem sequencial (1 = ASTAP, 2 = Astrometry.net).
+- `status`: Estado semântico (`SUCESSO`, `FALHOU`, `TIMEOUT`, `SEM_INTERNET`, `ASTAP_INDISPONIVEL`, `API_NAO_CONFIGURADA`, `FALHA_AUTENTICACAO`, etc.).
+- `message` / `error_detail`: Mensagem de utilizador e detalhe técnico (sem segredos).
+- `started_at` / `finished_at` / `duration_ms`: Métricas temporais.
+- `ra` / `dec`: Coordenadas celestes normalizadas em graus decimais.
+- `scale_arcsec_per_pixel` / `orientation_deg` / `fov_width_deg` / `fov_height_deg`: Metadados astronómicos extraídos.
+- `wcs_file` / `result_metadata`: Ficheiro WCS e dados estruturados adicionais em JSON.
+
 ---
 ## Plano de Implementação (Estado do Projeto)
-... (mantém o plano existente) ...
 
 ### 2. Frontend e Localização
 - [x] Sistema de i18n funcional no lado do cliente.
@@ -77,6 +92,7 @@ Regista sessões de observação no diário.
 - [x] Diário de Observações (Módulo 1).
 - [x] Planeador de Sessão (Módulo 2).
 - [x] Página de detalhes da imagem com edição e eliminação.
+- [x] **Sistema Avançado de Plate Solving:** ASTAP prioritário, fallback Astrometry.net sob conectividade e chave cifrada, auditoria completa (`plate_solve_attempts`), mascaramento de chave e documentação em PT-PT.
 
 ### 4. Próximos Passos
 - [x] **Módulo de Meteorologia:** Previsões específicas para astronomia via Open-Meteo.

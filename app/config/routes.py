@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
+"""Rotas e controladores de configuração de utilizador e definições globais."""
+
 from pathlib import Path
 
 from flask import (
     Blueprint,
     current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -15,6 +18,10 @@ from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 
 from app import db
+from app.astrometry.services import (
+    AstrometrySettingsService,
+    ConnectivityService,
+)
 from app.models import AppConfig, Location
 
 config_bp = Blueprint("config", __name__)
@@ -22,7 +29,7 @@ config_bp = Blueprint("config", __name__)
 ALLOWED_AVATAR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
 
-def update_app_config(key, value):
+def update_app_config(key: str, value: str | None) -> None:
     """Atualiza ou cria uma chave de configuração global na base de dados."""
     config = AppConfig.query.filter_by(key=key).first()
     if not config:
@@ -32,7 +39,7 @@ def update_app_config(key, value):
         config.value = value
 
 
-def safe_float(val, default=0.0):
+def safe_float(val: str | None, default: float = 0.0) -> float:
     """Converte com segurança uma string para float com valor de recurso."""
     try:
         if val is None or str(val).strip() == "":
@@ -47,6 +54,14 @@ def safe_float(val, default=0.0):
 def index():
     """Gere as definições de perfil, localizações geográficas e integrações de sistema."""
     if request.method == "POST":
+        # Ação especial de remoção da chave de API do Astrometry.net
+        action = request.form.get("action")
+        if action == "remove_astrometry_key":
+            current_user.astrometry_api_key = None
+            db.session.commit()
+            flash("Chave da API do Astrometry.net removida com sucesso.", "success")
+            return redirect(url_for("config.index"))
+
         # Atualização de dados de perfil do utilizador
         current_user.username = (
             request.form.get("username", current_user.username).strip() or current_user.username
@@ -94,10 +109,13 @@ def index():
                 return redirect(url_for("config.index"))
             current_user.set_password(new_password)
 
-        # Atualização de chaves e URLs de APIs externas
-        current_user.astrometry_api_key = request.form.get(
-            "astrometry_key", current_user.astrometry_api_key
-        )
+        # Atualização segura da chave da API do Astrometry.net
+        new_key_input = request.form.get("astrometry_key", "").strip()
+        masked_current = AstrometrySettingsService.mask_key(current_user.astrometry_api_key)
+        # Se for diferente do valor mascarado e não vazio, atualiza com a nova chave cifrada
+        if new_key_input and new_key_input != masked_current and "*" not in new_key_input:
+            current_user.astrometry_api_key = new_key_input
+
         current_user.telescopius_base_url = request.form.get(
             "telescopius_url", current_user.telescopius_base_url
         )
@@ -126,12 +144,55 @@ def index():
 
     locations = Location.query.filter_by(user_id=current_user.id).all()
     configs = {c.key: c.value for c in AppConfig.query.all()}
-    return render_template("config/index.html", locations=locations, configs=configs)
+
+    # Informações de estado e mascaramento da chave Astrometry.net
+    astrometry_key_raw = current_user.astrometry_api_key
+    masked_astrometry_key = AstrometrySettingsService.mask_key(astrometry_key_raw)
+    is_astrometry_configured = bool(astrometry_key_raw)
+
+    return render_template(
+        "config/index.html",
+        locations=locations,
+        configs=configs,
+        masked_astrometry_key=masked_astrometry_key,
+        is_astrometry_configured=is_astrometry_configured,
+    )
+
+
+@config_bp.route("/test-astrometry", methods=["POST"])
+@login_required
+def test_astrometry():
+    """Testa a ligação e autenticação com o serviço Astrometry.net."""
+    key = current_user.astrometry_api_key or current_app.config.get("ASTROMETRY_API_KEY")
+    if not key:
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "message": "Nenhuma chave de API configurada para testar.",
+                }
+            ),
+            400,
+        )
+
+    if not ConnectivityService.check_internet():
+        return (
+            jsonify(
+                {
+                    "success": False,
+                    "message": "Sem ligação à Internet para efetuar o teste de autenticação.",
+                }
+            ),
+            503,
+        )
+
+    valid, msg = AstrometrySettingsService.test_connection(key)
+    return jsonify({"success": valid, "message": msg})
 
 
 @config_bp.route("/avatar/<path:filename>")
 @login_required
-def serve_avatar(filename):
+def serve_avatar(filename: str):
     """Serve ficheiros estáticos de avatares com segurança."""
     avatar_dir = Path(current_app.root_path).parent / "uploads" / "avatars"
     return send_from_directory(avatar_dir, filename)

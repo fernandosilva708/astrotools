@@ -17,7 +17,7 @@ from werkzeug.utils import secure_filename
 
 from app import db
 from app.gallery.ingest import ingest_seestar_folder
-from app.models import GalleryImage, Observation
+from app.models import GalleryImage, Observation, PlateSolveAttempt
 
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".fits", ".fit", ".gif", ".webp"}
 
@@ -249,7 +249,9 @@ def details(image_id):
         db.session.commit()
         flash("Detalhes atualizados com sucesso.", "success")
         return redirect(url_for("gallery.details", image_id=image.id))
-    return render_template("gallery/details.html", image=image)
+
+    attempts = image.plate_solve_attempts.order_by(PlateSolveAttempt.started_at.desc()).all()
+    return render_template("gallery/details.html", image=image, attempts=attempts)
 
 
 @gallery_bp.route("/delete/<int:image_id>", methods=["POST"])

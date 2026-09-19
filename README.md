@@ -10,7 +10,11 @@
 - **Galeria de Astrofotografia:** Gestão e visualização de capturas com extração automática de metadados técnicos de ficheiros FITS (tempo de exposição, ganho, alvo) e suporte de importação em lote do telescópio inteligente Seestar S50.
 - **Diário de Observações:** Registo detalhado de sessões de observação astronómica, com ligação directa às astrofotografias arquivadas na galeria.
 - **Planeador de Sessão com Gráficos Dinâmicos:** Cálculo de altitude dinâmica e visibilidade de objectos celestes (Catálogo Messier, estrelas de referência e planetas) através de gráficos interactivos gerados com Chart.js.
-- **Resolução Astrométrica (Plate Solving):** Identificação e calibração de coordenadas celestes (Ascensão Recta e Declinação) tanto offline (via ASTAP local e catálogo D80) como online (através da API do Astrometry.net), persistindo as coordenadas na base de dados.
+- **Resolução Astrométrica (Plate Solving):** Identificação e calibração de coordenadas celestes (Ascensão Reta e Declinação) através de uma arquitetura *Offline-First* com o **ASTAP local prioritário** e *fallback* inteligente para a API do **Astrometry.net** sob conectividade. Inclui auditoria completa de tentativas e histórico. Consulte a documentação:
+  - [Documento Técnico de Plate Solving](docs/plate_solving.md)
+  - [Guia de Instalação do ASTAP](docs/astap_guide.md)
+  - [Guia de Configuração do Astrometry.net](docs/astrometry_guide.md)
+  - [Guia de Utilização do Plate Solving](docs/user_guide_plate_solving.md)
 - **Efemérides Astronómicas:** Cálculos de mecânica celeste de alta precisão baseados na biblioteca `skyfield` e kernels JPL (`de440.bsp`), incluindo acompanhamento em tempo real da Estação Espacial Internacional (ISS).
 - **Controlo Remoto Seestar S50:** Comunicação bidirecional e controlo de telescópio inteligente através do protocolo ASCOM/Alpaca REST (verificação de ligação, estado, rotação para coordenadas celestes, disparo de exposições, aborto e estacionamento).
 - **Meteorologia para Astronomia:** Previsões horárias de nebulosidade, estabilidade atmosférica (*seeing*) e transparência através da API Open-Meteo.

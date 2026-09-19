@@ -1,0 +1,850 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Serviços e componentes de domínio para plate solving astronómico.
+
+Implementa a arquitetura de resolução com ASTAP prioritário (offline),
+fallback inteligente para Astrometry.net (online), verificação de conectividade,
+gestão segura de chaves de API e auditoria de tentativas na base de dados.
+"""
+
+import json
+import math
+import os
+import shutil
+import socket
+import subprocess
+import time
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import requests
+from flask import current_app
+
+from app import db
+from app.models import GalleryImage, PlateSolveAttempt, User, cipher
+
+
+def utc_now() -> datetime:
+    """Devolve a data e hora atuais em UTC de forma compatível com Python 3.12+."""
+    return datetime.now(UTC)
+
+
+@dataclass
+class PlateSolveResult:
+    """Objecto de transferência de dados (DTO) normalizado com o resultado do plate solve."""
+
+    success: bool
+    method: str  # 'ASTAP', 'ASTROMETRY_NET' ou 'NONE'
+    status: str  # 'SUCESSO', 'FALHOU', 'TIMEOUT', 'ASTAP_INDISPONIVEL', 'SEM_INTERNET', etc.
+    message: str
+    error_detail: str | None = None
+    ra: float | None = None  # Em graus decimais [0, 360]
+    dec: float | None = None  # Em graus decimais [-90, +90]
+    scale_arcsec_per_pixel: float | None = None  # Arcsec / pixel
+    orientation_deg: float | None = None  # Rotação em graus [0, 360]
+    fov_width_deg: float | None = None  # Largura do campo em graus
+    fov_height_deg: float | None = None  # Altura do campo em graus
+    solution_quality: str | None = None
+    wcs_file: str | None = None
+    duration_ms: int | None = None
+    exit_code: int | None = None
+    remote_id: str | None = None
+    metadata: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        """Converte o resultado num dicionário serializável sem dados confidenciais."""
+        return {
+            "success": self.success,
+            "method": self.method,
+            "status": self.status,
+            "message": self.message,
+            "error_detail": self.error_detail,
+            "ra": self.ra,
+            "dec": self.dec,
+            "scale_arcsec_per_pixel": self.scale_arcsec_per_pixel,
+            "orientation_deg": self.orientation_deg,
+            "fov_width_deg": self.fov_width_deg,
+            "fov_height_deg": self.fov_height_deg,
+            "solution_quality": self.solution_quality,
+            "wcs_file": self.wcs_file,
+            "duration_ms": self.duration_ms,
+            "exit_code": self.exit_code,
+            "remote_id": self.remote_id,
+            "metadata": self.metadata,
+        }
+
+
+class ConnectivityService:
+    """Verifica a conectividade efetiva à Internet de forma leve, rápida e configurável."""
+
+    DEFAULT_TEST_HOSTS = (
+        ("1.1.1.1", 53),
+        ("8.8.8.8", 53),
+        ("nova.astrometry.net", 80),
+    )
+
+    @classmethod
+    def check_internet(
+        cls, timeout: float = 2.5, hosts: tuple[tuple[str, int], ...] | None = None
+    ) -> bool:
+        """Verifica a conectividade à Internet tentando estabelecer ligação socket TCP leve.
+
+        Não assume que a simples presença de interface de rede é sinónimo de Internet.
+        """
+        targets = hosts or cls.DEFAULT_TEST_HOSTS
+        for host, port in targets:
+            try:
+                sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+                sock.settimeout(timeout)
+                sock.connect((host, port))
+                sock.close()
+                return True
+            except (socket.timeout, socket.error, OSError):
+                continue
+        return False
+
+
+class AstrometrySettingsService:
+    """Gere a persistência cifrada, recuperação e mascaramento seguro da chave Astrometry.net."""
+
+    @classmethod
+    def get_api_key(cls, user: User | None = None, app: Any = None) -> str | None:
+        """Obtém a chave de API desencriptada do utilizador ou da configuração da aplicação."""
+        if user and user.astrometry_api_key:
+            return user.astrometry_api_key
+
+        if app is not None:
+            return app.config.get("ASTROMETRY_API_KEY") or None
+
+        try:
+            return current_app.config.get("ASTROMETRY_API_KEY") or None
+        except Exception:
+            return None
+
+    @classmethod
+    def set_api_key(cls, key_value: str | None, user: User | None = None) -> None:
+        """Persiste a chave de API de forma encriptada."""
+        if user is not None:
+            user.astrometry_api_key = key_value.strip() if key_value else None
+            db.session.commit()
+
+    @classmethod
+    def mask_key(cls, api_key: str | None) -> str:
+        """Devolve a chave de API de forma mascarada para exibição segura na interface."""
+        if not api_key:
+            return ""
+        clean_key = str(api_key).strip()
+        if len(clean_key) <= 6:
+            return "******"
+        return f"{clean_key[:3]}{'*' * (len(clean_key) - 6)}{clean_key[-3:]}"
+
+    @classmethod
+    def is_configured(cls, user: User | None = None, app: Any = None) -> bool:
+        """Indica se existe uma chave de API configurada válida."""
+        key = cls.get_api_key(user=user, app=app)
+        return bool(key and str(key).strip())
+
+    @classmethod
+    def test_connection(cls, api_key: str, timeout: float = 10.0) -> tuple[bool, str]:
+        """Testa a autenticação com a API do Astrometry.net de forma segura e sem registar segredos."""
+        if not api_key or not str(api_key).strip():
+            return False, "Chave de API não fornecida."
+
+        login_url = "http://nova.astrometry.net/api/login"
+        payload = {"request-json": json.dumps({"apikey": str(api_key).strip()})}
+        try:
+            resp = requests.post(login_url, data=payload, timeout=timeout)
+            if resp.status_code == 200:
+                data = resp.json()
+                if data.get("status") == "success" and data.get("session"):
+                    return True, "Autenticação no Astrometry.net efetuada com sucesso."
+                err_msg = data.get("errormessage", "Chave de API inválida.")
+                return False, f"Falha de autenticação: {err_msg}"
+            return False, f"Serviço Astrometry.net devolveu o código HTTP {resp.status_code}."
+        except requests.Timeout:
+            return False, "O pedido de autenticação excedeu o tempo limite (timeout)."
+        except requests.RequestException as e:
+            return False, f"Erro de comunicação de rede: {type(e).__name__}"
+        except Exception:
+            return False, "Ocorreu um erro inesperado ao testar a autenticação."
+
+
+class PlateSolveAttemptRepository:
+    """Repositório central para persistir e consultar registos na tabela plate_solve_attempts."""
+
+    @classmethod
+    def record_start(
+        cls,
+        image_path: str,
+        method: str,
+        attempt_order: int = 1,
+        filename: str | None = None,
+        image_id: int | None = None,
+        observation_id: int | None = None,
+        user_id: int | None = None,
+    ) -> PlateSolveAttempt:
+        """Cria e persiste um novo registo de tentativa de resolução no estado INICIADA."""
+        attempt = PlateSolveAttempt(
+            image_path=str(image_path),
+            filename=filename or Path(image_path).name,
+            method=method,
+            attempt_order=attempt_order,
+            status="INICIADA",
+            message=f"Tentativa iniciada via {method}.",
+            started_at=utc_now(),
+            image_id=image_id,
+            observation_id=observation_id,
+            user_id=user_id,
+        )
+        db.session.add(attempt)
+        db.session.commit()
+        return attempt
+
+    @classmethod
+    def record_finish(
+        cls, attempt_id: int, result: PlateSolveResult
+    ) -> PlateSolveAttempt | None:
+        """Atualiza a tentativa de resolução com as métricas e dados finais obtidos."""
+        attempt = PlateSolveAttempt.query.get(attempt_id)
+        if not attempt:
+            return None
+
+        attempt.status = result.status
+        attempt.message = result.message
+        attempt.error_detail = result.error_detail
+        attempt.finished_at = utc_now()
+        attempt.duration_ms = result.duration_ms
+        attempt.exit_code = result.exit_code
+        attempt.remote_id = result.remote_id
+        attempt.ra = result.ra
+        attempt.dec = result.dec
+        attempt.scale_arcsec_per_pixel = result.scale_arcsec_per_pixel
+        attempt.orientation_deg = result.orientation_deg
+        attempt.fov_width_deg = result.fov_width_deg
+        attempt.fov_height_deg = result.fov_height_deg
+        attempt.solution_quality = result.solution_quality
+        attempt.wcs_file = result.wcs_file
+        attempt.result_metadata = result.metadata
+
+        db.session.commit()
+        return attempt
+
+
+class AstapPlateSolver:
+    """Adaptador responsável pela execução e extração do solucionador local ASTAP."""
+
+    @classmethod
+    def find_executable(cls, configured_path: str | None = None) -> str | None:
+        """Localiza o binário do ASTAP no sistema."""
+        candidates = [
+            configured_path,
+            "/usr/bin/astap",
+            "/usr/bin/astap_cli",
+            "/usr/local/bin/astap",
+            "/usr/local/bin/astap_cli",
+            shutil.which("astap"),
+            shutil.which("astap_cli"),
+        ]
+        for c in candidates:
+            if c and os.path.exists(c) and os.access(c, os.X_OK):
+                return c
+        return None
+
+    @classmethod
+    def parse_wcs_file(cls, wcs_filepath: str) -> dict[str, Any]:
+        """Interpreta profundamente o ficheiro .wcs gerado pelo ASTAP e extrai parâmetros astronómicos."""
+        data: dict[str, Any] = {}
+        if not os.path.exists(wcs_filepath):
+            return data
+
+        try:
+            with open(wcs_filepath, "rb") as f:
+                while True:
+                    card = f.read(80)
+                    if not card or len(card) < 80:
+                        break
+                    card_str = card.decode("ascii", errors="ignore")
+                    if "=" in card_str:
+                        parts = card_str.split("=", 1)
+                        key = parts[0].strip()
+                        val_str = parts[1].split("/")[0].strip()
+                        # Tenta converter para float
+                        try:
+                            if val_str.startswith("'") and val_str.endswith("'"):
+                                data[key] = val_str[1:-1].strip()
+                            else:
+                                data[key] = float(val_str)
+                        except ValueError:
+                            data[key] = val_str
+        except Exception as e:
+            data["_parse_error"] = str(e)
+
+        return data
+
+    @classmethod
+    def extract_solution_from_wcs(cls, wcs_dict: dict[str, Any]) -> dict[str, Any]:
+        """Calcula coordenadas, escala, orientação e FOV a partir dos cabeçalhos WCS."""
+        ra = wcs_dict.get("CRVAL1")
+        dec = wcs_dict.get("CRVAL2")
+        naxis1 = wcs_dict.get("NAXIS1", 0)
+        naxis2 = wcs_dict.get("NAXIS2", 0)
+
+        # Matriz de transformação CD ou CDELT
+        cd1_1 = wcs_dict.get("CD1_1")
+        cd1_2 = wcs_dict.get("CD1_2")
+        cd2_1 = wcs_dict.get("CD2_1")
+        cd2_2 = wcs_dict.get("CD2_2")
+
+        scale_arcsec = None
+        orientation = None
+        fov_w = None
+        fov_h = None
+
+        if cd1_1 is not None and cd2_1 is not None:
+            # Escala de pixel em graus
+            scale_deg = math.sqrt(cd1_1**2 + cd2_1**2)
+            scale_arcsec = scale_deg * 3600.0
+
+            # Orientação / rotação em graus
+            rot_rad = math.atan2(cd1_2 if cd1_2 is not None else 0.0, cd1_1)
+            orientation = (math.degrees(rot_rad)) % 360.0
+
+            if naxis1 and scale_deg:
+                fov_w = float(naxis1) * scale_deg
+            if naxis2 and scale_deg:
+                fov_h = float(naxis2) * scale_deg
+        elif "CROTA2" in wcs_dict:
+            orientation = float(wcs_dict["CROTA2"]) % 360.0
+            if "CDELT1" in wcs_dict:
+                scale_arcsec = abs(float(wcs_dict["CDELT1"])) * 3600.0
+
+        return {
+            "ra": float(ra) if ra is not None else None,
+            "dec": float(dec) if dec is not None else None,
+            "scale_arcsec_per_pixel": round(scale_arcsec, 4) if scale_arcsec is not None else None,
+            "orientation_deg": round(orientation, 2) if orientation is not None else None,
+            "fov_width_deg": round(fov_w, 4) if fov_w is not None else None,
+            "fov_height_deg": round(fov_h, 4) if fov_h is not None else None,
+        }
+
+    @classmethod
+    def solve(
+        cls,
+        image_path: str,
+        timeout: int = 120,
+        astap_cli_path: str | None = None,
+        catalog_path: str | None = None,
+        ra_hint: float | None = None,
+        dec_hint: float | None = None,
+        fov_hint: float | None = None,
+    ) -> PlateSolveResult:
+        """Executa a resolução astrométrica local utilizando o ASTAP."""
+        start_time = time.time()
+
+        if not os.path.exists(image_path):
+            duration_ms = int((time.time() - start_time) * 1000)
+            return PlateSolveResult(
+                success=False,
+                method="ASTAP",
+                status="FALHOU",
+                message="Ficheiro de imagem não encontrado no sistema de ficheiros.",
+                error_detail=f"Caminho inexistente: {image_path}",
+                duration_ms=duration_ms,
+            )
+
+        executable = cls.find_executable(astap_cli_path)
+        if not executable:
+            duration_ms = int((time.time() - start_time) * 1000)
+            return PlateSolveResult(
+                success=False,
+                method="ASTAP",
+                status="ASTAP_INDISPONIVEL",
+                message="O executável ASTAP não está instalado ou configurado no sistema.",
+                error_detail=f"Executável procurado mas não encontrado (caminho: {astap_cli_path})",
+                duration_ms=duration_ms,
+            )
+
+        cat_dir = catalog_path or "/opt/astap/d80"
+        cmd = [executable, "-f", image_path, "-d", cat_dir, "-z", "2"]
+
+        if ra_hint is not None and dec_hint is not None:
+            # ASTAP aceita -ra em horas e -spd em graus (SPD = Dec + 90)
+            ra_hours = ra_hint / 15.0
+            spd_deg = dec_hint + 90.0
+            cmd.extend(["-ra", f"{ra_hours:.4f}", "-spd", f"{spd_deg:.4f}"])
+
+        if fov_hint is not None and fov_hint > 0:
+            cmd.extend(["-fov", f"{fov_hint:.2f}"])
+
+        wcs_path = str(Path(image_path).with_suffix(".wcs"))
+        # Assegurar que nenhum .wcs antigo interfere
+        if os.path.exists(wcs_path):
+            try:
+                os.remove(wcs_path)
+            except Exception:
+                pass
+
+        try:
+            proc = subprocess.run(
+                cmd,
+                capture_output=True,
+                text=True,
+                timeout=timeout,
+            )
+            duration_ms = int((time.time() - start_time) * 1000)
+            exit_code = proc.returncode
+
+            # ASTAP produz o ficheiro .wcs em caso de sucesso
+            if os.path.exists(wcs_path):
+                wcs_data = cls.parse_wcs_file(wcs_path)
+                sol = cls.extract_solution_from_wcs(wcs_data)
+                ra = sol.get("ra")
+                dec = sol.get("dec")
+
+                # Validar sanidade astronómica da solução
+                if ra is not None and dec is not None and 0.0 <= ra <= 360.0 and -90.0 <= dec <= 90.0:
+                    return PlateSolveResult(
+                        success=True,
+                        method="ASTAP",
+                        status="SUCESSO",
+                        message=f"Imagem resolvida localmente com ASTAP (RA: {ra:.4f}°, Dec: {dec:.4f}°).",
+                        ra=ra,
+                        dec=dec,
+                        scale_arcsec_per_pixel=sol.get("scale_arcsec_per_pixel"),
+                        orientation_deg=sol.get("orientation_deg"),
+                        fov_width_deg=sol.get("fov_width_deg"),
+                        fov_height_deg=sol.get("fov_height_deg"),
+                        wcs_file=wcs_path,
+                        duration_ms=duration_ms,
+                        exit_code=exit_code,
+                        metadata={"stdout": proc.stdout[-500:] if proc.stdout else ""},
+                    )
+                else:
+                    return PlateSolveResult(
+                        success=False,
+                        method="ASTAP",
+                        status="SOLUCAO_INVALIDA",
+                        message="O ASTAP gerou um ficheiro WCS com coordenadas astronómicas inválidas.",
+                        error_detail=f"Coordenadas extraídas fora dos limites: RA={ra}, Dec={dec}",
+                        duration_ms=duration_ms,
+                        exit_code=exit_code,
+                    )
+
+            # Se não gerou WCS ou falhou
+            err_msg = (proc.stderr or proc.stdout or "O ASTAP não conseguiu encontrar uma solução astronómica.").strip()
+            return PlateSolveResult(
+                success=False,
+                method="ASTAP",
+                status="FALHOU",
+                message="O ASTAP não conseguiu resolver a imagem.",
+                error_detail=err_msg[-500:],
+                duration_ms=duration_ms,
+                exit_code=exit_code,
+            )
+
+        except subprocess.TimeoutExpired:
+            duration_ms = int((time.time() - start_time) * 1000)
+            return PlateSolveResult(
+                success=False,
+                method="ASTAP",
+                status="TIMEOUT",
+                message=f"O processo ASTAP excedeu o tempo limite de {timeout} segundos.",
+                error_detail=f"Timeout atingido após {timeout}s.",
+                duration_ms=duration_ms,
+            )
+        except Exception as e:
+            duration_ms = int((time.time() - start_time) * 1000)
+            return PlateSolveResult(
+                success=False,
+                method="ASTAP",
+                status="FALHOU",
+                message=f"Erro ao executar o ASTAP: {type(e).__name__}",
+                error_detail=str(e),
+                duration_ms=duration_ms,
+            )
+
+
+class AstrometryNetPlateSolver:
+    """Adaptador responsável pela comunicação segura e resiliente com a API do Astrometry.net."""
+
+    BASE_URL = "http://nova.astrometry.net/api"
+
+    @classmethod
+    def solve(
+        cls,
+        image_path: str,
+        api_key: str,
+        timeout: int = 300,
+        poll_interval: int = 10,
+        ra_hint: float | None = None,
+        dec_hint: float | None = None,
+        radius_hint: float | None = None,
+    ) -> PlateSolveResult:
+        """Executa a resolução remota através da API do Astrometry.net."""
+        start_time = time.time()
+
+        if not api_key or not str(api_key).strip():
+            duration_ms = int((time.time() - start_time) * 1000)
+            return PlateSolveResult(
+                success=False,
+                method="ASTROMETRY_NET",
+                status="API_NAO_CONFIGURADA",
+                message="Chave de API do Astrometry.net não configurada na base de dados.",
+                error_detail="Chave de API ausente ou vazia.",
+                duration_ms=duration_ms,
+            )
+
+        if not os.path.exists(image_path):
+            duration_ms = int((time.time() - start_time) * 1000)
+            return PlateSolveResult(
+                success=False,
+                method="ASTROMETRY_NET",
+                status="FALHA_SUBMISSAO",
+                message="Ficheiro de imagem não encontrado.",
+                error_detail=f"Caminho inexistente: {image_path}",
+                duration_ms=duration_ms,
+            )
+
+        # 1. Autenticação na API
+        session_id = None
+        try:
+            login_url = f"{cls.BASE_URL}/login"
+            login_payload = {"request-json": json.dumps({"apikey": api_key.strip()})}
+            resp = requests.post(login_url, data=login_payload, timeout=20)
+            if resp.status_code != 200:
+                duration_ms = int((time.time() - start_time) * 1000)
+                return PlateSolveResult(
+                    success=False,
+                    method="ASTROMETRY_NET",
+                    status="FALHA_AUTENTICACAO",
+                    message="Falha de autenticação na API do Astrometry.net (código HTTP inválido).",
+                    error_detail=f"Status HTTP {resp.status_code} no endpoint /login",
+                    duration_ms=duration_ms,
+                )
+
+            data = resp.json()
+            if data.get("status") != "success" or not data.get("session"):
+                err_msg = data.get("errormessage", "Sessão recusada pela API.")
+                duration_ms = int((time.time() - start_time) * 1000)
+                return PlateSolveResult(
+                    success=False,
+                    method="ASTROMETRY_NET",
+                    status="FALHA_AUTENTICACAO",
+                    message=f"Falha de autenticação no Astrometry.net: {err_msg}",
+                    error_detail="Credenciais inválidas ou rejeitadas pelo servidor.",
+                    duration_ms=duration_ms,
+                )
+            session_id = data["session"]
+        except requests.Timeout:
+            duration_ms = int((time.time() - start_time) * 1000)
+            return PlateSolveResult(
+                success=False,
+                method="ASTROMETRY_NET",
+                status="TIMEOUT",
+                message="Timeout durante a autenticação no Astrometry.net.",
+                error_detail="Timeout ao contactar endpoint /login",
+                duration_ms=duration_ms,
+            )
+        except requests.RequestException as e:
+            duration_ms = int((time.time() - start_time) * 1000)
+            return PlateSolveResult(
+                success=False,
+                method="ASTROMETRY_NET",
+                status="FALHA_AUTENTICACAO",
+                message="Erro de comunicação com o Astrometry.net.",
+                error_detail=f"Erro de rede: {type(e).__name__}",
+                duration_ms=duration_ms,
+            )
+
+        # 2. Submissão da imagem
+        sub_id = None
+        try:
+            upload_url = f"{cls.BASE_URL}/upload"
+            upload_args: dict[str, Any] = {"session": session_id, "allow_commercial_use": "d"}
+            if ra_hint is not None and dec_hint is not None:
+                upload_args["center_ra"] = ra_hint
+                upload_args["center_dec"] = dec_hint
+                if radius_hint is not None:
+                    upload_args["radius"] = radius_hint
+
+            with open(image_path, "rb") as f:
+                files = {"file": f}
+                req_data = {"request-json": json.dumps(upload_args)}
+                up_resp = requests.post(upload_url, files=files, data=req_data, timeout=60)
+
+            if up_resp.status_code != 200:
+                duration_ms = int((time.time() - start_time) * 1000)
+                return PlateSolveResult(
+                    success=False,
+                    method="ASTROMETRY_NET",
+                    status="FALHA_SUBMISSAO",
+                    message=f"Falha no envio da imagem para o Astrometry.net (HTTP {up_resp.status_code}).",
+                    error_detail=f"Resposta HTTP {up_resp.status_code}",
+                    duration_ms=duration_ms,
+                )
+
+            up_data = up_resp.json()
+            if up_data.get("status") != "success" or not up_data.get("subid"):
+                err_msg = up_data.get("errormessage", "Erro na submissão.")
+                duration_ms = int((time.time() - start_time) * 1000)
+                return PlateSolveResult(
+                    success=False,
+                    method="ASTROMETRY_NET",
+                    status="FALHA_SUBMISSAO",
+                    message=f"Astrometry.net rejeitou a imagem: {err_msg}",
+                    error_detail=err_msg,
+                    duration_ms=duration_ms,
+                )
+            sub_id = up_data["subid"]
+        except requests.RequestException as e:
+            duration_ms = int((time.time() - start_time) * 1000)
+            return PlateSolveResult(
+                success=False,
+                method="ASTROMETRY_NET",
+                status="FALHA_SUBMISSAO",
+                message="Falha de rede durante o upload para o Astrometry.net.",
+                error_detail=f"Exceção de rede: {type(e).__name__}",
+                duration_ms=duration_ms,
+            )
+
+        # 3. Polling de Submission para obter Job ID
+        job_id = None
+        poll_start = time.time()
+        while time.time() - poll_start < timeout:
+            try:
+                sub_status_url = f"{cls.BASE_URL}/submissions/{sub_id}"
+                sub_resp = requests.get(sub_status_url, timeout=15)
+                if sub_resp.status_code == 200:
+                    sub_info = sub_resp.json()
+                    jobs = sub_info.get("jobs", [])
+                    if jobs and jobs[0] is not None:
+                        job_id = jobs[0]
+                        break
+            except Exception:
+                pass
+            time.sleep(poll_interval)
+
+        if not job_id:
+            duration_ms = int((time.time() - start_time) * 1000)
+            return PlateSolveResult(
+                success=False,
+                method="ASTROMETRY_NET",
+                status="TIMEOUT",
+                message="Tempo limite esgotado a aguardar atribuição de tarefa no Astrometry.net.",
+                error_detail=f"Submission {sub_id} não gerou Job ID dentro de {timeout}s.",
+                remote_id=f"sub_{sub_id}",
+                duration_ms=duration_ms,
+            )
+
+        # 4. Polling do Job
+        while time.time() - poll_start < timeout:
+            try:
+                job_url = f"{cls.BASE_URL}/jobs/{job_id}"
+                job_resp = requests.get(job_url, timeout=15)
+                if job_resp.status_code == 200:
+                    job_data = job_resp.json()
+                    status = job_data.get("status")
+                    if status == "success":
+                        # Obter dados de calibração
+                        calib_url = f"{cls.BASE_URL}/jobs/{job_id}/calibration"
+                        calib_resp = requests.get(calib_url, timeout=20)
+                        if calib_resp.status_code == 200:
+                            calib_data = calib_resp.json()
+                            ra = calib_data.get("ra")
+                            dec = calib_data.get("dec")
+                            pixscale = calib_data.get("pixscale")
+                            orientation = calib_data.get("orientation")
+                            radius = calib_data.get("radius")
+
+                            duration_ms = int((time.time() - start_time) * 1000)
+                            return PlateSolveResult(
+                                success=True,
+                                method="ASTROMETRY_NET",
+                                status="SUCESSO",
+                                message=f"Imagem resolvida com sucesso via Astrometry.net (RA: {ra:.4f}°, Dec: {dec:.4f}°).",
+                                ra=float(ra) if ra is not None else None,
+                                dec=float(dec) if dec is not None else None,
+                                scale_arcsec_per_pixel=round(float(pixscale), 4) if pixscale is not None else None,
+                                orientation_deg=round(float(orientation), 2) if orientation is not None else None,
+                                fov_width_deg=round(float(radius) * 2.0, 4) if radius is not None else None,
+                                fov_height_deg=round(float(radius) * 2.0, 4) if radius is not None else None,
+                                remote_id=str(job_id),
+                                duration_ms=duration_ms,
+                                metadata={"job_id": job_id, "submission_id": sub_id},
+                            )
+                        break
+                    elif status == "failure":
+                        duration_ms = int((time.time() - start_time) * 1000)
+                        return PlateSolveResult(
+                            success=False,
+                            method="ASTROMETRY_NET",
+                            status="FALHA_PROCESSAMENTO_REMOTO",
+                            message="O Astrometry.net não conseguiu resolver o campo da imagem.",
+                            error_detail=f"Job {job_id} terminou em estado failure.",
+                            remote_id=str(job_id),
+                            duration_ms=duration_ms,
+                        )
+            except Exception:
+                pass
+            time.sleep(poll_interval)
+
+        duration_ms = int((time.time() - start_time) * 1000)
+        return PlateSolveResult(
+            success=False,
+            method="ASTROMETRY_NET",
+            status="TIMEOUT",
+            message=f"Tempo limite de {timeout} segundos excedido no processamento do Astrometry.net.",
+            error_detail=f"Job {job_id} ainda não concluído após {timeout}s.",
+            remote_id=str(job_id),
+            duration_ms=duration_ms,
+        )
+
+
+class PlateSolveService:
+    """Orquestrador principal de Plate Solving: ASTAP (1º) -> Astrometry.net (2º sob conectividade e chave)."""
+
+    def __init__(self, app: Any = None):
+        self.app = app
+
+    def solve_image(
+        self,
+        image_path: str,
+        image_id: int | None = None,
+        observation_id: int | None = None,
+        user_id: int | None = None,
+        ra_hint: float | None = None,
+        dec_hint: float | None = None,
+        fov_hint: float | None = None,
+        force_method: str | None = None,
+    ) -> PlateSolveResult:
+        """Executa o pipeline completo de resolução astronómica com registo de auditoria e fallback."""
+        filename = Path(image_path).name
+        app_ctx = self.app or current_app
+
+        astap_path = app_ctx.config.get("ASTAP_CLI_PATH", "/usr/bin/astap")
+        catalog_path = app_ctx.config.get("ASTAP_CATALOG_PATH", "/opt/astap/d80")
+
+        # -----------------------------------------------------------------
+        # TENTATIVA 1: Solucionador local ASTAP (a menos que seja forçado online)
+        # -----------------------------------------------------------------
+        if force_method != "ASTROMETRY_NET":
+            attempt_1 = PlateSolveAttemptRepository.record_start(
+                image_path=image_path,
+                method="ASTAP",
+                attempt_order=1,
+                filename=filename,
+                image_id=image_id,
+                observation_id=observation_id,
+                user_id=user_id,
+            )
+
+            res_astap = AstapPlateSolver.solve(
+                image_path=image_path,
+                astap_cli_path=astap_path,
+                catalog_path=catalog_path,
+                ra_hint=ra_hint,
+                dec_hint=dec_hint,
+                fov_hint=fov_hint,
+            )
+
+            PlateSolveAttemptRepository.record_finish(attempt_1.id, res_astap)
+
+            # Se ASTAP resolveu com sucesso, conclui imediatamente
+            if res_astap.success:
+                if image_id:
+                    self._update_gallery_image(image_id, res_astap)
+                return res_astap
+
+            # Se force_method == 'ASTAP', não tenta fallback
+            if force_method == "ASTAP":
+                return res_astap
+
+        # -----------------------------------------------------------------
+        # FALLBACK: Avaliar condições para tentar Astrometry.net
+        # -----------------------------------------------------------------
+        # Condição A: Ligação à Internet
+        has_internet = ConnectivityService.check_internet()
+        if not has_internet:
+            # Registar tentativa informando falta de Internet
+            attempt_net = PlateSolveAttemptRepository.record_start(
+                image_path=image_path,
+                method="ASTROMETRY_NET",
+                attempt_order=2,
+                filename=filename,
+                image_id=image_id,
+                observation_id=observation_id,
+                user_id=user_id,
+            )
+            res_no_net = PlateSolveResult(
+                success=False,
+                method="ASTROMETRY_NET",
+                status="SEM_INTERNET",
+                message="O ASTAP não conseguiu resolver e não existe ligação à Internet para recorrer ao Astrometry.net.",
+                error_detail="Falha na verificação de conectividade à Internet (ConnectivityService).",
+                duration_ms=0,
+            )
+            PlateSolveAttemptRepository.record_finish(attempt_net.id, res_no_net)
+            return res_no_net
+
+        # Condição B: Chave de API configurada
+        user = User.query.get(user_id) if user_id else None
+        api_key = AstrometrySettingsService.get_api_key(user=user, app=app_ctx)
+        if not api_key:
+            attempt_no_key = PlateSolveAttemptRepository.record_start(
+                image_path=image_path,
+                method="ASTROMETRY_NET",
+                attempt_order=2,
+                filename=filename,
+                image_id=image_id,
+                observation_id=observation_id,
+                user_id=user_id,
+            )
+            res_no_key = PlateSolveResult(
+                success=False,
+                method="ASTROMETRY_NET",
+                status="API_NAO_CONFIGURADA",
+                message="O ASTAP falhou e a chave da API do Astrometry.net não está configurada.",
+                error_detail="Astrometry.net API Key ausente na base de dados.",
+                duration_ms=0,
+            )
+            PlateSolveAttemptRepository.record_finish(attempt_no_key.id, res_no_key)
+            return res_no_key
+
+        # -----------------------------------------------------------------
+        # TENTATIVA 2: Solucionador remoto Astrometry.net
+        # -----------------------------------------------------------------
+        attempt_2 = PlateSolveAttemptRepository.record_start(
+            image_path=image_path,
+            method="ASTROMETRY_NET",
+            attempt_order=2,
+            filename=filename,
+            image_id=image_id,
+            observation_id=observation_id,
+            user_id=user_id,
+        )
+
+        res_online = AstrometryNetPlateSolver.solve(
+            image_path=image_path,
+            api_key=api_key,
+            ra_hint=ra_hint,
+            dec_hint=dec_hint,
+        )
+
+        PlateSolveAttemptRepository.record_finish(attempt_2.id, res_online)
+
+        if res_online.success and image_id:
+            self._update_gallery_image(image_id, res_online)
+
+        return res_online
+
+    @staticmethod
+    def _update_gallery_image(image_id: int, result: PlateSolveResult) -> None:
+        """Atualiza o registo da GalleryImage na base de dados após resolução bem-sucedida."""
+        image = GalleryImage.query.get(image_id)
+        if image:
+            image.ra = result.ra
+            image.dec = result.dec
+            image.plate_solved = True
+            image.astrometry_job_id = None
+            db.session.commit()

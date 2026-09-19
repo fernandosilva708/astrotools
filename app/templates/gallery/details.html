@@ -29,12 +29,58 @@
                         {% endif %}
                     </li>
                     {% if image.plate_solved %}
-                        <li><strong>RA:</strong> {{ '%.4f'|format(image.ra) if image.ra else '—' }}</li>
-                        <li><strong>Dec:</strong> {{ '%.4f'|format(image.dec) if image.dec else '—' }}</li>
+                        <li><strong>RA:</strong> <code>{{ '%.4f'|format(image.ra) if image.ra is not none else '—' }}°</code></li>
+                        <li><strong>Dec:</strong> <code>{{ '%.4f'|format(image.dec) if image.dec is not none else '—' }}°</code></li>
                     {% endif %}
                 </ul>
+
+                <hr>
+                <!-- Ação Rápida de Plate Solve -->
+                <form method="post" action="{{ url_for('astrometry.submit', image_id=image.id, mode='auto') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="outline" style="width: 100%;">
+                        {% if image.plate_solved %}Re-executar Plate Solve{% else %}Executar Plate Solve (Auto){% endif %}
+                    </button>
+                </form>
             </div>
         </article>
+
+        <!-- Histórico de Auditoria de Plate Solve da Imagem -->
+        {% if attempts %}
+        <article style="margin-top: 1.5rem;">
+            <h3>Histórico de Resolução</h3>
+            <figure>
+                <table>
+                    <thead>
+                        <tr>
+                            <th>Data</th>
+                            <th>Método</th>
+                            <th>Estado</th>
+                            <th>Duração</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for att in attempts %}
+                        <tr>
+                            <td style="font-size: 0.8rem;">{{ att.started_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                            <td><kbd>{{ att.method }}</kbd></td>
+                            <td>
+                                {% if att.status == 'SUCESSO' %}
+                                    <mark style="background-color: var(--pico-ins-color, #2e7d32); color: #fff; font-size: 0.75rem;">{{ att.status }}</mark>
+                                {% elif att.status in ['SEM_INTERNET', 'ASTAP_INDISPONIVEL', 'API_NAO_CONFIGURADA'] %}
+                                    <mark style="background-color: var(--pico-mark-background-color, #f57c00); color: #fff; font-size: 0.75rem;">{{ att.status }}</mark>
+                                {% else %}
+                                    <mark style="background-color: var(--pico-del-color, #c62828); color: #fff; font-size: 0.75rem;">{{ att.status }}</mark>
+                                {% endif %}
+                            </td>
+                            <td style="font-size: 0.8rem;">{{ att.duration_ms ~ ' ms' if att.duration_ms is not none else '—' }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </figure>
+        </article>
+        {% endif %}
     </section>
 
     <section>

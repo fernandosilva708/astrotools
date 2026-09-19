@@ -5,6 +5,7 @@
 {% block content %}
 <h1 data-i18n="astrometry_title">Plate Solving</h1>
 
+<!-- Secção: Imagens a aguardar resolução -->
 <section>
     <h2 data-i18n="astrometry_pending">A aguardar plate-solve</h2>
     {% if unsolved %}
@@ -20,18 +21,25 @@
             <tbody>
                 {% for img in unsolved %}
                 <tr>
-                    <td>{{ img.title or img.filename }}</td>
+                    <td><strong>{{ img.title or img.filename }}</strong></td>
                     <td>{{ img.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
                     <td>
-                        <div class="grid">
+                        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+                            <!-- Botão Principal: Resolver Automático (ASTAP -> Fallback) -->
+                            <form method="post" action="{{ url_for('astrometry.submit', image_id=img.id, mode='auto') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
+                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                                <button type="submit" class="outline" data-i18n="astrometry_solve_auto">Resolver (Auto)</button>
+                            </form>
+                            <!-- Botão Secundário: Forçar Apenas ASTAP Local -->
                             <form method="post" action="{{ url_for('astrometry.submit', image_id=img.id, mode='offline') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="outline" data-i18n="astrometry_submit">Resolver Offline</button>
+                                <button type="submit" class="outline secondary" data-i18n="astrometry_solve_astap">Apenas ASTAP</button>
                             </form>
-                            {% if config.get('ASTROMETRY_API_KEY') %}
+                            <!-- Botão Secundário: Forçar Online se chave configurada -->
+                            {% if has_astrometry_key %}
                             <form method="post" action="{{ url_for('astrometry.submit', image_id=img.id, mode='online') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                                <button type="submit" class="outline secondary" data-i18n="astrometry_submit">Resolver Online</button>
+                                <button type="submit" class="outline secondary" data-i18n="astrometry_solve_online">Apenas Online</button>
                             </form>
                             {% endif %}
                         </div>
@@ -46,24 +54,29 @@
     {% endif %}
 </section>
 
+<!-- Secção: Imagens Resolvidas -->
 <section>
-    <h2 data-i18n="astrometry_solved_section">Resolvidas</h2>
+    <h2 data-i18n="astrometry_solved_section">Imagens Resolvidas</h2>
     {% if solved %}
     <figure>
         <table>
             <thead>
                 <tr>
                     <th data-i18n="astrometry_file">Ficheiro</th>
-                    <th>RA</th>
-                    <th>Dec</th>
+                    <th>RA (J2000)</th>
+                    <th>Dec (J2000)</th>
+                    <th>Ações</th>
                 </tr>
             </thead>
             <tbody>
                 {% for img in solved %}
                 <tr>
                     <td>{{ img.title or img.filename }}</td>
-                    <td>{{ '%.4f'|format(img.ra) if img.ra else '—' }}</td>
-                    <td>{{ '%.4f'|format(img.dec) if img.dec else '—' }}</td>
+                    <td><code>{{ '%.4f'|format(img.ra) if img.ra is not none else '—' }}°</code></td>
+                    <td><code>{{ '%.4f'|format(img.dec) if img.dec is not none else '—' }}°</code></td>
+                    <td>
+                        <a href="{{ url_for('gallery.details', image_id=img.id) }}" class="outline secondary" style="padding: 0.25rem 0.5rem; font-size: 0.85rem;" data-i18n="gallery_view_details">Detalhes</a>
+                    </td>
                 </tr>
                 {% endfor %}
             </tbody>
@@ -71,6 +84,113 @@
     </figure>
     {% else %}
         <p data-i18n="astrometry_no_images">Sem imagens resolvidas.</p>
+    {% endif %}
+</section>
+
+<!-- Secção: Histórico de Tentativas e Auditoria -->
+<section>
+    <div style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; margin-bottom: 1rem;">
+        <h2 data-i18n="astrometry_history_title" style="margin-bottom: 0;">Histórico de Tentativas (Auditoria)</h2>
+        
+        <!-- Formulário de Filtros -->
+        <form method="get" action="{{ url_for('astrometry.index') }}" style="display: flex; gap: 0.5rem; margin-bottom: 0; align-items: center;">
+            <select name="method" style="margin-bottom: 0; padding: 0.3rem 0.6rem; font-size: 0.85rem;">
+                <option value="">Todos os Métodos</option>
+                <option value="ASTAP" {% if method_filter == 'ASTAP' %}selected{% endif %}>ASTAP</option>
+                <option value="ASTROMETRY_NET" {% if method_filter == 'ASTROMETRY_NET' %}selected{% endif %}>Astrometry.net</option>
+            </select>
+            <select name="status" style="margin-bottom: 0; padding: 0.3rem 0.6rem; font-size: 0.85rem;">
+                <option value="">Todos os Estados</option>
+                <option value="SUCESSO" {% if status_filter == 'SUCESSO' %}selected{% endif %}>SUCESSO</option>
+                <option value="FALHOU" {% if status_filter == 'FALHOU' %}selected{% endif %}>FALHOU</option>
+                <option value="ASTAP_INDISPONIVEL" {% if status_filter == 'ASTAP_INDISPONIVEL' %}selected{% endif %}>ASTAP_INDISPONIVEL</option>
+                <option value="SEM_INTERNET" {% if status_filter == 'SEM_INTERNET' %}selected{% endif %}>SEM_INTERNET</option>
+                <option value="API_NAO_CONFIGURADA" {% if status_filter == 'API_NAO_CONFIGURADA' %}selected{% endif %}>API_NAO_CONFIGURADA</option>
+                <option value="TIMEOUT" {% if status_filter == 'TIMEOUT' %}selected{% endif %}>TIMEOUT</option>
+                <option value="FALHA_AUTENTICACAO" {% if status_filter == 'FALHA_AUTENTICACAO' %}selected{% endif %}>FALHA_AUTENTICACAO</option>
+            </select>
+            <button type="submit" class="outline" style="padding: 0.3rem 0.75rem; font-size: 0.85rem; margin-bottom: 0;">Filtrar</button>
+        </form>
+    </div>
+
+    {% if attempts %}
+    <figure>
+        <table>
+            <thead>
+                <tr>
+                    <th>Data / Hora</th>
+                    <th>Ficheiro</th>
+                    <th>Método / Ordem</th>
+                    <th>Estado</th>
+                    <th>Duração</th>
+                    <th>Coordenadas / Detalhes</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for att in attempts %}
+                <tr>
+                    <td style="font-size: 0.85rem;">{{ att.started_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
+                    <td>{{ att.filename or (att.gallery_image.title if att.gallery_image else '—') }}</td>
+                    <td>
+                        <kbd>{{ att.method }}</kbd> <small>(#{{ att.attempt_order }})</small>
+                    </td>
+                    <td>
+                        {% if att.status == 'SUCESSO' %}
+                            <mark style="background-color: var(--pico-ins-color, #2e7d32); color: #fff;">{{ att.status }}</mark>
+                        {% elif att.status in ['SEM_INTERNET', 'ASTAP_INDISPONIVEL', 'API_NAO_CONFIGURADA'] %}
+                            <mark style="background-color: var(--pico-mark-background-color, #f57c00); color: #fff;">{{ att.status }}</mark>
+                        {% else %}
+                            <mark style="background-color: var(--pico-del-color, #c62828); color: #fff;">{{ att.status }}</mark>
+                        {% endif %}
+                    </td>
+                    <td style="font-size: 0.85rem;">{{ att.duration_ms ~ ' ms' if att.duration_ms is not none else '—' }}</td>
+                    <td>
+                        {% if att.ra is not none and att.dec is not none %}
+                            <small>RA: {{ '%.4f'|format(att.ra) }}°, Dec: {{ '%.4f'|format(att.dec) }}°</small>
+                        {% else %}
+                            <small>{{ att.message or '—' }}</small>
+                        {% endif %}
+                        
+                        {% if att.error_detail or att.scale_arcsec_per_pixel or att.orientation_deg or att.fov_width_deg %}
+                        <details style="margin-top: 0.25rem; font-size: 0.8rem;">
+                            <summary style="cursor: pointer; color: var(--pico-primary);">Ver Diagnóstico</summary>
+                            <div style="background: var(--pico-card-background-color); padding: 0.5rem; border-radius: 4px; margin-top: 0.25rem;">
+                                {% if att.scale_arcsec_per_pixel %}<div><strong>Escala:</strong> {{ att.scale_arcsec_per_pixel }} "/px</div>{% endif %}
+                                {% if att.orientation_deg is not none %}<div><strong>Orientação:</strong> {{ att.orientation_deg }}°</div>{% endif %}
+                                {% if att.fov_width_deg and att.fov_height_deg %}<div><strong>Campo:</strong> {{ att.fov_width_deg }}° × {{ att.fov_height_deg }}°</div>{% endif %}
+                                {% if att.exit_code is not none %}<div><strong>Código Saída:</strong> {{ att.exit_code }}</div>{% endif %}
+                                {% if att.remote_id %}<div><strong>ID Remoto:</strong> {{ att.remote_id }}</div>{% endif %}
+                                {% if att.error_detail %}
+                                <div style="margin-top: 0.25rem;">
+                                    <strong>Detalhe Técnico:</strong>
+                                    <pre style="white-space: pre-wrap; font-size: 0.75rem; margin: 0.25rem 0 0 0;">{{ att.error_detail }}</pre>
+                                </div>
+                                {% endif %}
+                            </div>
+                        </details>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </figure>
+
+    <!-- Paginação -->
+    {% if pagination and pagination.pages > 1 %}
+    <nav style="display: flex; justify-content: center; gap: 0.5rem; margin-top: 1rem;">
+        {% if pagination.has_prev %}
+            <a href="{{ url_for('astrometry.index', page=pagination.prev_num, method=method_filter, status=status_filter) }}" class="outline" data-i18n="nav_prev">Anterior</a>
+        {% endif %}
+        <span style="align-self: center; font-size: 0.9rem;">Página {{ pagination.page }} de {{ pagination.pages }}</span>
+        {% if pagination.has_next %}
+            <a href="{{ url_for('astrometry.index', page=pagination.next_num, method=method_filter, status=status_filter) }}" class="outline" data-i18n="nav_next">Próximo</a>
+        {% endif %}
+    </nav>
+    {% endif %}
+
+    {% else %}
+        <p data-i18n="astrometry_no_attempts">Sem histórico de tentativas registado.</p>
     {% endif %}
 </section>
 {% endblock %}

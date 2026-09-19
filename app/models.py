@@ -151,6 +151,14 @@ class GalleryImage(db.Model):
         db.Integer, db.ForeignKey("observations.id"), nullable=True, index=True
     )
 
+    # Relação: histórico de tentativas de plate solve associadas
+    plate_solve_attempts = db.relationship(
+        "PlateSolveAttempt",
+        backref="gallery_image",
+        lazy="dynamic",
+        foreign_keys="PlateSolveAttempt.image_id",
+    )
+
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
@@ -174,6 +182,12 @@ class Observation(db.Model):
 
     # Relação: uma observação pode ter várias imagens associadas
     images = db.relationship("GalleryImage", backref="observation", lazy="dynamic")
+    plate_solve_attempts = db.relationship(
+        "PlateSolveAttempt",
+        backref="observation",
+        lazy="dynamic",
+        foreign_keys="PlateSolveAttempt.observation_id",
+    )
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
@@ -199,3 +213,77 @@ class CelestialObject(db.Model):
 
     def __repr__(self):
         return f"<CelestialObject {self.name}>"
+
+
+class PlateSolveAttempt(db.Model):
+    """Regista o histórico e auditoria de cada tentativa de plate solving (ASTAP ou Astrometry.net)."""
+
+    __tablename__ = "plate_solve_attempts"
+
+    id = db.Column(db.Integer, primary_key=True)
+
+    # Associações opcionais (mantidas a NULL se a imagem/observação for eliminada)
+    image_id = db.Column(
+        db.Integer,
+        db.ForeignKey("gallery_images.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    observation_id = db.Column(
+        db.Integer,
+        db.ForeignKey("observations.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    user_id = db.Column(
+        db.Integer,
+        db.ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+
+    # Metadados do ficheiro de entrada
+    image_path = db.Column(db.String(512), nullable=False)
+    filename = db.Column(db.String(256), nullable=True)
+
+    # Parâmetros de execução
+    method = db.Column(db.String(32), nullable=False, index=True)  # ASTAP, ASTROMETRY_NET
+    attempt_order = db.Column(db.Integer, default=1, nullable=False)  # 1 = ASTAP, 2 = Astrometry.net
+
+    # Estado e diagnóstico
+    status = db.Column(db.String(64), nullable=False, index=True)
+    # Estados: INICIADA, SUCESSO, FALHOU, TIMEOUT, ASTAP_INDISPONIVEL,
+    # SEM_INTERNET, API_NAO_CONFIGURADA, FALHA_AUTENTICACAO, FALHA_SUBMISSAO,
+    # FALHA_PROCESSAMENTO_REMOTO, SOLUCAO_INVALIDA, CANCELADA
+    message = db.Column(db.String(512), nullable=True)
+    error_detail = db.Column(db.Text, nullable=True)  # Informação técnica sem segredos
+
+    # Métricas temporais
+    started_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+    finished_at = db.Column(db.DateTime, nullable=True)
+    duration_ms = db.Column(db.Integer, nullable=True)
+
+    # Identificadores técnicos do solver
+    exit_code = db.Column(db.Integer, nullable=True)  # Código de retorno ASTAP
+    remote_id = db.Column(db.String(128), nullable=True)  # submission_id ou job_id do Astrometry.net
+
+    # Resultados astronómicos obtidos (em graus decimais e unidades normalizadas)
+    ra = db.Column(db.Float, nullable=True)  # Ascensão Reta em graus decimais
+    dec = db.Column(db.Float, nullable=True)  # Declinação em graus decimais
+    scale_arcsec_per_pixel = db.Column(db.Float, nullable=True)  # Escala em arcsec/pixel
+    orientation_deg = db.Column(db.Float, nullable=True)  # Orientação / rotação em graus
+    fov_width_deg = db.Column(db.Float, nullable=True)  # Largura do campo em graus
+    fov_height_deg = db.Column(db.Float, nullable=True)  # Altura do campo em graus
+    solution_quality = db.Column(db.String(128), nullable=True)  # RMS, estrelas detetadas, etc.
+    wcs_file = db.Column(db.String(512), nullable=True)  # Caminho do ficheiro WCS gerado
+    result_metadata = db.Column(db.JSON, nullable=True)  # Dados estruturados adicionais em JSON
+
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    def __repr__(self):
+        return f"<PlateSolveAttempt #{self.id} {self.method} [{self.status}]>"
+
