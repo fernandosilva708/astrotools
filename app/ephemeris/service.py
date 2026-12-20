@@ -1,6 +1,17 @@
 # SPDX-License-Identifier: GPL-2.0-only
+"""Serviço de efemérides astronómicas com carregamento lazy do kernel DE440.
+
+O kernel binário ``de440.bsp`` não é aberto nem descarregado durante a
+importação deste módulo. O carregamento e a criação do directório de dados
+acontecem apenas quando uma operação precisa efectivamente das efemérides.
+"""
+
 import logging
 import os
+import threading
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
 
 from skyfield.api import Loader, Star
 
@@ -8,23 +19,278 @@ from app.models import CelestialObject
 
 logger = logging.getLogger(__name__)
 
-# Directório central para armazenamento e cache de efemérides astronómicas
+# Directório central para armazenamento e cache de efemérides astronómicas.
+# A sua criação é diferida para o momento de utilização efectiva.
 DATA_PATH = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(__file__))), "instance", "ephem_data"
 )
-os.makedirs(DATA_PATH, exist_ok=True)
 
-# Instância única do carregador de dados Skyfield para poupar memória no Raspberry Pi
-loader = Loader(DATA_PATH)
-ts = loader.timescale()
-planets = loader("de440.bsp")
-earth = planets["earth"]
+DE440_KERNEL_FILENAME = "de440.bsp"
+
+# Chaves efectivamente suportadas pelo kernel DE440. Os planetas exteriores e
+# os planetas rochosos (excepto a Terra) usam o respectivo baricentro porque o
+# DE440 não contém segmentos com os nomes curtos "mars", "jupiter", etc.
+PLANET_KEYS: dict[str, str] = {
+    "sun": "sun",
+    "moon": "moon",
+    "mercury": "mercury barycenter",
+    "venus": "venus barycenter",
+    "earth": "earth",
+    "mars": "mars barycenter",
+    "jupiter": "jupiter barycenter",
+    "saturn": "saturn barycenter",
+    "uranus": "uranus barycenter",
+    "neptune": "neptune barycenter",
+}
+
+REQUIRED_DE440_KEYS: tuple[str, ...] = tuple(dict.fromkeys(PLANET_KEYS.values()))
 
 
-def get_iss():
+class EphemerisDataUnavailable(RuntimeError):
+    """Erro controlado quando o kernel de efemérides não está disponível ou é inválido."""
+
+
+class _LazyResource:
+    """Proxy que resolve um recurso Skyfield apenas no primeiro acesso.
+
+    Permite manter os nomes históricos ``loader``, ``ts``, ``planets`` e
+    ``earth`` sem provocar I/O durante a importação do módulo. Também mantém
+    compatibilidade com testes que substituem estes nomes por mocks.
+    """
+
+    def __init__(self, factory: Callable[[], Any]):
+        self._factory = factory
+
+    def _resolve(self) -> Any:
+        return self._factory()
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._resolve(), name)
+
+    def __call__(self, *args: Any, **kwargs: Any) -> Any:
+        return self._resolve()(*args, **kwargs)
+
+    def __getitem__(self, item: Any) -> Any:
+        return self._resolve()[item]
+
+    def __iter__(self):
+        return iter(self._resolve())
+
+    def __add__(self, other: Any) -> Any:
+        return self._resolve() + other
+
+    def __radd__(self, other: Any) -> Any:
+        return other + self._resolve()
+
+    def __sub__(self, other: Any) -> Any:
+        return self._resolve() - other
+
+    def __rsub__(self, other: Any) -> Any:
+        return other - self._resolve()
+
+    def __repr__(self) -> str:
+        return f"<LazyResource {getattr(self._factory, '__name__', 'anónimo')}>"
+
+
+_cache_lock = threading.RLock()
+_loader_instance: Loader | None = None
+_loader_path: str | None = None
+_timescale_instance: Any = None
+_planets_instance: Any = None
+
+
+def get_ephemeris_data_dir(create: bool = False) -> Path:
+    """Devolve o directório de dados de efemérides, criando-o apenas se pedido."""
+    data_dir = Path(DATA_PATH)
+    if create:
+        data_dir.mkdir(parents=True, exist_ok=True)
+    return data_dir
+
+
+def reset_ephemeris_cache() -> None:
+    """Descarta as instâncias em cache para recarregar um kernel actualizado."""
+    global _loader_instance, _loader_path, _timescale_instance, _planets_instance
+
+    with _cache_lock:
+        if _planets_instance is not None:
+            close = getattr(_planets_instance, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    logger.debug("Falha ao fechar o kernel de efemérides antigo.", exc_info=True)
+        _planets_instance = None
+        _timescale_instance = None
+        _loader_instance = None
+        _loader_path = None
+
+
+def get_loader() -> Loader:
+    """Devolve a instância única do Loader Skyfield, criando o directório se necessário."""
+    global _loader_instance, _loader_path, _planets_instance, _timescale_instance
+
+    with _cache_lock:
+        data_dir = get_ephemeris_data_dir(create=True)
+        path_str = str(data_dir)
+        if _loader_instance is None or _loader_path != path_str:
+            _loader_instance = Loader(path_str, verbose=False)
+            _loader_path = path_str
+            # Um directório diferente implica invalidar recursos dependentes.
+            _planets_instance = None
+            _timescale_instance = None
+        return _loader_instance
+
+
+def get_ts() -> Any:
+    """Devolve a escala de tempo Skyfield de forma lazy e thread-safe."""
+    global _timescale_instance
+
+    with _cache_lock:
+        if _timescale_instance is None:
+            _timescale_instance = get_loader().timescale()
+        return _timescale_instance
+
+
+def get_planets() -> Any:
+    """Abre o kernel ``de440.bsp`` local sem efectuar downloads implícitos."""
+    global _planets_instance
+
+    with _cache_lock:
+        if _planets_instance is None:
+            kernel_path = get_ephemeris_data_dir() / DE440_KERNEL_FILENAME
+            if not kernel_path.is_file():
+                raise EphemerisDataUnavailable(
+                    "Kernel de efemérides de440.bsp não encontrado em "
+                    f"{kernel_path.parent}. Execute o script "
+                    "scripts/download_ephemeris.py para o pré-descarregar."
+                )
+            try:
+                _planets_instance = get_loader()(DE440_KERNEL_FILENAME)
+            except Exception as exc:
+                raise EphemerisDataUnavailable(
+                    f"Não foi possível abrir o kernel de efemérides de440.bsp: {exc}"
+                ) from exc
+        return _planets_instance
+
+
+def get_earth() -> Any:
+    """Devolve o vector da Terra a partir do kernel DE440 carregado."""
+    return planets["earth"]
+
+
+def validate_de440_kernel(planets_obj: Any = None) -> None:
+    """Valida que o kernel expõe todas as chaves planetárias esperadas do DE440."""
+    target = planets_obj if planets_obj is not None else get_planets()
+    missing: list[str] = []
+    for key in REQUIRED_DE440_KEYS:
+        try:
+            target[key]
+        except (KeyError, ValueError, TypeError):
+            missing.append(key)
+    if missing:
+        raise EphemerisDataUnavailable(
+            "O kernel de efemérides de440.bsp está incompleto ou inválido. "
+            f"Chaves em falta: {', '.join(missing)}."
+        )
+
+
+def update_de440_kernel(loader_obj: Any | None = None) -> None:
+    """Descarrega, valida e instala atomicamente um novo kernel ``de440.bsp``.
+
+    O descarregamento é feito para um ficheiro temporário no directório de
+    efemérides. O kernel só substitui o existente depois de ser possível abri-lo
+    com o Skyfield e de todas as chaves obrigatórias do DE440 estarem presentes.
+    Em caso de erro, o kernel anterior é preservado e a excepção é propagada.
+    """
+    from skyfield.jpllib import SpiceKernel
+
+    active_loader = loader_obj if loader_obj is not None else get_loader()
+    data_dir = get_ephemeris_data_dir(create=True)
+    target_path = data_dir / DE440_KERNEL_FILENAME
+    staged_name = f"{DE440_KERNEL_FILENAME}.download"
+    staged_path = data_dir / staged_name
+    staged_path.unlink(missing_ok=True)
+
+    try:
+        downloaded = active_loader.download(DE440_KERNEL_FILENAME, filename=staged_name)
+        candidate = staged_path
+        if downloaded:
+            downloaded_path = Path(str(downloaded))
+            if downloaded_path.is_file():
+                candidate = downloaded_path
+        if not candidate.is_file() or candidate.stat().st_size == 0:
+            raise EphemerisDataUnavailable(
+                "O descarregamento do kernel de440.bsp não produziu um ficheiro válido."
+            )
+
+        try:
+            kernel = SpiceKernel(str(candidate))
+        except Exception as exc:
+            raise EphemerisDataUnavailable(
+                f"O ficheiro descarregado não é um kernel SPICE válido: {exc}"
+            ) from exc
+        try:
+            validate_de440_kernel(kernel)
+        finally:
+            close = getattr(kernel, "close", None)
+            if callable(close):
+                try:
+                    close()
+                except Exception:
+                    logger.debug("Falha ao fechar o kernel temporário.", exc_info=True)
+
+        os.replace(candidate, target_path)
+    except Exception:
+        staged_path.unlink(missing_ok=True)
+        raise
+    finally:
+        if staged_path.exists() and staged_path != target_path:
+            staged_path.unlink(missing_ok=True)
+
+    reset_ephemeris_cache()
+    validate_de440_kernel()
+
+
+def get_planet_for_target(target_name: str) -> Any | None:
+    """Resolve um alvo planetário usando apenas chaves válidas do kernel DE440."""
+    key = PLANET_KEYS.get(target_name.strip().lower())
+    if key is None:
+        return None
+    return planets[key]
+
+
+def calculate_iss_distance_au(iss: Any, body: Any, t: Any, earth_body: Any | None = None) -> float:
+    """Calcula a distância 3D entre a ISS e um corpo celeste no frame geocêntrico.
+
+    A posição da ISS é geocêntrica (GCRS). A posição dos planetas no kernel
+    DE440 é baricêntrica, pelo que é subtraído o vector da Terra a partir do
+    centro do sistema solar antes de calcular a norma da diferença.
+    """
+    earth_vector = earth_body if earth_body is not None else get_earth()
+    iss_position = list(iss.at(t).position.au)
+    body_barycentric = list(body.at(t).position.au)
+    earth_barycentric = list(earth_vector.at(t).position.au)
+    body_geocentric = [
+        float(body_component) - float(earth_component)
+        for body_component, earth_component in zip(
+            body_barycentric, earth_barycentric, strict=False
+        )
+    ]
+    iss_geocentric = [float(component) for component in iss_position]
+    return (
+        sum(
+            (iss_component - body_component) ** 2
+            for iss_component, body_component in zip(iss_geocentric, body_geocentric, strict=False)
+        )
+        ** 0.5
+    )
+
+
+def get_iss() -> Any:
     """Carrega o TLE mais recente da Estação Espacial Internacional (ISS)."""
-    stations_file = os.path.join(DATA_PATH, "stations.txt")
-    if not os.path.exists(stations_file):
+    data_dir = get_ephemeris_data_dir(create=True)
+    stations_file = data_dir / "stations.txt"
+    if not stations_file.exists():
         try:
             loader.download(
                 "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle",
@@ -35,7 +301,7 @@ def get_iss():
             return None
 
     try:
-        satellites = loader.tle_file(stations_file)
+        satellites = loader.tle_file(str(stations_file))
         for sat in satellites:
             if sat.name == "ISS (ZARYA)":
                 return sat
@@ -44,7 +310,7 @@ def get_iss():
     return None
 
 
-def update_mpc_data():
+def update_mpc_data() -> bool:
     """Descarrega dados de cometas brilhantes do Minor Planet Center (MPC)."""
     try:
         import requests
@@ -53,7 +319,8 @@ def update_mpc_data():
         url = mpc.COMET_URL
         resp = requests.get(url, timeout=30)
         if resp.status_code == 200:
-            with open(os.path.join(DATA_PATH, "comets_bright.txt"), "wb") as f:
+            data_dir = get_ephemeris_data_dir(create=True)
+            with open(data_dir / "comets_bright.txt", "wb") as f:
                 f.write(resp.content)
             return True
     except Exception as e:
@@ -61,7 +328,7 @@ def update_mpc_data():
     return False
 
 
-def get_mpc_body(target_name):
+def get_mpc_body(target_name: str) -> tuple[Any, str] | tuple[None, None]:
     """Procura e gera uma órbita Skyfield para um cometa do MPC."""
     try:
         from skyfield.constants import GM_SUN_Pitjeva_2005_km3_s2 as GM_SUN
@@ -69,10 +336,10 @@ def get_mpc_body(target_name):
     except ImportError:
         return None, None
 
-    mpc_file = os.path.join(DATA_PATH, "comets_bright.txt")
-    if not os.path.exists(mpc_file):
+    mpc_file = get_ephemeris_data_dir() / "comets_bright.txt"
+    if not mpc_file.exists():
         update_mpc_data()
-        if not os.path.exists(mpc_file):
+        if not mpc_file.exists():
             return None, None
 
     try:
@@ -100,26 +367,14 @@ def get_mpc_body(target_name):
     return None, None
 
 
-def get_body_object(target_name):
+def get_body_object(target_name: str) -> tuple[Any, str] | tuple[None, None]:
     """Fábrica que devolve o objeto astronómico Skyfield e a sua categoria."""
     target_clean = target_name.strip().lower()
 
-    # Mapeamento estrito para os baricentros do kernel DE440
-    planet_map = {
-        "sun": "sun",
-        "moon": "moon",
-        "mercury": "mercury",
-        "venus": "venus",
-        "mars": "mars",
-        "jupiter": "jupiter barycenter",
-        "saturn": "saturn barycenter",
-        "uranus": "uranus barycenter",
-        "neptune": "neptune barycenter",
-    }
-
-    if target_clean in planet_map:
-        return planets[planet_map[target_clean]], "planet"
-    elif target_clean == "iss":
+    # Mapeamento estrito para chaves existentes no kernel DE440
+    if target_clean in PLANET_KEYS:
+        return planets[PLANET_KEYS[target_clean]], "planet"
+    if target_clean == "iss":
         return get_iss(), "satellite"
 
     # Consulta à base de dados de objetos celestes
@@ -139,7 +394,14 @@ def get_body_object(target_name):
 
     # Tentativa de correspondência com cometa no catálogo do MPC
     body, body_type = get_mpc_body(target_clean)
-    if body:
+    if body is not None and body_type is not None:
         return body, body_type
 
     return None, None
+
+
+# Recursos lazy exportados com os nomes históricos do módulo.
+loader = _LazyResource(get_loader)
+ts = _LazyResource(get_ts)
+planets = _LazyResource(get_planets)
+earth = _LazyResource(get_earth)

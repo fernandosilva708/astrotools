@@ -14,6 +14,7 @@ import shutil
 import socket
 import subprocess
 import time
+import warnings
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -21,6 +22,9 @@ from typing import Any
 from urllib.parse import urlsplit, urlunsplit
 
 import requests
+from astropy.io import fits
+from astropy.wcs import WCS
+from astropy.wcs.utils import proj_plane_pixel_scales
 from flask import current_app
 
 from app import db
@@ -311,71 +315,143 @@ class AstapPlateSolver:
         return None
 
     @classmethod
+    def _read_wcs_header(cls, wcs_filepath: str) -> fits.Header:
+        """Lê um ficheiro WCS/FITS e devolve um cabeçalho Astropy.
+
+        São aceites cabeçalhos FITS de cartões fixos de 80 bytes (com ou sem
+        preenchimento até 2880 bytes) e ficheiros de texto com um cartão por
+        linha, como alguns utilitários externos produzem.
+        """
+        raw = Path(wcs_filepath).read_bytes()
+        if not raw.strip():
+            raise ValueError("O ficheiro WCS está vazio.")
+
+        text = raw.decode("latin-1")
+        if "\n" in text or "\r" in text:
+            normalized_lines = text.replace("\r\n", "\n").replace("\r", "\n")
+            try:
+                return fits.Header.fromstring(normalized_lines, sep="\n")
+            except Exception:
+                pass
+
+        padded = raw
+        if len(padded) % 80:
+            padded = padded.ljust(((len(padded) + 79) // 80) * 80, b" ")
+        return fits.Header.fromstring(padded)
+
+    @classmethod
     def parse_wcs_file(cls, wcs_filepath: str) -> dict[str, Any]:
-        """Interpreta profundamente o ficheiro .wcs gerado pelo ASTAP e extrai parâmetros astronómicos."""
+        """Interpreta um ficheiro .wcs do ASTAP com o parser FITS da Astropy."""
         data: dict[str, Any] = {}
         if not os.path.exists(wcs_filepath):
             return data
 
         try:
-            with open(wcs_filepath, "rb") as f:
-                while True:
-                    card = f.read(80)
-                    if not card or len(card) < 80:
-                        break
-                    card_str = card.decode("ascii", errors="ignore")
-                    if "=" in card_str:
-                        parts = card_str.split("=", 1)
-                        key = parts[0].strip()
-                        val_str = parts[1].split("/")[0].strip()
-                        # Tenta converter para float
-                        try:
-                            if val_str.startswith("'") and val_str.endswith("'"):
-                                data[key] = val_str[1:-1].strip()
-                            else:
-                                data[key] = float(val_str)
-                        except ValueError:
-                            data[key] = val_str
-        except Exception as e:
-            data["_parse_error"] = str(e)
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore")
+                header = cls._read_wcs_header(wcs_filepath)
+        except Exception as exc:
+            data["_parse_error"] = str(exc)
+            return data
 
+        for card in header.cards:
+            key = (card.keyword or "").strip()
+            if not key or key in {"COMMENT", "HISTORY", "END"}:
+                continue
+            value = card.value
+            if value is None:
+                continue
+            if isinstance(value, bool):
+                data[key] = "T" if value else "F"
+            elif isinstance(value, int | float):
+                data[key] = float(value)
+            else:
+                data[key] = str(value).strip()
         return data
 
     @classmethod
     def extract_solution_from_wcs(cls, wcs_dict: dict[str, Any]) -> dict[str, Any]:
-        """Calcula coordenadas, escala, orientação e FOV a partir dos cabeçalhos WCS."""
+        """Calcula coordenadas, escala, orientação e FOV com ``astropy.wcs``.
+
+        A orientação devolvida é a posição angular (position angle) do eixo +Y
+        da imagem, em graus para leste do Norte Celeste, no intervalo [0, 360).
+        """
         ra = wcs_dict.get("CRVAL1")
         dec = wcs_dict.get("CRVAL2")
-        naxis1 = wcs_dict.get("NAXIS1", 0)
-        naxis2 = wcs_dict.get("NAXIS2", 0)
+        naxis1 = wcs_dict.get("NAXIS1") or 0
+        naxis2 = wcs_dict.get("NAXIS2") or 0
+        header = fits.Header()
+        for key, value in wcs_dict.items():
+            if not isinstance(key, str) or key.startswith("_") or value is None:
+                continue
+            try:
+                header[key] = value
+            except Exception:
+                continue
 
-        # Matriz de transformação CD ou CDELT
-        cd1_1 = wcs_dict.get("CD1_1")
-        cd1_2 = wcs_dict.get("CD1_2")
-        cd2_1 = wcs_dict.get("CD2_1")
+        has_astrometry = any(
+            key in wcs_dict
+            for key in (
+                "CD1_1",
+                "CD1_2",
+                "CD2_1",
+                "CD2_2",
+                "CDELT1",
+                "CDELT2",
+                "PC1_1",
+                "PC1_2",
+                "PC2_1",
+                "PC2_2",
+                "CROTA2",
+            )
+        )
+        if ra is not None and "CTYPE1" not in header:
+            header["CTYPE1"] = "RA---TAN"
+        if dec is not None and "CTYPE2" not in header:
+            header["CTYPE2"] = "DEC--TAN"
+
+        wcs = None
+        if ra is not None and dec is not None:
+            try:
+                with warnings.catch_warnings():
+                    warnings.simplefilter("ignore")
+                    wcs = WCS(header)
+            except Exception:
+                wcs = None
+
+        if wcs is not None:
+            crval = wcs.wcs.crval
+            if crval is not None and len(crval) >= 2:
+                ra = float(crval[0])
+                dec = float(crval[1])
+            if not naxis1 and wcs.pixel_shape:
+                naxis1 = wcs.pixel_shape[0]
+            if not naxis2 and wcs.pixel_shape:
+                naxis2 = wcs.pixel_shape[1]
 
         scale_arcsec = None
         orientation = None
         fov_w = None
         fov_h = None
 
-        if cd1_1 is not None and cd2_1 is not None:
-            # Escala de pixel em graus
-            scale_deg = math.sqrt(cd1_1**2 + cd2_1**2)
-            scale_arcsec = scale_deg * 3600.0
-
-            # Orientação / rotação em graus
-            rot_rad = math.atan2(cd1_2 if cd1_2 is not None else 0.0, cd1_1)
-            orientation = (math.degrees(rot_rad)) % 360.0
-
-            if naxis1 and scale_deg:
-                fov_w = float(naxis1) * scale_deg
-            if naxis2 and scale_deg:
-                fov_h = float(naxis2) * scale_deg
-        elif "CROTA2" in wcs_dict:
-            orientation = float(wcs_dict["CROTA2"]) % 360.0
-            if "CDELT1" in wcs_dict:
-                scale_arcsec = abs(float(wcs_dict["CDELT1"])) * 3600.0
+        if has_astrometry and wcs is not None:
+            try:
+                scales = proj_plane_pixel_scales(wcs)
+                scale_x = abs(float(scales[0]))
+                scale_y = abs(float(scales[1]))
+                psm = wcs.pixel_scale_matrix
+                if scale_x > 0 and scale_y > 0:
+                    scale_deg = (scale_x + scale_y) / 2.0
+                    scale_arcsec = scale_deg * 3600.0
+                    orientation = (
+                        math.degrees(math.atan2(float(psm[0, 1]), float(psm[1, 1]))) % 360.0
+                    )
+                    if naxis1 and scale_x:
+                        fov_w = float(naxis1) * scale_x
+                    if naxis2 and scale_y:
+                        fov_h = float(naxis2) * scale_y
+            except Exception as exc:
+                logger.debug("Falha ao extrair escala WCS: %s", exc)
 
         return {
             "ra": float(ra) if ra is not None else None,

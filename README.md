@@ -96,7 +96,14 @@ python scripts/init-db.py --create-admin --seed
 ```
 > Defina `ADMIN_PASSWORD` com pelo menos 8 caracteres e remova as variáveis `ADMIN_*` do `.env` depois de criar o administrador. Se já existir um utilizador com o mesmo username, o script recusa alterá-lo por defeito; para atualizar explicitamente esse administrador, acrescente `--update-admin` e confirme que é a conta pretendida.
 
-### 5. Executar em Modo de Desenvolvimento
+### 5. Pré-descarregar o Kernel de Efemérides
+O kernel `de440.bsp` é carregado apenas quando necessário e nunca é descarregado durante a importação dos módulos. Para o preparar antecipadamente (recomendado em instalações offline):
+```bash
+python scripts/download_ephemeris.py
+```
+O ficheiro é validado e guardado em `instance/ephem_data/de440.bsp`. Se o kernel estiver ausente, as rotas de efemérides devolvem um erro controlado (`HTTP 503`) sem efectuar downloads implícitos.
+
+### 6. Executar em Modo de Desenvolvimento
 ```bash
 python run.py
 ```

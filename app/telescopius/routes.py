@@ -1,7 +1,8 @@
 # SPDX-License-Identifier: GPL-2.0-only
-from flask import Blueprint, Response, current_app, render_template, request
+from flask import Blueprint, Response, render_template, request
 from flask_login import login_required
 
+from app import get_runtime_config
 from app.utils import safe_get
 
 telescopius_bp = Blueprint("telescopius", __name__)
@@ -17,7 +18,7 @@ def index():
 @login_required
 def proxy():
     """Encaminha pedidos para o Telescopius com tratamento de erros centralizado."""
-    base_url = current_app.config.get("TELESCOPIUS_BASE_URL", "https://telescopius.com")
+    base_url = get_runtime_config("TELESCOPIUS_BASE_URL", "https://telescopius.com")
     path = request.args.get("path", "/")
     if not path.startswith("/"):
         path = "/" + path

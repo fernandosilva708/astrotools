@@ -11,15 +11,15 @@
 - [x] **M-13 (parcial):** Dependências diretas fixadas e lockfiles completos com versões e hashes SHA-256 (`requirements.lock`, `requirements-dev.lock` incluindo runtime); setup e README atualizados.
 - [x] **M-16/M-18:** Removidos `innerHTML`/`insertAdjacentHTML` em `config`, `ephemeris` (index/ISS) e `weather`; corrigida a tradução de estado na página de backup e removido o context processor `t()` que devolvia a chave.
 
-## ⏳ Etapa 2 — Médio Prazo (correção científica, dados, autorização)
-- [ ] **C-05:** Carregamento lazy do kernel `de440.bsp` e script de pré-download; remover download/`mkdir` no import de `app.ephemeris.service`.
-- [ ] **C-06/A-07:** Copiar imagens importadas do Seestar para `uploads/gallery`; só apagar originais após commit; `serve_image` por ID com verificação de dono.
-- [ ] **C-04/A-05:** Papel `is_admin`, proteção das configurações globais, validação de caminhos e configuração dinâmica entre workers.
-- [ ] **A-02:** Corrigir coordenadas do pedido, frames geocêntricos/baricêntricos em efemérides/ISS e testes numéricos Skyfield.
-- [ ] **M-07/M-08:** Validar/atualizar endpoint de atualização de kernels e chaves de planetas do kernel DE440.
-- [ ] **A-08:** Suporte a timezone IANA em `Location`, armazenamento em UTC e conversão para exibição (meteorologia, planeador, observações).
-- [ ] **M-01:** Migrar parser WCS para `astropy.wcs` com testes de orientação/FOV.
-- [ ] **M-06:** Atualizar `GalleryImage.backup_status` após backups bem-sucedidos.
+## ✅ Etapa 2 — Médio Prazo (correção científica, dados, autorização) — concluída em 20/12/2026
+- [x] **C-05:** Carregamento lazy thread-safe do kernel `de440.bsp`, ausência de I/O no import de `app.ephemeris.service`, falha controlada (`HTTP 503` nas rotas) e script `scripts/download_ephemeris.py`.
+- [x] **C-06/A-07:** Imagens importadas (pasta Seestar e USB) são copiadas para a pasta da galeria com nomes únicos; os originais só são apagados após `commit` bem-sucedido na BD; `serve_image` indexado por `image_id` com verificação de proprietário (`403`).
+- [x] **C-04/A-05:** Papel `User.is_admin` (com migração Alembic `b7e4c2a9d1f3`), restrição das definições globais a administradores, validação de caminhos/diretórios e leitura dinâmica via `get_runtime_config()` entre workers.
+- [x] **A-02:** `/ephemeris/calculate` usa e valida `lat`/`lon`/`elevation` do pedido; `/ephemeris/calculate_iss` calcula a distância 3D no frame geocêntrico (`body - earth`), com testes numéricos Skyfield.
+- [x] **M-07/M-08:** Atualização atómica e validada do kernel em `/ephemeris/update_ephemeris` (sem silenciar falhas) e mapeamento explícito `PLANET_KEYS` para as chaves do DE440 (`mars barycenter`, `mercury barycenter`, etc.).
+- [x] **A-08:** Suporte a timezone IANA validado em `Location`, armazenamento em UTC (`observations`, `WEATHER_LAST_UPDATE`) e conversão para exibição local (meteorologia, planeador, observações, dashboard e galeria).
+- [x] **M-01:** `AstapPlateSolver.parse_wcs_file` e `extract_solution_from_wcs` migrados para `astropy.io.fits` e `astropy.wcs.WCS` com testes de orientação, escala e FOV.
+- [x] **M-06:** `run_rclone_task` atualiza `GalleryImage.backup_status = True` apenas para as imagens dentro do caminho salvaguardado após `returncode == 0`.
 
 ## 🏗️ Etapa 3 — Estrutural (arquitetura, operação e testes)
 - [ ] **A-03/A-04:** Estado de tarefas partilhado (tabela `BackgroundJob`/fila) para backup, ingestão, Seestar USB e plate solving; locks atómicos com recuperação de stale locks.
@@ -61,4 +61,4 @@
 - [x] **Controlo Remoto do Seestar S50**: Implementar o protocolo real REST/Alpaca em `app/seestar.py` (atualmente apenas um stub com `pass` no `capture_image` e endpoint hipotético no `get_status`) e integrá-lo com a UI.
 
 ---
-*Estado: Revisão Técnica — Etapa 1 concluída em 20/12/2026. Itens pendentes das Etapas 2 e 3 registados acima.*
+*Estado: Revisão Técnica — Etapas 1 e 2 concluídas em 20/12/2026. Itens pendentes da Etapa 3 registados acima.*

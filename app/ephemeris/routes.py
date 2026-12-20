@@ -1,22 +1,56 @@
+# SPDX-License-Identifier: GPL-2.0-only
+import logging
 from datetime import UTC, datetime
-from typing import Any, cast
+from typing import Any
 
 from flask import Blueprint, jsonify, render_template, request
 from flask_login import login_required
-from skyfield.api import Topos, utc
+from skyfield.api import wgs84
 
 from app.ephemeris.service import (
+    PLANET_KEYS,
+    EphemerisDataUnavailable,
+    calculate_iss_distance_au,
     earth,
     get_body_object,
     get_iss,
     loader,
     planets,
     ts,
+    update_de440_kernel,
     update_mpc_data,
 )
 from app.utils import LocationService
 
+logger = logging.getLogger(__name__)
+
 ephemeris_bp = Blueprint("ephemeris", __name__)
+
+
+def _parse_float(value: Any, default: float, label: str) -> float:
+    """Converte um valor numérico do pedido, devolvendo erro claro se inválido."""
+    if value is None or value == "":
+        return default
+    try:
+        return float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"Valor inválido para {label}.") from exc
+
+
+def _get_request_coordinates(data: dict[str, Any], loc: Any) -> tuple[float, float, float]:
+    """Obtém latitude, longitude e altitude do corpo JSON com recurso à localização padrão."""
+    lat = _parse_float(data.get("lat"), float(loc.latitude), "latitude")
+    lon = _parse_float(data.get("lon"), float(loc.longitude), "longitude")
+    elev = _parse_float(
+        data.get("elevation", data.get("elev")), float(loc.elevation or 0.0), "altitude"
+    )
+    if not -90.0 <= lat <= 90.0:
+        raise ValueError("A latitude deve estar entre -90 e 90 graus.")
+    if not -180.0 <= lon <= 180.0:
+        raise ValueError("A longitude deve estar entre -180 e 180 graus.")
+    if not -500.0 <= elev <= 100000.0:
+        raise ValueError("A altitude deve estar entre -500 e 100000 metros.")
+    return lat, lon, elev
 
 
 @ephemeris_bp.route("/")
@@ -38,32 +72,45 @@ def iss_page():
 @login_required
 def calculate():
     """Calcula as coordenadas horizontais (altitude e azimute) e equatoriais de um alvo."""
-    data = request.get_json() or {}
-    target_name = data.get("target", "").lower().strip()
+    data = request.get_json(silent=True) or {}
+    target_name = str(data.get("target", "")).lower().strip()
 
     loc = LocationService.get_current_location()
-    lat = loc.latitude
-    lon = loc.longitude
-    elev = loc.elevation
-    date_str = data.get("date", datetime.now(UTC).strftime("%Y-%m-%d"))
+    try:
+        lat, lon, elev = _get_request_coordinates(data, loc)
+    except ValueError as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 400
 
-    body, body_type = get_body_object(target_name)
-    if not body:
-        return jsonify({"status": "error", "message": "Objeto não suportado."}), 404
+    date_str = str(data.get("date") or datetime.now(UTC).strftime("%Y-%m-%d")).strip()
+    try:
+        obs_datetime = datetime.fromisoformat(date_str)
+        if obs_datetime.tzinfo is None:
+            obs_datetime = obs_datetime.replace(tzinfo=UTC)
+        else:
+            obs_datetime = obs_datetime.astimezone(UTC)
+    except ValueError:
+        return jsonify(
+            {"status": "error", "message": "Formato de data inválido. Use AAAA-MM-DD."}
+        ), 400
 
     try:
-        t = ts.utc(datetime.strptime(date_str, "%Y-%m-%d").replace(tzinfo=utc))
-        observer = earth + Topos(latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev)
+        body, body_type = get_body_object(target_name)
+        if not body:
+            return jsonify({"status": "error", "message": "Objeto não suportado."}), 404
+
+        t = ts.utc(obs_datetime)
+        topos = wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev)
 
         if body_type == "satellite":
-            difference = body - observer
-            topocentric = difference.at(t)
+            topocentric = (body - topos).at(t)
             alt, az, distance = topocentric.altaz()
             ra, dec, _ = topocentric.radec()
         else:
+            observer = earth + topos
             astrometric = observer.at(t).observe(body)
-            alt, az, distance = astrometric.apparent().altaz()
-            ra, dec, _ = astrometric.apparent().radec()
+            apparent = astrometric.apparent()
+            alt, az, distance = apparent.altaz()
+            ra, dec, _ = apparent.radec()
 
         return jsonify(
             {
@@ -73,16 +120,19 @@ def calculate():
                 "dec": f"{dec.degrees:.4f}°",
                 "alt": f"{alt.degrees:.4f}°",
                 "az": f"{az.degrees:.4f}°",
-                "distance": f"{distance.km:.2f} km"
-                if body_type == "satellite"
-                else f"{distance.au:.4f} AU",
+                "distance": (
+                    f"{distance.km:.2f} km" if body_type == "satellite" else f"{distance.au:.4f} AU"
+                ),
             }
         )
+    except EphemerisDataUnavailable as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 503
     except ValueError:
         return jsonify(
             {"status": "error", "message": "Formato de data inválido. Use AAAA-MM-DD."}
         ), 400
     except Exception as e:
+        logger.exception("Erro ao calcular efemérides para %s", target_name)
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
@@ -90,31 +140,23 @@ def calculate():
 @login_required
 def calculate_iss():
     """Calcula a distância 3D instantânea da ISS em relação a um corpo celeste."""
-    data = request.get_json() or {}
-    target_name = data.get("target", "").lower().strip()
+    data = request.get_json(silent=True) or {}
+    target_name = str(data.get("target", "")).lower().strip()
 
-    target_map = {
-        "sun": "sun",
-        "moon": "moon",
-        "mars": "mars",
-        "jupiter": "jupiter barycenter",
-        "saturn": "saturn barycenter",
-    }
-
+    planet_key = PLANET_KEYS.get(target_name)
     iss = get_iss()
-    if not iss or target_name not in target_map:
+    if not iss or planet_key is None:
         return jsonify({"status": "error", "message": "ISS ou objeto não encontrado."}), 400
 
     try:
         t = ts.now()
-        body = planets[target_map[target_name]]
-        iss_pos = list(cast(Any, iss.at(t)).position.au)
-        body_pos = list(cast(Any, body.at(t)).position.au)
-
-        distance = sum((a - b) ** 2 for a, b in zip(iss_pos, body_pos, strict=False)) ** 0.5
-
+        body = planets[planet_key]
+        distance = calculate_iss_distance_au(iss, body, t, earth)
         return jsonify({"status": "success", "distance_au": f"{distance:.4f}"})
+    except EphemerisDataUnavailable as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 503
     except Exception as e:
+        logger.exception("Erro ao calcular distância ISS-%s", target_name)
         return jsonify({"status": "error", "message": str(e)}), 500
 
 
@@ -122,17 +164,23 @@ def calculate_iss():
 @login_required
 def update_ephemeris():
     """Atualiza ficheiros de efemérides, TLEs e dados orbitais de cometas."""
-    results = {"ephem": False, "tle": False, "mpc": False}
+    results: dict[str, bool] = {"ephem": False, "tle": False, "mpc": False}
+    errors: dict[str, str] = {}
+
     try:
         try:
-            loader.download("de440.bsp")
-            if hasattr(loader, "download_delta_t"):
-                loader.download_delta_t()
-            if hasattr(loader, "download_iers"):
-                loader.download_iers()
+            update_de440_kernel(loader)
+            for method_name in ("download_delta_t", "download_iers"):
+                method = getattr(loader, method_name, None)
+                if callable(method):
+                    try:
+                        method()
+                    except Exception as exc:
+                        logger.warning("Falha ao descarregar %s: %s", method_name, exc)
             results["ephem"] = True
-        except Exception:
-            pass
+        except Exception as exc:
+            errors["ephem"] = str(exc)
+            logger.warning("Falha ao atualizar o kernel de efemérides: %s", exc)
 
         try:
             loader.download(
@@ -140,14 +188,26 @@ def update_ephemeris():
                 filename="stations.txt",
             )
             results["tle"] = True
-        except Exception:
-            pass
+        except Exception as exc:
+            errors["tle"] = str(exc)
+            logger.warning("Falha ao atualizar TLEs: %s", exc)
 
         try:
-            results["mpc"] = update_mpc_data()
-        except Exception:
-            pass
+            results["mpc"] = bool(update_mpc_data())
+            if not results["mpc"]:
+                errors["mpc"] = "Não foi possível descarregar os dados de cometas do MPC."
+        except Exception as exc:
+            errors["mpc"] = str(exc)
+            logger.warning("Falha ao atualizar dados do MPC: %s", exc)
 
-        return jsonify({"status": "success", "results": results})
+        updated = [name for name, ok in results.items() if ok]
+        message = (
+            "Atualização concluída: " + ", ".join(updated) + "."
+            if updated
+            else "Não foi possível atualizar nenhum conjunto de dados."
+        )
+        return jsonify(
+            {"status": "success", "results": results, "errors": errors, "message": message}
+        )
     except Exception as e:
         return jsonify({"status": "error", "message": str(e)}), 500

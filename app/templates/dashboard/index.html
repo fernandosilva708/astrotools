@@ -58,7 +58,7 @@
                 {% for img in recent_images %}
                 <div style="text-align: center;">
                     <a href="{{ url_for('gallery.details', image_id=img.id) }}">
-                        <img src="{{ url_for('gallery.serve_image', filename=img.filename) }}" alt="{{ img.title }}" style="height: 100px; width: 100%; object-fit: cover; border-radius: 4px;">
+                        <img src="{{ url_for('gallery.serve_image', image_id=img.id) }}" alt="{{ img.title }}" style="height: 100px; width: 100%; object-fit: cover; border-radius: 4px;">
                     </a>
                     <small style="display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ img.title or img.filename }}</small>
                 </div>
@@ -78,7 +78,7 @@
                 <tbody>
                     {% for obs in recent_observations %}
                     <tr>
-                        <td><small>{{ obs.observed_at.strftime('%d/%m') if obs.observed_at else '—' }}</small></td>
+                        <td><small>{{ obs.observed_at|localdt('%d/%m') if obs.observed_at else '—' }}</small></td>
                         <td><strong>{{ obs.target }}</strong></td>
                         <td><small>{{ obs.notes|truncate(50) if obs.notes else '—' }}</small></td>
                     </tr>

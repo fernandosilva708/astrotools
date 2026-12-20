@@ -17,22 +17,83 @@ from app.models import CelestialObject, Location, User
 MIN_ADMIN_PASSWORD_LENGTH = 8
 
 DEFAULT_LOCATIONS = [
-    {"name": "Lisboa", "lat": 38.7223, "lon": -9.1393, "elev": 45, "is_default": True},
-    {"name": "Glasgow", "lat": 55.8642, "lon": -4.2518, "elev": 40},
-    {"name": "Ilha do Corvo", "lat": 39.6728, "lon": -31.1144, "elev": 36},
-    {"name": "Sydney", "lat": -33.8678, "lon": 151.2073, "elev": 37},
-    {"name": "Buenos Aires", "lat": -34.6037, "lon": -58.3816, "elev": 25},
-    {"name": "Luanda", "lat": -8.8368, "lon": 13.2343, "elev": 73},
-    {"name": "Póvoa de Santa Iria", "lat": 38.8610, "lon": -9.0645, "elev": 20},
-    {"name": "Moimenta da Beira", "lat": 40.9851, "lon": -7.6177, "elev": 697},
-    {"name": "Porto", "lat": 41.1579, "lon": -8.6291, "elev": 83},
-    {"name": "Coimbra", "lat": 40.2033, "lon": -8.4103, "elev": 100},
-    {"name": "Faro", "lat": 37.0179, "lon": -7.9308, "elev": 8},
-    {"name": "Évora", "lat": 38.5714, "lon": -7.9096, "elev": 279},
-    {"name": "Funchal (Madeira)", "lat": 32.6500, "lon": -16.9080, "elev": 98},
-    {"name": "Ponta Delgada (Açores)", "lat": 37.7412, "lon": -25.6756, "elev": 45},
-    {"name": "Observatório Alqueva", "lat": 38.2667, "lon": -7.5333, "elev": 200},
-    {"name": "Serra da Estrela (Torre)", "lat": 40.3218, "lon": -7.6129, "elev": 1993},
+    {
+        "name": "Lisboa",
+        "lat": 38.7223,
+        "lon": -9.1393,
+        "elev": 45,
+        "is_default": True,
+        "timezone": "Europe/Lisbon",
+    },
+    {"name": "Glasgow", "lat": 55.8642, "lon": -4.2518, "elev": 40, "timezone": "Europe/London"},
+    {
+        "name": "Ilha do Corvo",
+        "lat": 39.6728,
+        "lon": -31.1144,
+        "elev": 36,
+        "timezone": "Atlantic/Azores",
+    },
+    {
+        "name": "Sydney",
+        "lat": -33.8678,
+        "lon": 151.2073,
+        "elev": 37,
+        "timezone": "Australia/Sydney",
+    },
+    {
+        "name": "Buenos Aires",
+        "lat": -34.6037,
+        "lon": -58.3816,
+        "elev": 25,
+        "timezone": "America/Argentina/Buenos_Aires",
+    },
+    {"name": "Luanda", "lat": -8.8368, "lon": 13.2343, "elev": 73, "timezone": "Africa/Luanda"},
+    {
+        "name": "Póvoa de Santa Iria",
+        "lat": 38.8610,
+        "lon": -9.0645,
+        "elev": 20,
+        "timezone": "Europe/Lisbon",
+    },
+    {
+        "name": "Moimenta da Beira",
+        "lat": 40.9851,
+        "lon": -7.6177,
+        "elev": 697,
+        "timezone": "Europe/Lisbon",
+    },
+    {"name": "Porto", "lat": 41.1579, "lon": -8.6291, "elev": 83, "timezone": "Europe/Lisbon"},
+    {"name": "Coimbra", "lat": 40.2033, "lon": -8.4103, "elev": 100, "timezone": "Europe/Lisbon"},
+    {"name": "Faro", "lat": 37.0179, "lon": -7.9308, "elev": 8, "timezone": "Europe/Lisbon"},
+    {"name": "Évora", "lat": 38.5714, "lon": -7.9096, "elev": 279, "timezone": "Europe/Lisbon"},
+    {
+        "name": "Funchal (Madeira)",
+        "lat": 32.6500,
+        "lon": -16.9080,
+        "elev": 98,
+        "timezone": "Atlantic/Madeira",
+    },
+    {
+        "name": "Ponta Delgada (Açores)",
+        "lat": 37.7412,
+        "lon": -25.6756,
+        "elev": 45,
+        "timezone": "Atlantic/Azores",
+    },
+    {
+        "name": "Observatório Alqueva",
+        "lat": 38.2667,
+        "lon": -7.5333,
+        "elev": 200,
+        "timezone": "Europe/Lisbon",
+    },
+    {
+        "name": "Serra da Estrela (Torre)",
+        "lat": 40.3218,
+        "lon": -7.6129,
+        "elev": 1993,
+        "timezone": "Europe/Lisbon",
+    },
 ]
 
 DEFAULT_OBJECTS = [
@@ -144,6 +205,7 @@ def seed_locations(user: User) -> None:
                 latitude=loc_info["lat"],
                 longitude=loc_info["lon"],
                 elevation=loc_info["elev"],
+                timezone=loc_info.get("timezone", "Europe/Lisbon"),
                 user_id=user.id,
             )
             db.session.add(loc)
@@ -153,6 +215,7 @@ def seed_locations(user: User) -> None:
             loc.latitude = loc_info["lat"]
             loc.longitude = loc_info["lon"]
             loc.elevation = loc_info["elev"]
+            loc.timezone = loc_info.get("timezone", "Europe/Lisbon")
             db.session.commit()
             print(f"Localização {loc.name} atualizada com dados precisos.")
 
@@ -199,6 +262,7 @@ def create_admin_user(
         action = "atualizado"
 
     user.email = email
+    user.is_admin = True
     user.set_password(password)
     try:
         db.session.commit()

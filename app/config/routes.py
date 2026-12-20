@@ -17,26 +17,44 @@ from flask import (
 from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 
-from app import db
+from app import db, get_runtime_config
 from app.astrometry.services import (
     AstrometrySettingsService,
     ConnectivityService,
 )
 from app.models import AppConfig, Location
+from app.timezone_utils import validate_timezone_name
+from app.utils import validate_directory_setting, validate_path_text
 
 config_bp = Blueprint("config", __name__)
 
 ALLOWED_AVATAR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
+GLOBAL_CONFIG_FIELDS = {
+    "seestar_path": "SEESTAR_IMPORT_PATH",
+    "gallery_upload_path": "GALLERY_UPLOAD_FOLDER",
+    "rclone_remote": "RCLONE_REMOTE",
+    "rclone_path": "RCLONE_PATH",
+}
+
+UPLOAD_PATH_FIELD_ALIASES = (
+    "gallery_upload_path",
+    "upload_path",
+    "gallery_path",
+    "gallery_upload_folder",
+    "upload_folder",
+)
+
 
 def update_app_config(key: str, value: str | None) -> None:
-    """Atualiza ou cria uma chave de configuração global na base de dados."""
+    """Atualiza ou cria uma chave de configuração global na BD e no processo atual."""
     config = AppConfig.query.filter_by(key=key).first()
     if not config:
         config = AppConfig(key=key, value=value)
         db.session.add(config)
     else:
         config.value = value
+    current_app.config[key] = value
 
 
 def safe_float(val: str | None, default: float = 0.0) -> float:
@@ -49,10 +67,55 @@ def safe_float(val: str | None, default: float = 0.0) -> float:
         return default
 
 
+def _validate_global_config_form() -> tuple[dict[str, str | None], list[str]]:
+    """Valida os campos de configuração global antes de os persistir."""
+    updates: dict[str, str | None] = {}
+    errors: list[str] = []
+
+    if "seestar_path" in request.form:
+        try:
+            updates["SEESTAR_IMPORT_PATH"] = validate_directory_setting(
+                request.form.get("seestar_path"), "Caminho de importação do Seestar"
+            )
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    upload_field = next((name for name in UPLOAD_PATH_FIELD_ALIASES if name in request.form), None)
+    if upload_field is not None:
+        try:
+            updates["GALLERY_UPLOAD_FOLDER"] = validate_directory_setting(
+                request.form.get(upload_field),
+                "Caminho de uploads da galeria",
+                writable=True,
+            )
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    if "rclone_remote" in request.form:
+        try:
+            updates["RCLONE_REMOTE"] = validate_path_text(
+                request.form.get("rclone_remote"), "Remote do rclone"
+            )
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    if "rclone_path" in request.form:
+        try:
+            updates["RCLONE_PATH"] = validate_directory_setting(
+                request.form.get("rclone_path"), "Caminho do rclone"
+            )
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    return updates, errors
+
+
 @config_bp.route("/", methods=["GET", "POST"])
 @login_required
 def index():
     """Gere as definições de perfil, localizações geográficas e integrações de sistema."""
+    is_admin = bool(current_user.is_admin)
+
     if request.method == "POST":
         # Ação especial de remoção da chave de API do Astrometry.net
         action = request.form.get("action")
@@ -60,6 +123,48 @@ def index():
             current_user.astrometry_api_key = None
             db.session.commit()
             flash("Chave da API do Astrometry.net removida com sucesso.", "success")
+            return redirect(url_for("config.index"))
+
+        global_updates: dict[str, str | None] = {}
+        validation_errors: list[str] = []
+
+        # As definições globais só podem ser alteradas por administradores.
+        if is_admin:
+            global_updates, global_errors = _validate_global_config_form()
+            validation_errors.extend(global_errors)
+
+        # Adição de nova localização geográfica com validação de coordenadas e fuso IANA
+        loc_name = request.form.get("loc_name", "").strip()
+        new_loc_data = None
+        if loc_name:
+            latitude = safe_float(request.form.get("lat"), 0.0)
+            longitude = safe_float(request.form.get("lon"), 0.0)
+            elevation = safe_float(request.form.get("elev"), 0.0)
+            try:
+                location_timezone = validate_timezone_name(
+                    request.form.get("loc_timezone") or request.form.get("timezone")
+                )
+            except ValueError as exc:
+                validation_errors.append(str(exc))
+                location_timezone = None
+            if not -90.0 <= latitude <= 90.0:
+                validation_errors.append("A latitude deve estar entre -90 e 90 graus.")
+            if not -180.0 <= longitude <= 180.0:
+                validation_errors.append("A longitude deve estar entre -180 e 180 graus.")
+            if not -500.0 <= elevation <= 10000.0:
+                validation_errors.append("A altitude deve estar entre -500 e 10000 metros.")
+            if location_timezone:
+                new_loc_data = {
+                    "name": loc_name,
+                    "latitude": latitude,
+                    "longitude": longitude,
+                    "elevation": elevation,
+                    "timezone": location_timezone,
+                }
+
+        if validation_errors:
+            for message in validation_errors:
+                flash(message, "danger")
             return redirect(url_for("config.index"))
 
         # Atualização de dados de perfil do utilizador
@@ -120,20 +225,12 @@ def index():
             "telescopius_url", current_user.telescopius_base_url
         )
 
-        update_app_config("SEESTAR_IMPORT_PATH", request.form.get("seestar_path"))
-        update_app_config("RCLONE_REMOTE", request.form.get("rclone_remote"))
-        update_app_config("RCLONE_PATH", request.form.get("rclone_path"))
+        if is_admin:
+            for key, value in global_updates.items():
+                update_app_config(key, value)
 
-        # Adição de nova localização geográfica
-        loc_name = request.form.get("loc_name", "").strip()
-        if loc_name:
-            new_loc = Location(
-                name=loc_name,
-                latitude=safe_float(request.form.get("lat"), 0.0),
-                longitude=safe_float(request.form.get("lon"), 0.0),
-                elevation=safe_float(request.form.get("elev"), 0.0),
-                user_id=current_user.id,
-            )
+        if new_loc_data:
+            new_loc = Location(user_id=current_user.id, **new_loc_data)
             db.session.add(new_loc)
             db.session.commit()
             current_user.default_location_id = new_loc.id
@@ -143,7 +240,7 @@ def index():
         return redirect(url_for("config.index"))
 
     locations = Location.query.filter_by(user_id=current_user.id).all()
-    configs = {c.key: c.value for c in AppConfig.query.all()}
+    configs = {c.key: c.value for c in AppConfig.query.all()} if is_admin else {}
 
     # Informações de estado e mascaramento da chave Astrometry.net
     astrometry_key_raw = current_user.astrometry_api_key
@@ -163,7 +260,7 @@ def index():
 @login_required
 def test_astrometry():
     """Testa a ligação e autenticação com o serviço Astrometry.net."""
-    key = current_user.astrometry_api_key or current_app.config.get("ASTROMETRY_API_KEY")
+    key = current_user.astrometry_api_key or get_runtime_config("ASTROMETRY_API_KEY")
     if not key:
         return (
             jsonify(

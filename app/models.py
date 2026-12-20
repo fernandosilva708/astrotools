@@ -52,6 +52,7 @@ class Location(db.Model):
     latitude = db.Column(db.Float, nullable=False)
     longitude = db.Column(db.Float, nullable=False)
     elevation = db.Column(db.Float, default=0.0)
+    timezone = db.Column(db.String(64), nullable=False, default="Europe/Lisbon")
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True)
 
     def __init__(self, **kwargs):
@@ -79,6 +80,7 @@ class User(UserMixin, db.Model):
     _astrometry_api_key = db.Column(db.String(256))
     telescopius_base_url = db.Column(db.String(256), default="https://telescopius.com")
     avatar_filename = db.Column(db.String(256), nullable=True)
+    is_admin = db.Column(db.Boolean, nullable=False, default=False)
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)

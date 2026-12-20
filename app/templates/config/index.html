@@ -74,9 +74,16 @@
             <span>Telescopius Base URL</span>
             <input type="text" name="telescopius_url" value="{{ current_user.telescopius_base_url or 'https://telescopius.com' }}">
         </label>
+        {% if current_user.is_admin %}
+        <h3 data-i18n="config_admin_settings">Definições Globais (Administrador)</h3>
+        <p><small data-i18n="config_admin_hint">Apenas administradores podem alterar estas definições partilhadas por todos os utilizadores.</small></p>
         <label>
             <span data-i18n="config_seestar_path">Seestar Import Path</span>
             <input type="text" name="seestar_path" value="{{ configs.get('SEESTAR_IMPORT_PATH', '') }}">
+        </label>
+        <label>
+            <span data-i18n="config_gallery_upload_path">Caminho de Uploads da Galeria</span>
+            <input type="text" name="gallery_upload_path" value="{{ configs.get('GALLERY_UPLOAD_FOLDER', '') }}">
         </label>
         <label>
             <span data-i18n="config_rclone_remote">Rclone Remote</span>
@@ -86,12 +93,13 @@
             <span data-i18n="config_rclone_path">Rclone Path</span>
             <input type="text" name="rclone_path" value="{{ configs.get('RCLONE_PATH', '') }}">
         </label>
+        {% endif %}
 
         <h3 data-i18n="config_locations">Localizações</h3>
         {% if locations %}
         <ul>
             {% for loc in locations %}
-            <li>{{ loc.name }} ({{ loc.latitude }}, {{ loc.longitude }}, {{ loc.elevation }}m) {% if current_user.default_location_id == loc.id %} (Default) {% endif %}</li>
+            <li>{{ loc.name }} ({{ loc.latitude }}, {{ loc.longitude }}, {{ loc.elevation }}m, {{ loc.timezone }}) {% if current_user.default_location_id == loc.id %} (Default) {% endif %}</li>
             {% endfor %}
         </ul>
         {% endif %}
@@ -111,6 +119,10 @@
             <label>
                 <span data-i18n="config_elev">Altitude</span>
                 <input type="text" name="elev" placeholder="0">
+            </label>
+            <label>
+                <span data-i18n="config_timezone">Fuso Horário (IANA)</span>
+                <input type="text" name="loc_timezone" value="Europe/Lisbon" placeholder="Europe/Lisbon">
             </label>
         </div>
         <button type="submit" data-i18n="config_save">Guardar</button>

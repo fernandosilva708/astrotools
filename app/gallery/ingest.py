@@ -1,11 +1,16 @@
 # SPDX-License-Identifier: GPL-2.0-only
-from datetime import datetime
+import logging
+import shutil
+from datetime import UTC, datetime
 from pathlib import Path
 
 from astropy.io import fits
 
 from app import db
 from app.models import GalleryImage
+from app.utils import get_gallery_upload_dir
+
+logger = logging.getLogger(__name__)
 
 SEESTAR_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".fits", ".fit"}
 
@@ -31,8 +36,55 @@ def extract_fits_metadata(filepath: str) -> dict:
     return metadata
 
 
-def ingest_seestar_folder(folder_path: str, user_id: int, limit: int = 50) -> int:
-    """Analisa uma pasta do Seestar e importa imagens de forma eficiente.
+def unique_destination_path(dest_dir: Path, filename: str) -> Path:
+    """Gera um caminho de destino único dentro de ``dest_dir`` sem permitir traversal."""
+    safe_name = Path(str(filename)).name.strip()
+    if not safe_name or safe_name in {".", ".."}:
+        safe_name = "imagem"
+    dest_filepath = dest_dir / safe_name
+    stem = dest_filepath.stem
+    suffix = dest_filepath.suffix
+    counter = 1
+    while dest_filepath.exists() or (
+        db.session.query(GalleryImage.id).filter_by(filepath=str(dest_filepath)).first() is not None
+    ):
+        dest_filepath = dest_dir / f"{stem}_{counter}{suffix}"
+        counter += 1
+    return dest_filepath
+
+
+def _remove_original_safely(source: Path, upload_dir: Path) -> None:
+    """Remove o original apenas depois do commit e nunca dentro da pasta de uploads."""
+    try:
+        resolved_source = source.resolve()
+        resolved_upload = upload_dir.resolve()
+        if resolved_source == resolved_upload or resolved_source.is_relative_to(resolved_upload):
+            return
+        resolved_source.unlink(missing_ok=True)
+    except OSError as exc:
+        logger.warning("Não foi possível remover o original %s: %s", source, exc)
+
+
+def _rollback_pending_destinations(pending: list[tuple[Path, Path]]) -> None:
+    """Remove cópias não confirmadas na BD, preservando sempre os originais."""
+    for _source, dest in pending:
+        try:
+            dest.unlink(missing_ok=True)
+        except OSError:
+            logger.warning("Não foi possível limpar a cópia não confirmada %s", dest)
+
+
+def ingest_seestar_folder(
+    folder_path: str,
+    user_id: int,
+    limit: int = 50,
+    upload_dir: str | Path | None = None,
+) -> int:
+    """Analisa uma pasta do Seestar, copia imagens para a galeria e importa-as.
+
+    Os ficheiros originais só são removidos depois de o respectivo lote ser
+    confirmado (commit) na base de dados. Em caso de falha, as cópias não
+    confirmadas são eliminadas e os originais permanecem intactos.
 
     Otimizado para Raspberry Pi 2:
     - Verifica duplicados um a um para poupar RAM.
@@ -43,20 +95,26 @@ def ingest_seestar_folder(folder_path: str, user_id: int, limit: int = 50) -> in
     if not folder.is_dir():
         return 0
 
+    destination_dir = Path(upload_dir) if upload_dir is not None else get_gallery_upload_dir()
+    destination_dir.mkdir(parents=True, exist_ok=True)
+
     count = 0
-    new_images_in_batch = 0
+    pending: list[tuple[Path, Path]] = []
 
     try:
-        for filepath in folder.rglob("*"):
+        for source_filepath in sorted(folder.rglob("*")):
             if count >= limit:
                 break
 
-            if filepath.suffix.lower() not in SEESTAR_EXTENSIONS:
+            if not source_filepath.is_file():
+                continue
+
+            if source_filepath.suffix.lower() not in SEESTAR_EXTENSIONS:
                 continue
 
             exists = (
                 db.session.query(GalleryImage.id)
-                .filter_by(filename=filepath.name, user_id=user_id)
+                .filter_by(filename=source_filepath.name, user_id=user_id)
                 .first()
                 is not None
             )
@@ -64,32 +122,44 @@ def ingest_seestar_folder(folder_path: str, user_id: int, limit: int = 50) -> in
             if exists:
                 continue
 
+            dest_filepath = unique_destination_path(destination_dir, source_filepath.name)
+            shutil.copy2(source_filepath, dest_filepath)
+            pending.append((source_filepath, dest_filepath))
+
             # Extração de metadados se o ficheiro for FITS
             metadata = {}
-            if filepath.suffix.lower() in {".fits", ".fit"}:
-                metadata = extract_fits_metadata(str(filepath))
+            if dest_filepath.suffix.lower() in {".fits", ".fit"}:
+                metadata = extract_fits_metadata(str(dest_filepath))
 
+            captured_at = datetime.fromtimestamp(source_filepath.stat().st_mtime, tz=UTC).replace(
+                tzinfo=None
+            )
             image = GalleryImage(
-                filename=filepath.name,
-                title=filepath.stem,
-                filepath=str(filepath),
+                filename=dest_filepath.name,
+                title=source_filepath.stem,
+                filepath=str(dest_filepath),
                 user_id=user_id,
-                captured_at=datetime.fromtimestamp(filepath.stat().st_mtime),
+                captured_at=captured_at,
                 **metadata,
             )
             db.session.add(image)
             count += 1
-            new_images_in_batch += 1
 
-            if new_images_in_batch >= 10:
+            if len(pending) >= 10:
                 db.session.commit()
-                new_images_in_batch = 0
+                for source_path, _dest_path in pending:
+                    _remove_original_safely(source_path, destination_dir)
+                pending.clear()
 
-        if new_images_in_batch > 0:
+        if pending:
             db.session.commit()
+            for source_path, _dest_path in pending:
+                _remove_original_safely(source_path, destination_dir)
+            pending.clear()
 
     except Exception:
         db.session.rollback()
+        _rollback_pending_destinations(pending)
         raise
 
     return count

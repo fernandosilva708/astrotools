@@ -6,7 +6,7 @@ import os
 import sqlite3
 
 from dotenv import load_dotenv
-from flask import Flask, jsonify, render_template, request
+from flask import Flask, has_app_context, jsonify, render_template, request
 from flask_login import LoginManager
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
@@ -39,6 +39,8 @@ def set_sqlite_pragma(dbapi_connection, connection_record):
 
 def get_config(key, default=None):
     """Obtém um valor de configuração global a partir da tabela app_configs."""
+    if not has_app_context():
+        return default
     from app.models import AppConfig
 
     try:
@@ -46,6 +48,39 @@ def get_config(key, default=None):
         return config.value if config else default
     except Exception:
         return default
+
+
+def get_runtime_config(key, default=None):
+    """Lê a configuração global actual da BD com recurso à configuração da aplicação.
+
+    Esta leitura dinâmica garante que alterações feitas por um worker sejam
+    visíveis nos restantes processos sem reiniciar a aplicação.
+    """
+    fallback = default
+    if has_app_context():
+        from flask import current_app
+
+        fallback = current_app.config.get(key, default)
+    return get_config(key, fallback)
+
+
+def format_local_datetime_filter(value, fmt="%Y-%m-%d %H:%M"):
+    """Filtro Jinja para apresentar datas UTC no fuso da localização do utilizador."""
+    from flask import has_request_context
+    from flask_login import current_user
+
+    from app.timezone_utils import (
+        DEFAULT_TIMEZONE,
+        format_local_datetime,
+        get_user_timezone,
+        get_zoneinfo,
+    )
+
+    if has_request_context() and current_user.is_authenticated:
+        tz = get_user_timezone(current_user)
+    else:
+        tz = get_zoneinfo(DEFAULT_TIMEZONE)
+    return format_local_datetime(value, tz, fmt)
 
 
 def configure_logging(app):
@@ -109,6 +144,7 @@ def create_app(config_name=None):
         config_class.init_app(app)
 
     configure_logging(app)
+    app.add_template_filter(format_local_datetime_filter, "localdt")
     db.init_app(app)
 
     with app.app_context():

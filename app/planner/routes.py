@@ -1,12 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from datetime import UTC, datetime, timedelta
 
-from flask import Blueprint, render_template
+from flask import Blueprint, jsonify, render_template
 from flask_login import login_required
-from skyfield.api import Star, Topos
+from skyfield.api import Star, wgs84
 
-from app.ephemeris.service import earth, ts
+from app.ephemeris.service import EphemerisDataUnavailable, earth, ts
 from app.models import CelestialObject
+from app.timezone_utils import get_zoneinfo, to_local_time
 from app.utils import LocationService
 
 planner_bp = Blueprint("planner", __name__)
@@ -26,6 +27,11 @@ CATALOG = [
 ]
 
 
+def _location_timezone(loc):
+    """Obtém o fuso IANA da localização atual com recurso seguro a Lisboa."""
+    return get_zoneinfo(getattr(loc, "timezone", None))
+
+
 @planner_bp.route("/")
 @login_required
 def index():
@@ -33,9 +39,7 @@ def index():
     loc = LocationService.get_current_location()
     lat = loc.latitude
     lon = loc.longitude
-
-    observer = earth + Topos(latitude_degrees=lat, longitude_degrees=lon)
-    now = ts.now()
+    local_tz = _location_timezone(loc)
 
     # Tenta carregar objetos celestes da base de dados
     catalog_objs = CelestialObject.query.all()
@@ -45,23 +49,32 @@ def index():
         db_catalog = [{"name": obj.name, "ra": obj.ra, "dec": obj.dec} for obj in catalog_objs]
 
     visible_objects = []
-    for obj in db_catalog:
-        star = Star(ra_hours=obj["ra"], dec_degrees=obj["dec"])
-        alt, az, _ = observer.at(now).observe(star).apparent().altaz()
+    try:
+        observer = earth + wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon)
+        now = ts.now()
 
-        visible_objects.append(
-            {
-                "name": obj["name"],
-                "altitude": f"{alt.degrees:.1f}°",
-                "azimuth": f"{az.degrees:.1f}°",
-                "visible": alt.degrees > 10,
-                "alt_deg": alt.degrees,
-            }
-        )
+        for obj in db_catalog:
+            star = Star(ra_hours=obj["ra"], dec_degrees=obj["dec"])
+            alt, az, _ = observer.at(now).observe(star).apparent().altaz()
+
+            visible_objects.append(
+                {
+                    "name": obj["name"],
+                    "altitude": f"{alt.degrees:.1f}°",
+                    "azimuth": f"{az.degrees:.1f}°",
+                    "visible": alt.degrees > 10,
+                    "alt_deg": alt.degrees,
+                }
+            )
+    except EphemerisDataUnavailable:
+        visible_objects = []
 
     visible_objects.sort(key=lambda x: x["alt_deg"], reverse=True)
+    now_local = to_local_time(datetime.now(UTC), local_tz)
     return render_template(
-        "planner/index.html", objects=visible_objects, now=datetime.now().strftime("%Y-%m-%d %H:%M")
+        "planner/index.html",
+        objects=visible_objects,
+        now=now_local.strftime("%Y-%m-%d %H:%M") if now_local else "—",
     )
 
 
@@ -72,8 +85,7 @@ def get_chart_data(object_name):
     loc = LocationService.get_current_location()
     lat = loc.latitude
     lon = loc.longitude
-
-    observer = earth + Topos(latitude_degrees=lat, longitude_degrees=lon)
+    local_tz = _location_timezone(loc)
 
     # Procura primeiro na base de dados
     db_obj = CelestialObject.query.filter(CelestialObject.name.ilike(object_name)).first()
@@ -94,20 +106,24 @@ def get_chart_data(object_name):
     star = Star(ra_hours=ra_val, dec_degrees=dec_val)
     labels, altitudes = [], []
     start_time = datetime.now(UTC)
-    local_start = datetime.now()
 
-    for i in range(13):
-        future_time = start_time + timedelta(hours=i)
-        t = ts.utc(
-            future_time.year,
-            future_time.month,
-            future_time.day,
-            future_time.hour,
-            future_time.minute,
-        )
-        alt, _, _ = observer.at(t).observe(star).apparent().altaz()
+    try:
+        observer = earth + wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon)
+        for i in range(13):
+            future_time = start_time + timedelta(hours=i)
+            t = ts.utc(
+                future_time.year,
+                future_time.month,
+                future_time.day,
+                future_time.hour,
+                future_time.minute,
+            )
+            alt, _, _ = observer.at(t).observe(star).apparent().altaz()
 
-        labels.append((local_start + timedelta(hours=i)).strftime("%H:%M"))
-        altitudes.append(round(max(0, alt.degrees), 1))
+            local_future = to_local_time(future_time, local_tz)
+            labels.append(local_future.strftime("%H:%M") if local_future else "—")
+            altitudes.append(round(max(0, alt.degrees), 1))
+    except EphemerisDataUnavailable as exc:
+        return jsonify({"error": str(exc)}), 503
 
     return {"labels": labels, "altitudes": altitudes, "object": object_name}

@@ -72,7 +72,7 @@ function loadWeather() {
             loading.style.display = 'none';
             document.getElementById('weather-content').style.display = 'block';
             document.getElementById('weather-source').textContent = data.source;
-            document.getElementById('weather-last-update').textContent = new Date(data.last_update).toLocaleString();
+            document.getElementById('weather-last-update').textContent = data.last_update_local || new Date(data.last_update).toLocaleString();
 
             const createCell = (text) => {
                 const td = document.createElement('td');

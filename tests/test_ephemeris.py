@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import math
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -150,22 +151,25 @@ def test_ephemeris_calculate_invalid_target(mock_get_body, auth_client):
 
 @patch("app.ephemeris.routes.get_iss")
 @patch("app.ephemeris.routes.planets")
-def test_ephemeris_calculate_iss(mock_planets, mock_get_iss, auth_client):
-    """Testa o cálculo de distância relativo à ISS."""
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_iss(mock_earth, mock_planets, mock_get_iss, auth_client):
+    """Calcula a distância ISS-corpo depois de converter o corpo para geocêntrico."""
 
     mock_iss = MagicMock()
     mock_iss.at.return_value.position.au = [1.0, 1.0, 1.0]
     mock_get_iss.return_value = mock_iss
 
     mock_mars = MagicMock()
-    mock_mars.at.return_value.position.au = [2.0, 2.0, 2.0]
+    mock_mars.at.return_value.position.au = [2.0, 2.5, 3.0]
     mock_planets.__getitem__.return_value = mock_mars
+    mock_earth.at.return_value.position.au = [0.5, 0.5, 0.5]
 
     response = auth_client.post("/ephemeris/calculate_iss", json={"target": "mars"})
     assert response.status_code == 200
     data = response.get_json()
     assert data["status"] == "success"
-    assert "distance_au" in data
+    # Marte geocêntrico = [1.5, 2.0, 2.5]; diferença para a ISS = [-0.5, -1.0, -1.5].
+    assert data["distance_au"] == f"{math.sqrt(3.5):.4f}"
 
 
 @patch("app.ephemeris.routes.get_iss", return_value=None)
@@ -179,8 +183,9 @@ def test_ephemeris_calculate_iss_invalid_target(mock_get_iss, auth_client):
 
 @patch("app.ephemeris.routes.loader")
 @patch("app.ephemeris.routes.update_mpc_data", return_value=True)
-def test_update_ephemeris_local(mock_mpc, mock_loader, auth_client):
-    """Testa o endpoint de atualização de efemérides local."""
+@patch("app.ephemeris.routes.update_de440_kernel")
+def test_update_ephemeris_local(mock_update_kernel, mock_mpc, mock_loader, auth_client):
+    """O endpoint valida o kernel recebido antes de reportar sucesso."""
     response = auth_client.post("/ephemeris/update_ephemeris")
     assert response.status_code == 200
     data = response.get_json()
@@ -188,3 +193,4 @@ def test_update_ephemeris_local(mock_mpc, mock_loader, auth_client):
     assert data["results"]["ephem"] is True
     assert data["results"]["tle"] is True
     assert data["results"]["mpc"] is True
+    mock_update_kernel.assert_called_once_with(mock_loader)

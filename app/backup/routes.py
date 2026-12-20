@@ -1,17 +1,31 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import logging
 import shutil
 import subprocess
 import threading
-from datetime import datetime
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from flask import Blueprint, current_app, flash, redirect, render_template, url_for
 from flask_login import current_user, login_required
 
-from app import db
-from app.gallery.ingest import SEESTAR_EXTENSIONS, extract_fits_metadata
+from app import db, get_runtime_config
+from app.gallery.ingest import (
+    SEESTAR_EXTENSIONS,
+    _remove_original_safely,
+    extract_fits_metadata,
+    unique_destination_path,
+)
 from app.models import GalleryImage
+from app.utils import (
+    get_gallery_upload_dir,
+    resolve_project_path,
+    validate_directory_setting,
+    validate_path_text,
+)
+
+logger = logging.getLogger(__name__)
 
 backup_bp = Blueprint("backup", __name__)
 
@@ -46,6 +60,32 @@ def get_seestar_usb_status() -> dict[str, Any]:
         return dict(seestar_usb_status)
 
 
+def _mark_images_backed_up(backup_path: str) -> int:
+    """Marca como salvaguardadas as imagens cujo ficheiro está em ``backup_path``."""
+    try:
+        root = resolve_project_path(backup_path).resolve()
+        images = GalleryImage.query.filter_by(backup_status=False).all()
+        updated = 0
+        for image in images:
+            if not image.filepath:
+                continue
+            candidate_path = Path(image.filepath).expanduser()
+            if candidate_path.is_absolute():
+                candidate = candidate_path.resolve()
+            else:
+                candidate = resolve_project_path(candidate_path).resolve()
+            if candidate.is_relative_to(root):
+                image.backup_status = True
+                updated += 1
+        if updated:
+            db.session.commit()
+        return updated
+    except Exception as exc:
+        db.session.rollback()
+        logger.warning("Falha ao atualizar backup_status das imagens: %s", exc)
+        return 0
+
+
 def run_rclone_task(app_context, remote, path):
     """Tarefa em segundo plano para executar o rclone de forma eficiente."""
     with app_context:
@@ -62,6 +102,7 @@ def run_rclone_task(app_context, remote, path):
             with backup_lock:
                 backup_status["last_run"] = now_str
                 if result.returncode == 0:
+                    _mark_images_backed_up(path)
                     backup_status["last_result"] = "Sucesso: Cópia concluída com êxito."
                 else:
                     backup_status["last_result"] = f"Erro: {result.stderr[:150]}"
@@ -214,18 +255,15 @@ def run_seestar_usb_task(app_context, user_id):
                 seestar_usb_status["last_result"] = "Telescópio detetado. A processar ficheiros..."
 
             # Pasta de destino na Galeria do AstroTools
-            dest_dir = (
-                Path(current_app.root_path).parent / current_app.config["GALLERY_UPLOAD_FOLDER"]
-            )
-            dest_dir.mkdir(parents=True, exist_ok=True)
-
+            dest_dir = get_gallery_upload_dir()
             mount_dir = Path(mount_path)
 
             # Procurar todos os ficheiros com extensões válidas no telescópio
-            files_to_process = []
-            for filepath in mount_dir.rglob("*"):
-                if filepath.is_file() and filepath.suffix.lower() in SEESTAR_EXTENSIONS:
-                    files_to_process.append(filepath)
+            files_to_process = sorted(
+                filepath
+                for filepath in mount_dir.rglob("*")
+                if filepath.is_file() and filepath.suffix.lower() in SEESTAR_EXTENSIONS
+            )
 
             if not files_to_process:
                 with seestar_usb_lock:
@@ -234,73 +272,89 @@ def run_seestar_usb_task(app_context, user_id):
 
             copied_count = 0
             deleted_count = 0
-            new_images_in_batch = 0
+            pending: list[tuple[Path, Path]] = []
+            duplicates: list[Path] = []
 
-            for src_filepath in files_to_process:
-                filename = src_filepath.name
-
-                # Verificar se a imagem já foi registada na BD para o utilizador
-                exists = (
-                    db.session.query(GalleryImage.id)
-                    .filter_by(filename=filename, user_id=user_id)
-                    .first()
-                    is not None
-                )
-
-                if exists:
-                    # Se já existe no Pi, apaga do Seestar conforme instruído
-                    try:
-                        src_filepath.unlink()
-                        deleted_count += 1
-                    except Exception:
-                        pass
-                    continue
-
-                # Gerar nome único na pasta de destino
-                dest_filepath = dest_dir / filename
-                counter = 1
-                while dest_filepath.exists():
-                    stem = Path(filename).stem
-                    suffix = Path(filename).suffix
-                    dest_filepath = dest_dir / f"{stem}_{counter}{suffix}"
-                    counter += 1
-
-                try:
-                    # Copiar ficheiro
-                    shutil.copy2(src_filepath, dest_filepath)
-                    copied_count += 1
-
-                    # Extrair metadados FITS se aplicável
-                    metadata = {}
-                    if dest_filepath.suffix.lower() in {".fits", ".fit"}:
-                        metadata = extract_fits_metadata(dest_filepath)
-
-                    # Criar registo na galeria
-                    img = GalleryImage(
-                        filename=dest_filepath.name,
-                        title=dest_filepath.stem,
-                        filepath=str(dest_filepath),
-                        user_id=user_id,
-                        target_name=metadata.get("target_name"),
-                        exposure_time=metadata.get("exposure_time"),
-                        gain=metadata.get("gain"),
-                        captured_at=metadata.get("captured_at"),
-                        plate_solved=False,
-                        backup_status=False,
-                    )
-                    db.session.add(img)
-                    new_images_in_batch += 1
-
-                    # Apagar ficheiro do Seestar após cópia confirmada
-                    src_filepath.unlink()
-                    deleted_count += 1
-                except Exception as err:
-                    # Reverter registo em caso de falha antes de eliminar
-                    db.session.rollback()
-                    print(f"Erro ao processar {src_filepath}: {err}")
-
-            if new_images_in_batch > 0:
+            def commit_pending() -> None:
+                """Confirma o lote na BD e só depois remove os originais do Seestar."""
+                nonlocal copied_count, deleted_count
+                if not pending:
+                    return
                 db.session.commit()
+                copied_count += len(pending)
+                for source_path, _dest_path in pending:
+                    _remove_original_safely(source_path, dest_dir)
+                    deleted_count += 1
+                pending.clear()
+
+            try:
+                for src_filepath in files_to_process:
+                    filename = src_filepath.name
+
+                    # Verificar se a imagem já foi registada na BD para o utilizador
+                    exists = (
+                        db.session.query(GalleryImage.id)
+                        .filter_by(filename=filename, user_id=user_id)
+                        .first()
+                        is not None
+                    )
+
+                    if exists:
+                        # A eliminação do original fica para depois de confirmar o lote
+                        duplicates.append(src_filepath)
+                        continue
+
+                    # Gerar nome único na pasta de destino
+                    dest_filepath = unique_destination_path(dest_dir, filename)
+
+                    try:
+                        shutil.copy2(src_filepath, dest_filepath)
+                        # Extrair metadados FITS se aplicável
+                        metadata = {}
+                        if dest_filepath.suffix.lower() in {".fits", ".fit"}:
+                            metadata = extract_fits_metadata(str(dest_filepath))
+
+                        captured_at = datetime.fromtimestamp(
+                            src_filepath.stat().st_mtime, tz=UTC
+                        ).replace(tzinfo=None)
+                        img = GalleryImage(
+                            filename=dest_filepath.name,
+                            title=dest_filepath.stem,
+                            filepath=str(dest_filepath),
+                            user_id=user_id,
+                            target_name=metadata.get("target_name"),
+                            exposure_time=metadata.get("exposure_time"),
+                            gain=metadata.get("gain"),
+                            captured_at=captured_at,
+                            plate_solved=False,
+                            backup_status=False,
+                        )
+                        db.session.add(img)
+                        pending.append((src_filepath, dest_filepath))
+                    except Exception as err:
+                        try:
+                            dest_filepath.unlink(missing_ok=True)
+                        except OSError:
+                            pass
+                        logger.warning("Erro ao processar %s: %s", src_filepath, err)
+
+                    if len(pending) >= 10:
+                        commit_pending()
+
+                commit_pending()
+                # Só depois de todos os commits bem-sucedidos se removem duplicados antigos
+                for duplicate_path in duplicates:
+                    _remove_original_safely(duplicate_path, dest_dir)
+                    deleted_count += 1
+            except Exception:
+                db.session.rollback()
+                for _source_path, dest_filepath in pending:
+                    try:
+                        dest_filepath.unlink(missing_ok=True)
+                    except OSError:
+                        pass
+                pending.clear()
+                raise
 
             now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
             with seestar_usb_lock:
@@ -327,8 +381,15 @@ def run_seestar_usb_task(app_context, user_id):
 @backup_bp.route("/")
 @login_required
 def index():
+    runtime_config = {
+        "RCLONE_REMOTE": get_runtime_config("RCLONE_REMOTE", "") or "",
+        "RCLONE_PATH": get_runtime_config("RCLONE_PATH", "") or "",
+    }
     return render_template(
-        "backup/index.html", status=get_backup_status(), seestar_status=get_seestar_usb_status()
+        "backup/index.html",
+        status=get_backup_status(),
+        seestar_status=get_seestar_usb_status(),
+        config=runtime_config,
     )
 
 
@@ -341,11 +402,18 @@ def run_backup():
             flash("Já existe uma cópia de segurança em curso.", "warning")
             return redirect(url_for("backup.index"))
 
-        remote = current_app.config.get("RCLONE_REMOTE", "")
-        path = current_app.config.get("RCLONE_PATH", "")
+        remote = get_runtime_config("RCLONE_REMOTE", "") or ""
+        path = get_runtime_config("RCLONE_PATH", "") or ""
 
         if not remote or not path:
-            flash("RCLONE_REMOTE e RCLONE_PATH devem estar definidos no ficheiro .env.", "danger")
+            flash("RCLONE_REMOTE e RCLONE_PATH devem estar definidos nas configurações.", "danger")
+            return redirect(url_for("backup.index"))
+
+        try:
+            remote = validate_path_text(remote, "Remote do rclone")
+            path = validate_directory_setting(path, "Caminho do rclone")
+        except ValueError as exc:
+            flash(str(exc), "danger")
             return redirect(url_for("backup.index"))
 
         backup_status["running"] = True

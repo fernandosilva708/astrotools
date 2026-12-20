@@ -27,7 +27,7 @@
             <tbody>
                 {% for obs in observations %}
                 <tr>
-                    <td>{{ obs.observed_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                    <td>{{ obs.observed_at|localdt('%Y-%m-%d %H:%M') }}</td>
                     <td><strong>{{ obs.target }}</strong></td>
                     <td>{{ obs.notes or '—' }}</td>
                     <td>

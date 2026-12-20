@@ -1,9 +1,10 @@
-import os
+# SPDX-License-Identifier: GPL-2.0-only
 import threading
 from pathlib import Path
 
 from flask import (
     Blueprint,
+    abort,
     current_app,
     flash,
     redirect,
@@ -15,9 +16,10 @@ from flask import (
 from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 
-from app import db
-from app.gallery.ingest import ingest_seestar_folder
+from app import db, get_runtime_config
+from app.gallery.ingest import ingest_seestar_folder, unique_destination_path
 from app.models import GalleryImage, Observation, PlateSolveAttempt
+from app.utils import get_gallery_upload_dir, validate_directory_setting
 
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".fits", ".fit", ".gif", ".webp"}
 
@@ -49,6 +51,22 @@ def run_ingest_task(app_context, path, user_id):
                 ingest_status["running"] = False
 
 
+def _remove_image_file(image: GalleryImage) -> None:
+    """Remove o ficheiro físico de uma imagem apenas se estiver na pasta de uploads."""
+    try:
+        upload_dir = get_gallery_upload_dir().resolve()
+        candidates = [Path(image.filepath)]
+        if not Path(image.filepath).is_absolute():
+            candidates.append(upload_dir / Path(image.filepath).name)
+        for candidate in candidates:
+            resolved = candidate.resolve()
+            if resolved.is_relative_to(upload_dir) and resolved.is_file():
+                resolved.unlink()
+                return
+    except (OSError, ValueError):
+        pass
+
+
 @gallery_bp.route("/", methods=["GET", "POST"])
 @login_required
 def index():
@@ -64,11 +82,7 @@ def index():
             for img_id in image_ids:
                 image = GalleryImage.query.get(img_id)
                 if image and image.user_id == current_user.id:
-                    try:
-                        if os.path.exists(image.filepath):
-                            os.remove(image.filepath)
-                    except Exception:
-                        pass
+                    _remove_image_file(image)
                     db.session.delete(image)
             db.session.commit()
             flash("Imagens eliminadas.", "success")
@@ -153,11 +167,15 @@ def index():
     )
 
 
-@gallery_bp.route("/image/<path:filename>")
+@gallery_bp.route("/image/<int:image_id>")
 @login_required
-def serve_image(filename):
-    """Serve ficheiros da galeria."""
-    upload_dir = Path(current_app.root_path).parent / current_app.config["GALLERY_UPLOAD_FOLDER"]
+def serve_image(image_id: int):
+    """Serve o ficheiro de uma imagem apenas ao respectivo proprietário."""
+    image = GalleryImage.query.get_or_404(image_id)
+    if image.user_id != current_user.id:
+        abort(403)
+    upload_dir = get_gallery_upload_dir()
+    filename = Path(image.filepath).name or image.filename
     return send_from_directory(upload_dir, filename)
 
 
@@ -177,30 +195,26 @@ def upload():
             flash("Extensão de ficheiro não permitida.", "danger")
             return redirect(request.url)
 
-        # Gerar nome único caso o ficheiro já exista
-        upload_dir = (
-            Path(current_app.root_path).parent / current_app.config["GALLERY_UPLOAD_FOLDER"]
-        )
-        upload_dir.mkdir(parents=True, exist_ok=True)
+        filepath: Path | None = None
+        try:
+            upload_dir = get_gallery_upload_dir()
+            filepath = unique_destination_path(upload_dir, safe_name)
+            file.save(filepath)
+            image = GalleryImage(
+                filename=filepath.name,
+                title=request.form.get("title") or filepath.name,
+                description=request.form.get("description", ""),
+                filepath=str(filepath),
+                user_id=current_user.id,
+            )
+            db.session.add(image)
+            db.session.commit()
+        except Exception:
+            db.session.rollback()
+            if filepath is not None:
+                filepath.unlink(missing_ok=True)
+            raise
 
-        filepath = upload_dir / safe_name
-        counter = 1
-        while filepath.exists():
-            stem = Path(safe_name).stem
-            suffix = Path(safe_name).suffix
-            filepath = upload_dir / f"{stem}_{counter}{suffix}"
-            counter += 1
-
-        file.save(filepath)
-        image = GalleryImage(
-            filename=filepath.name,
-            title=request.form.get("title") or filepath.name,
-            description=request.form.get("description", ""),
-            filepath=str(filepath),
-            user_id=current_user.id,
-        )
-        db.session.add(image)
-        db.session.commit()
         flash("Imagem carregada com sucesso.", "success")
         return redirect(url_for("gallery.index"))
     return render_template("gallery/upload.html")
@@ -215,9 +229,17 @@ def ingest():
             flash("Já existe uma importação em curso.", "warning")
             return redirect(url_for("gallery.index"))
 
-        seestar_path = current_app.config.get("SEESTAR_IMPORT_PATH", "")
+        seestar_path = get_runtime_config("SEESTAR_IMPORT_PATH", "") or ""
         if not seestar_path:
-            flash("SEESTAR_IMPORT_PATH não está configurado no ficheiro .env.", "danger")
+            flash("O caminho de importação do Seestar não está configurado.", "danger")
+            return redirect(url_for("gallery.index"))
+
+        try:
+            seestar_path = validate_directory_setting(
+                seestar_path, "Caminho de importação do Seestar"
+            )
+        except ValueError as exc:
+            flash(str(exc), "danger")
             return redirect(url_for("gallery.index"))
 
         ingest_status["running"] = True
@@ -236,8 +258,6 @@ def ingest():
 @login_required
 def details(image_id):
     """Apresenta e permite editar os detalhes de uma imagem própria."""
-    from flask import abort
-
     image = GalleryImage.query.get_or_404(image_id)
     if image.user_id != current_user.id:
         abort(403)
@@ -258,18 +278,11 @@ def details(image_id):
 @login_required
 def delete(image_id):
     """Elimina uma imagem da base de dados e do sistema de ficheiros."""
-    from flask import abort
-
     image = GalleryImage.query.get_or_404(image_id)
     if image.user_id != current_user.id:
         abort(403)
 
-    try:
-        if os.path.exists(image.filepath):
-            os.remove(image.filepath)
-    except Exception:
-        pass
-
+    _remove_image_file(image)
     db.session.delete(image)
     db.session.commit()
     flash("Imagem eliminada com sucesso.", "success")

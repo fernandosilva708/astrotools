@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from flask import Blueprint, render_template
 from flask_login import current_user, login_required
-from skyfield.api import Star, Topos
+from skyfield.api import Star, wgs84
 
 from app.backup.routes import get_backup_status
-from app.ephemeris.service import earth, ts
+from app.ephemeris.service import EphemerisDataUnavailable, earth, ts
 from app.models import GalleryImage, Observation
 from app.planner.routes import CATALOG
 from app.utils import LocationService
@@ -39,15 +39,20 @@ def index():
 
     # Determinação dos objetos visíveis em tempo real com base na localização do utilizador
     loc = LocationService.get_current_location()
-    observer = earth + Topos(latitude_degrees=loc.latitude, longitude_degrees=loc.longitude)
-    now_ts = ts.now()
-
     visible_now = []
-    for obj in CATALOG[:5]:  # Otimização: processar apenas os primeiros 5 alvos no dashboard
-        star = Star(ra_hours=obj["ra"], dec_degrees=obj["dec"])
-        alt, _, _ = observer.at(now_ts).observe(star).apparent().altaz()
-        if alt.degrees > 10:
-            visible_now.append({"name": obj["name"], "alt": f"{alt.degrees:.1f}°"})
+    try:
+        observer = earth + wgs84.latlon(
+            latitude_degrees=loc.latitude, longitude_degrees=loc.longitude
+        )
+        now_ts = ts.now()
+
+        for obj in CATALOG[:5]:  # Otimização: processar apenas os primeiros 5 alvos no dashboard
+            star = Star(ra_hours=obj["ra"], dec_degrees=obj["dec"])
+            alt, _, _ = observer.at(now_ts).observe(star).apparent().altaz()
+            if alt.degrees > 10:
+                visible_now.append({"name": obj["name"], "alt": f"{alt.degrees:.1f}°"})
+    except EphemerisDataUnavailable:
+        visible_now = []
 
     return render_template(
         "dashboard/index.html",

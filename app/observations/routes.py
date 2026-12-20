@@ -6,6 +6,12 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.models import GalleryImage, Observation
+from app.timezone_utils import (
+    get_user_timezone,
+    local_input_to_utc_naive,
+    to_local_time,
+    utc_now_naive,
+)
 
 observations_bp = Blueprint("observations", __name__)
 
@@ -49,11 +55,12 @@ def add():
             return redirect(url_for("observations.add"))
 
         try:
-            observed_at = (
-                datetime.strptime(observed_at_str, "%Y-%m-%dT%H:%M")
-                if observed_at_str
-                else datetime.now(UTC)
-            )
+            user_tz = get_user_timezone(current_user)
+            if observed_at_str:
+                observed_at_local = datetime.strptime(observed_at_str, "%Y-%m-%dT%H:%M")
+                observed_at = local_input_to_utc_naive(observed_at_local, user_tz)
+            else:
+                observed_at = utc_now_naive()
 
             obs = Observation(
                 target=target,
@@ -83,7 +90,9 @@ def add():
     available_images = GalleryImage.query.filter_by(
         user_id=current_user.id, observation_id=None
     ).all()
-    now_str = datetime.now().strftime("%Y-%m-%dT%H:%M")
+    user_tz = get_user_timezone(current_user)
+    now_local = to_local_time(datetime.now(UTC), user_tz)
+    now_str = now_local.strftime("%Y-%m-%dT%H:%M") if now_local else ""
     return render_template("observations/add.html", now=now_str, available_images=available_images)
 
 
