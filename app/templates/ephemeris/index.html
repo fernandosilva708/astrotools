@@ -81,6 +81,26 @@ document.getElementById('ephemerisForm').addEventListener('submit', async (e) =>
   };
   
   const resultsDiv = document.getElementById('results');
+  const showNoEphemeris = () => {
+      const p = document.createElement('p');
+      p.className = 'alert alert-warning';
+      p.setAttribute('data-i18n', 'eph_no_ephemeris');
+      p.textContent = t('eph_no_ephemeris');
+      resultsDiv.replaceChildren(p);
+  };
+
+  const appendRow = (tbody, label, value) => {
+      const tr = document.createElement('tr');
+      const labelCell = document.createElement('td');
+      const strong = document.createElement('strong');
+      strong.textContent = label;
+      labelCell.appendChild(strong);
+      const valueCell = document.createElement('td');
+      valueCell.textContent = value == null ? '—' : String(value);
+      tr.append(labelCell, valueCell);
+      tbody.appendChild(tr);
+  };
+
   try {
       const res = await fetch('{{ url_for("ephemeris.calculate") }}', {
         method: 'POST',
@@ -92,41 +112,22 @@ document.getElementById('ephemerisForm').addEventListener('submit', async (e) =>
       });
       const data = await res.json();
       if (res.status === 200 && data.status === 'success') {
-          resultsDiv.innerHTML = `
-            <table class="striped">
-              <tbody>
-                <tr>
-                  <td><strong>${t('eph_target')}</strong></td>
-                  <td>${data.target.toUpperCase()}</td>
-                </tr>
-                <tr>
-                  <td><strong>${t('obs_ra')}</strong></td>
-                  <td>${data.ra}</td>
-                </tr>
-                <tr>
-                  <td><strong>${t('obs_dec')}</strong></td>
-                  <td>${data.dec}</td>
-                </tr>
-                <tr>
-                  <td><strong>${t('eph_elevation')}</strong></td>
-                  <td>${data.alt}</td>
-                </tr>
-                <tr>
-                  <td><strong>${t('eph_azimuth')}</strong></td>
-                  <td>${data.az}</td>
-                </tr>
-                <tr>
-                  <td><strong>${t('eph_distance')}</strong></td>
-                  <td>${data.distance}</td>
-                </tr>
-              </tbody>
-            </table>
-          `;
+          const table = document.createElement('table');
+          table.className = 'striped';
+          const tbody = document.createElement('tbody');
+          appendRow(tbody, t('eph_target'), data.target ? String(data.target).toUpperCase() : '—');
+          appendRow(tbody, t('obs_ra'), data.ra);
+          appendRow(tbody, t('obs_dec'), data.dec);
+          appendRow(tbody, t('eph_elevation'), data.alt);
+          appendRow(tbody, t('eph_azimuth'), data.az);
+          appendRow(tbody, t('eph_distance'), data.distance);
+          table.appendChild(tbody);
+          resultsDiv.replaceChildren(table);
       } else {
-          resultsDiv.innerHTML = `<p class="alert alert-warning" data-i18n="eph_no_ephemeris">${t('eph_no_ephemeris')}</p>`;
+          showNoEphemeris();
       }
   } catch (err) {
-      resultsDiv.innerHTML = `<p class="alert alert-warning" data-i18n="eph_no_ephemeris">${t('eph_no_ephemeris')}</p>`;
+      showNoEphemeris();
   }
 });
 </script>

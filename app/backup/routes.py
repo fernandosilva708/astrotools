@@ -50,11 +50,12 @@ def run_rclone_task(app_context, remote, path):
     """Tarefa em segundo plano para executar o rclone de forma eficiente."""
     with app_context:
         try:
-            # Uso de --timeout para evitar bloqueios longos no RPi 2
+            # rclone copy evita apagar dados no destino; --timeout limita cada transferência
             result = subprocess.run(
-                ["rclone", "sync", path, remote, "--progress", "--timeout", "10m"],
+                ["rclone", "copy", path, remote, "--timeout", "10m"],
                 capture_output=True,
                 text=True,
+                timeout=3600,
             )
 
             now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
@@ -64,12 +65,60 @@ def run_rclone_task(app_context, remote, path):
                     backup_status["last_result"] = "Sucesso: Cópia concluída com êxito."
                 else:
                     backup_status["last_result"] = f"Erro: {result.stderr[:150]}"
+        except subprocess.TimeoutExpired:
+            now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+            with backup_lock:
+                backup_status["last_run"] = now_str
+                backup_status["last_result"] = "Erro: tempo limite da cópia excedido (3600s)."
         except Exception as e:
             with backup_lock:
                 backup_status["last_result"] = f"Falha crítica: {str(e)[:150]}"
         finally:
             with backup_lock:
                 backup_status["running"] = False
+
+
+def _stderr_detail(result: Any) -> str:
+    """Extrai stderr legível de um resultado de subprocesso, limitado a 100 caracteres."""
+    stderr_data = getattr(result, "stderr", b"")
+    if isinstance(stderr_data, bytes):
+        stderr = stderr_data.decode(errors="replace").strip()
+    else:
+        stderr = str(stderr_data or "").strip()
+    return f": {stderr[:100]}" if stderr else ""
+
+
+def sync_and_unmount_seestar(mount_path: str) -> str | None:
+    """Sincroniza e desmonta o Seestar, garantindo o umount mesmo se o sync falhar.
+
+    Devolve uma descrição de aviso em caso de falha ou ``None`` se tudo correr bem.
+    """
+    warnings: list[str] = []
+    try:
+        res_sync = subprocess.run(["sync"], capture_output=True, timeout=120)
+        if res_sync.returncode != 0:
+            detail = _stderr_detail(res_sync)
+            warnings.append(f"sync falhou (código {res_sync.returncode}){detail}")
+    except subprocess.TimeoutExpired:
+        warnings.append("timeout no sync (120s)")
+    except Exception as exc:
+        warnings.append(f"sync falhou: {str(exc)[:80]}")
+
+    try:
+        res = subprocess.run(
+            ["sudo", "-n", "umount", str(mount_path)],
+            capture_output=True,
+            timeout=30,
+        )
+        if res.returncode != 0:
+            detail = _stderr_detail(res)
+            warnings.append(f"umount falhou (código {res.returncode}){detail}")
+    except subprocess.TimeoutExpired:
+        warnings.append("timeout no umount (30s)")
+    except Exception as exc:
+        warnings.append(f"umount falhou: {str(exc)[:80]}")
+
+    return "; ".join(warnings) if warnings else None
 
 
 def detect_seestar_usb():
@@ -117,18 +166,31 @@ def detect_seestar_usb():
         # Se não estiver montado, tenta montar numa diretoria local na workspace
         mount_point = Path(current_app.root_path).parent / "instance" / "seestar_usb"
         mount_point.mkdir(parents=True, exist_ok=True)
+        # Tentar montagem direta com timeout para não bloquear a thread
+        res = None
         try:
-            # Tentar montagem direta
-            res = subprocess.run(["mount", seestar_device, str(mount_point)], capture_output=True)
-            if res.returncode != 0:
-                # Tentar com privilégios de superutilizador (sudo)
+            res = subprocess.run(
+                ["mount", seestar_device, str(mount_point)],
+                capture_output=True,
+                timeout=30,
+            )
+        except (OSError, subprocess.TimeoutExpired):
+            res = None
+
+        # Fallback com privilégios de superutilizador (sudo não interativo),
+        # mesmo quando a tentativa direta expirou ou falhou.
+        if res is None or res.returncode != 0:
+            try:
                 res = subprocess.run(
-                    ["sudo", "mount", seestar_device, str(mount_point)], capture_output=True
+                    ["sudo", "-n", "mount", seestar_device, str(mount_point)],
+                    capture_output=True,
+                    timeout=30,
                 )
-            if res.returncode == 0:
-                return str(mount_point), True
-        except Exception:
-            pass
+            except (OSError, subprocess.TimeoutExpired):
+                res = None
+
+        if res is not None and res.returncode == 0:
+            return str(mount_point), True
 
     return None, False
 
@@ -136,6 +198,8 @@ def detect_seestar_usb():
 def run_seestar_usb_task(app_context, user_id):
     """Tarefa em segundo plano para importar as fotos do Seestar por USB e eliminá-las de seguida."""
     with app_context:
+        mount_path = None
+        mounted_by_us = False
         try:
             # Detetar o telescópio
             mount_path, mounted_by_us = detect_seestar_usb()
@@ -166,9 +230,6 @@ def run_seestar_usb_task(app_context, user_id):
             if not files_to_process:
                 with seestar_usb_lock:
                     seestar_usb_status["last_result"] = "Sucesso: Nenhum ficheiro para transferir."
-                # Desmontar se tiver sido montado por nós
-                if mounted_by_us:
-                    subprocess.run(["sudo", "umount", mount_path])
                 return
 
             copied_count = 0
@@ -248,16 +309,18 @@ def run_seestar_usb_task(app_context, user_id):
                 )
                 seestar_usb_status["last_run"] = now_str
 
-            # Garantir sincronização e desmontar
-            if mounted_by_us:
-                subprocess.run(["sync"])
-                subprocess.run(["sudo", "umount", mount_path])
-
         except Exception as e:
             with seestar_usb_lock:
                 seestar_usb_status["last_result"] = f"Falha crítica: {str(e)[:150]}"
         finally:
+            cleanup_warning = None
+            if mounted_by_us and mount_path:
+                cleanup_warning = sync_and_unmount_seestar(mount_path)
             with seestar_usb_lock:
+                if cleanup_warning:
+                    current_result = str(seestar_usb_status.get("last_result") or "").strip()
+                    prefix = f"{current_result} Aviso: " if current_result else "Aviso: "
+                    seestar_usb_status["last_result"] = (f"{prefix}{cleanup_warning}")[:512]
                 seestar_usb_status["running"] = False
 
 

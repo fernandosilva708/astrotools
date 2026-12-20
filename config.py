@@ -8,8 +8,13 @@ por defeito seguros e leitura de variáveis de ambiente.
 import os
 from pathlib import Path
 
+from dotenv import load_dotenv
+
 # Directório base da aplicação (raiz do projecto)
 BASE_DIR = Path(__file__).resolve().parent
+
+# Carrega o .env antes de avaliar as variáveis usadas nas classes de configuração
+load_dotenv(BASE_DIR / ".env")
 
 
 def get_database_uri(database_path=None, database_url=None, base_dir=BASE_DIR):
@@ -51,7 +56,7 @@ class Config:
 
     # Astrometria e resolução de coordenadas
     ASTROMETRY_API_KEY = os.getenv("ASTROMETRY_API_KEY", "")
-    ASTROMETRY_URL = os.getenv("ASTROMETRY_URL", "http://nova.astrometry.net/api/")
+    ASTROMETRY_URL = os.getenv("ASTROMETRY_URL", "https://nova.astrometry.net/api/")
 
     # Proxy Telescopius
     TELESCOPIUS_BASE_URL = os.getenv("TELESCOPIUS_BASE_URL", "https://telescopius.com")
@@ -68,6 +73,8 @@ class Config:
     HOST = os.getenv("HOST", "127.0.0.1")
     PORT = int(os.getenv("PORT", "5000"))
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
+    MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH", str(32 * 1024 * 1024)))
+    ENVIRONMENT = "development"
     DEBUG = False
     TESTING = False
 
@@ -83,6 +90,7 @@ class DevelopmentConfig(Config):
 class TestingConfig(Config):
     """Configuração destinada à execução da suite de testes automatizados."""
 
+    ENVIRONMENT = "testing"
     TESTING = True
     DEBUG = True
     WTF_CSRF_ENABLED = False
@@ -93,6 +101,7 @@ class TestingConfig(Config):
 class ProductionConfig(Config):
     """Configuração destinada à execução em produção (Raspberry Pi 5 / Servidor)."""
 
+    ENVIRONMENT = "production"
     DEBUG = False
     TESTING = False
     # Em produção na rede local, permite escutar em todas as interfaces se configurado
@@ -101,7 +110,7 @@ class ProductionConfig(Config):
     @classmethod
     def init_app(cls, app):
         """Validações estritas de segurança para o ambiente de produção."""
-        secret = os.getenv("SECRET_KEY")
+        secret = app.config.get("SECRET_KEY")
         chaves_inseguras = {
             "chave-secreta-padrao-desenvolvimento",
             "dev-secret-key",

@@ -5,7 +5,7 @@ O **Astrometry.net** é utilizado pelo AstroTools como solução remota de recur
 ---
 
 ## 1. Como Obter a Chave de API
-1. Aceda ao portal [nova.astrometry.net](http://nova.astrometry.net).
+1. Aceda ao portal [nova.astrometry.net](https://nova.astrometry.net).
 2. Crie uma conta gratuita ou inicie sessão.
 3. No menu superior ou página de perfil, clique em **My Account** / **API Key**.
 4. Copie a sequência de caracteres da sua chave de API (ex: `vldbwyzpxabcdef123`).
@@ -26,7 +26,10 @@ Existem duas formas suportadas para configurar a chave de API:
 No ficheiro `.env` do servidor:
 ```env
 ASTROMETRY_API_KEY=vldbwyzpxabcdef123
+ASTROMETRY_URL=https://nova.astrometry.net/api/
 ```
+> [!NOTE]
+> A partir desta versão, todos os pedidos à API do Astrometry.net usam HTTPS e respeitam o valor de `ASTROMETRY_URL` (predefinição: `https://nova.astrometry.net/api/`). Pode indicar apenas o host (é adicionado `/api`) ou o URL completo da API; em produção, URLs `http://` são rejeitados para evitar a exposição da chave de API e das imagens em texto claro. Se tiver um `ASTROMETRY_URL` antigo no `.env`, atualize-o para `https://`.
 
 ---
 

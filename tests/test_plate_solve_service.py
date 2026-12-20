@@ -1,8 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Suite de testes unitários e de integração para o sistema avançado de Plate Solving."""
 
-import os
-import subprocess
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -73,9 +71,10 @@ def test_1_astap_success_no_fallback(app, test_gallery_image, test_user):
         exit_code=0,
     )
 
-    with patch.object(AstapPlateSolver, "solve", return_value=dummy_result) as mock_astap, \
-         patch.object(AstrometryNetPlateSolver, "solve") as mock_online:
-
+    with (
+        patch.object(AstapPlateSolver, "solve", return_value=dummy_result) as mock_astap,
+        patch.object(AstrometryNetPlateSolver, "solve") as mock_online,
+    ):
         service = PlateSolveService(app)
         res = service.solve_image(
             image_path=test_gallery_image.filepath,
@@ -133,10 +132,11 @@ def test_2_astap_fails_fallback_to_astrometry_success(app, test_gallery_image, t
         duration_ms=5000,
     )
 
-    with patch.object(AstapPlateSolver, "solve", return_value=astap_fail) as mock_astap, \
-         patch.object(ConnectivityService, "check_internet", return_value=True) as mock_net, \
-         patch.object(AstrometryNetPlateSolver, "solve", return_value=online_ok) as mock_online:
-
+    with (
+        patch.object(AstapPlateSolver, "solve", return_value=astap_fail) as mock_astap,
+        patch.object(ConnectivityService, "check_internet", return_value=True) as mock_net,
+        patch.object(AstrometryNetPlateSolver, "solve", return_value=online_ok) as mock_online,
+    ):
         service = PlateSolveService(app)
         res = service.solve_image(
             image_path=test_gallery_image.filepath,
@@ -153,7 +153,11 @@ def test_2_astap_fails_fallback_to_astrometry_success(app, test_gallery_image, t
         mock_online.assert_called_once()
 
         # Devem existir 2 tentativas registadas
-        attempts = PlateSolveAttempt.query.filter_by(image_id=test_gallery_image.id).order_by(PlateSolveAttempt.attempt_order).all()
+        attempts = (
+            PlateSolveAttempt.query.filter_by(image_id=test_gallery_image.id)
+            .order_by(PlateSolveAttempt.attempt_order)
+            .all()
+        )
         assert len(attempts) == 2
         assert attempts[0].method == "ASTAP"
         assert attempts[0].status == "FALHOU"
@@ -184,10 +188,11 @@ def test_3_astap_not_installed(app, test_gallery_image, test_user):
         duration_ms=3000,
     )
 
-    with patch.object(AstapPlateSolver, "solve", return_value=astap_missing), \
-         patch.object(ConnectivityService, "check_internet", return_value=True), \
-         patch.object(AstrometryNetPlateSolver, "solve", return_value=online_ok):
-
+    with (
+        patch.object(AstapPlateSolver, "solve", return_value=astap_missing),
+        patch.object(ConnectivityService, "check_internet", return_value=True),
+        patch.object(AstrometryNetPlateSolver, "solve", return_value=online_ok),
+    ):
         service = PlateSolveService(app)
         res = service.solve_image(
             image_path=test_gallery_image.filepath,
@@ -196,7 +201,11 @@ def test_3_astap_not_installed(app, test_gallery_image, test_user):
         )
 
         assert res.success is True
-        attempts = PlateSolveAttempt.query.filter_by(image_id=test_gallery_image.id).order_by(PlateSolveAttempt.attempt_order).all()
+        attempts = (
+            PlateSolveAttempt.query.filter_by(image_id=test_gallery_image.id)
+            .order_by(PlateSolveAttempt.attempt_order)
+            .all()
+        )
         assert len(attempts) == 2
         assert attempts[0].status == "ASTAP_INDISPONIVEL"
         assert attempts[1].status == "SUCESSO"
@@ -224,10 +233,11 @@ def test_4_astap_timeout(app, test_gallery_image, test_user):
         duration_ms=4000,
     )
 
-    with patch.object(AstapPlateSolver, "solve", return_value=astap_timeout), \
-         patch.object(ConnectivityService, "check_internet", return_value=True), \
-         patch.object(AstrometryNetPlateSolver, "solve", return_value=online_ok):
-
+    with (
+        patch.object(AstapPlateSolver, "solve", return_value=astap_timeout),
+        patch.object(ConnectivityService, "check_internet", return_value=True),
+        patch.object(AstrometryNetPlateSolver, "solve", return_value=online_ok),
+    ):
         service = PlateSolveService(app)
         res = service.solve_image(
             image_path=test_gallery_image.filepath,
@@ -236,7 +246,11 @@ def test_4_astap_timeout(app, test_gallery_image, test_user):
         )
 
         assert res.success is True
-        attempts = PlateSolveAttempt.query.filter_by(image_id=test_gallery_image.id).order_by(PlateSolveAttempt.attempt_order).all()
+        attempts = (
+            PlateSolveAttempt.query.filter_by(image_id=test_gallery_image.id)
+            .order_by(PlateSolveAttempt.attempt_order)
+            .all()
+        )
         assert len(attempts) == 2
         assert attempts[0].status == "TIMEOUT"
         assert attempts[1].status == "SUCESSO"
@@ -255,10 +269,11 @@ def test_5_astap_fails_no_internet(app, test_gallery_image, test_user):
         duration_ms=200,
     )
 
-    with patch.object(AstapPlateSolver, "solve", return_value=astap_fail), \
-         patch.object(ConnectivityService, "check_internet", return_value=False), \
-         patch.object(AstrometryNetPlateSolver, "solve") as mock_online:
-
+    with (
+        patch.object(AstapPlateSolver, "solve", return_value=astap_fail),
+        patch.object(ConnectivityService, "check_internet", return_value=False),
+        patch.object(AstrometryNetPlateSolver, "solve") as mock_online,
+    ):
         service = PlateSolveService(app)
         res = service.solve_image(
             image_path=test_gallery_image.filepath,
@@ -270,7 +285,11 @@ def test_5_astap_fails_no_internet(app, test_gallery_image, test_user):
         assert res.status == "SEM_INTERNET"
         mock_online.assert_not_called()
 
-        attempts = PlateSolveAttempt.query.filter_by(image_id=test_gallery_image.id).order_by(PlateSolveAttempt.attempt_order).all()
+        attempts = (
+            PlateSolveAttempt.query.filter_by(image_id=test_gallery_image.id)
+            .order_by(PlateSolveAttempt.attempt_order)
+            .all()
+        )
         assert len(attempts) == 2
         assert attempts[0].status == "FALHOU"
         assert attempts[1].status == "SEM_INTERNET"
@@ -292,10 +311,11 @@ def test_6_astap_fails_no_api_key(app, test_gallery_image, test_user):
         duration_ms=100,
     )
 
-    with patch.object(AstapPlateSolver, "solve", return_value=astap_fail), \
-         patch.object(ConnectivityService, "check_internet", return_value=True), \
-         patch.object(AstrometryNetPlateSolver, "solve") as mock_online:
-
+    with (
+        patch.object(AstapPlateSolver, "solve", return_value=astap_fail),
+        patch.object(ConnectivityService, "check_internet", return_value=True),
+        patch.object(AstrometryNetPlateSolver, "solve") as mock_online,
+    ):
         service = PlateSolveService(app)
         res = service.solve_image(
             image_path=test_gallery_image.filepath,
@@ -307,7 +327,11 @@ def test_6_astap_fails_no_api_key(app, test_gallery_image, test_user):
         assert res.status == "API_NAO_CONFIGURADA"
         mock_online.assert_not_called()
 
-        attempts = PlateSolveAttempt.query.filter_by(image_id=test_gallery_image.id).order_by(PlateSolveAttempt.attempt_order).all()
+        attempts = (
+            PlateSolveAttempt.query.filter_by(image_id=test_gallery_image.id)
+            .order_by(PlateSolveAttempt.attempt_order)
+            .all()
+        )
         assert len(attempts) == 2
         assert attempts[1].status == "API_NAO_CONFIGURADA"
 

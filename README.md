@@ -27,9 +27,9 @@
 ## 🛠️ Stack Tecnológica e Arquitectura
 
 - **Linguagem e Framework:** Python 3.11+ / Flask (Padrão Application Factory modularizado em 11 Blueprints).
-- **Servidor WSGI:** Gunicorn com parametrização dinâmica de núcleos para ARM64.
-- **Base de Dados:** SQLite com Flask-SQLAlchemy e Flask-Migrate (Alembic), com integridade referencial ativa (`PRAGMA foreign_keys = ON`).
-- **Cálculos e Astrometria:** Skyfield, Astropy, ASTAP CLI e Astrometry.net API.
+- **Servidor WSGI:** Gunicorn com 1 worker por defeito (`WORKERS=1`) para manter coerente o estado em memória de backups/ingestão; a subida de workers fica condicionada à migração desse estado para armazenamento partilhado.
+- **Base de Dados:** SQLite com Flask-SQLAlchemy e Flask-Migrate (Alembic), com integridade referencial ativa (`PRAGMA foreign_keys = ON`) e histórico de migrações com um único head.
+- **Cálculos e Astrometria:** Skyfield, Astropy, ASTAP CLI e Astrometry.net API (HTTPS por defeito, com `ASTROMETRY_URL` configurável).
 - **Front-end:** Jinja2, HTML5 semântico, CSS3 (Pico.css v2 com tokens customizados) e JavaScript vanilla.
 - **Qualidade de Código e Testes:** Ruff (linter e formatador), Pyrefly (verificação estática de tipos) e Pytest.
 
@@ -52,11 +52,14 @@ cd astrotools
 python3 -m venv venv
 source venv/bin/activate
 
-# Instalação das dependências
+# Instalação das dependências fixas (lockfiles com versões e hashes)
 pip install --upgrade pip
-pip install -r requirements.txt
-pip install -r requirements-dev.txt
+# Runtime/produção (fixa também as dependências transitivas)
+pip install -r requirements.lock
+# Desenvolvimento e testes (inclui runtime + ferramentas de desenvolvimento)
+pip install -r requirements-dev.lock
 ```
+> Os ficheiros `requirements.lock` e `requirements-dev.lock` fixam versões e hashes SHA-256 das dependências (diretas e transitivas). O `requirements-dev.lock` inclui as dependências de runtime; `requirements.txt`/`requirements-dev.txt` mantêm as dependências diretas fixadas. A compatibilidade com ARM64 deve ser validada no Raspberry Pi de destino após alterações aos lockfiles.
 
 ### 3. Configurar as Variáveis de Ambiente
 Copie o modelo de configuração:
@@ -71,13 +74,27 @@ DATABASE_PATH=instance/astrotools.db
 HOST=127.0.0.1
 PORT=5000
 LOG_LEVEL=INFO
+ASTROMETRY_URL=https://nova.astrometry.net/api/
+MAX_CONTENT_LENGTH=33554432
 ```
 
+> O ficheiro `.env` é carregado antes da avaliação da configuração. Em produção, a validação usa a `SECRET_KEY` efetivamente aplicada à aplicação (não apenas a variável de ambiente).
+
 ### 4. Inicializar a Base de Dados SQLite
-Execute o script seguro de inicialização com carregamento opcional de dados iniciais:
+Aplique primeiro as migrações Alembic e carregue depois o catálogo base:
 ```bash
+flask db upgrade
 python scripts/init-db.py --seed
 ```
+
+Para criar o administrador inicial, forneça as credenciais explicitamente (não existem utilizadores nem palavras-passe predefinidos). Pode exportar as variáveis ou defini-las no `.env`:
+```bash
+ADMIN_USERNAME=admin \
+ADMIN_PASSWORD='uma-palavra-passe-forte-com-8-ou-mais-caracteres' \
+ADMIN_EMAIL=admin@example.com \
+python scripts/init-db.py --create-admin --seed
+```
+> Defina `ADMIN_PASSWORD` com pelo menos 8 caracteres e remova as variáveis `ADMIN_*` do `.env` depois de criar o administrador. Se já existir um utilizador com o mesmo username, o script recusa alterá-lo por defeito; para atualizar explicitamente esse administrador, acrescente `--update-admin` e confirme que é a conta pretendida.
 
 ### 5. Executar em Modo de Desenvolvimento
 ```bash
@@ -124,7 +141,7 @@ LOG_LEVEL=INFO
 ```
 
 > [!IMPORTANT]
-> Em modo de produção (`APP_ENV=production`), a aplicação recusa arrancar se a `SECRET_KEY` for a chave predefinida de exemplo, protegendo a segurança das sessões dos utilizadores.
+> Em modo de produção (`APP_ENV=production`), a aplicação recusa arrancar se a `SECRET_KEY` efetiva for a chave predefinida de exemplo, protegendo a segurança das sessões dos utilizadores. O `setup.sh` aplica `flask db upgrade` sem fallback para `create_all` e não cria nenhum administrador `xx2` predefinido; o administrador só é criado quando `ADMIN_USERNAME` e `ADMIN_PASSWORD` são fornecidos explicitamente.
 
 ### 5. Acesso na Rede Local
 Para aceder ao AstroTools a partir do seu telemóvel, tablet ou computador na mesma rede doméstica Wi-Fi:
@@ -138,6 +155,9 @@ http://<IP_DA_RASPBERRY_PI>:5000
 ## ⚙️ Execução com Gunicorn e Serviço Systemd
 
 Para garantir que a aplicação arranca automaticamente quando a Raspberry Pi liga e recupera em caso de reinício, configure o serviço **systemd**:
+
+> [!NOTE]
+> O Gunicorn inicia com `WORKERS=1` por defeito. Os estados de backup, ingestão e transferência USB ainda são mantidos em memória por processo; manter um único worker evita execuções duplicadas e estados divergentes entre workers. Aumentar `WORKERS` apenas depois de concluída a Etapa 3 do roadmap (estado de tarefas partilhado em BD/fila).
 
 ### 1. Instalar a Unidade de Serviço
 ```bash
@@ -206,7 +226,7 @@ sqlite3 instance/astrotools.db ".backup 'instance/astrotools_backup_$(date +%Y%m
 ```
 
 Em alternativa, através do utilitário `rclone` (configurado na interface web em `/backup`):
-- Os backups são sincronizados diretamente para o armazenamento remoto configurado (Google Drive, S3, Nextcloud, etc.).
+- Os backups são copiados para o armazenamento remoto configurado (Google Drive, S3, Nextcloud, etc.) com `rclone copy`, sem apagar ficheiros existentes no destino.
 
 ### 2. Restaurar Base de Dados a partir de um Backup
 ```bash
@@ -230,6 +250,12 @@ sudo systemctl start astrotools.service
 
 - **Aviso `FOREIGN KEY constraint failed` em operações DDL:**
   A aplicação ativa nativamente `PRAGMA foreign_keys = ON`. Caso realize alterações manuais ao esquema via SQLite CLI, garanta a ordem correta de eliminação das tabelas ou utilize migrações do Alembic (`flask db migrate`).
+
+- **Histórico de migrações dividido em dois heads:**
+  Execute `flask db heads`; deve existir apenas uma revisão (após a migração de convergência `9f4b2c7d1e0a`). Se surgirem novos heads, crie uma migração de merge antes de aplicar `flask db upgrade`.
+
+- **Upload rejeitado com HTTP 413:**
+  O tamanho máximo de pedido é controlado por `MAX_CONTENT_LENGTH` (predefinição: 32 MiB). Ajuste o valor no `.env` se necessitar de ficheiros maiores.
 
 - **Deteção de unidade USB do Seestar:**
   No Linux/Raspberry Pi, assegure-se de que o utilizador do sistema tem permissões no grupo `plugdev` e `dialout`:

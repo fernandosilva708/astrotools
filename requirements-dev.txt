@@ -1,4 +1,6 @@
 # Dependências de desenvolvimento, auditoria de código e testes
-ruff>=0.8.0
-pyrefly>=1.3.0
-pytest>=8.0.0
+# Inclui as dependências de runtime para que o ambiente de desenvolvimento seja autocontido.
+-r requirements.txt
+ruff==0.17.8
+pyrefly==1.5.3
+pytest==9.2.0

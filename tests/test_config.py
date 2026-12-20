@@ -38,3 +38,4 @@ def test_production_config_accepts_secure_key(monkeypatch):
     app = create_app("production")
     assert app.config["DEBUG"] is False
     assert app.config["TESTING"] is False
+    assert app.config["SECRET_KEY"] == "uma-chave-verdadeiramente-longa-e-segura-1234567890"

@@ -21,6 +21,7 @@ from flask_login import current_user, login_required
 from app.astrometry.services import (
     AstrometrySettingsService,
     ConnectivityService,
+    get_astrometry_base_url,
 )
 from app.astrometry.solver import start_solving_thread
 from app.models import GalleryImage, PlateSolveAttempt
@@ -30,7 +31,8 @@ astrometry_bp = Blueprint("astrometry", __name__)
 
 def solve_online(filepath: str, api_key: str) -> int | None:
     """Submete uma imagem à API pública do Astrometry.net (retrocompatibilidade)."""
-    login_url = "http://nova.astrometry.net/api/login"
+    base_url = get_astrometry_base_url()
+    login_url = f"{base_url}/login"
     payload = {"request-json": json.dumps({"apikey": api_key})}
     resp = requests.post(login_url, data=payload, timeout=20)
     if resp.status_code != 200:
@@ -39,7 +41,7 @@ def solve_online(filepath: str, api_key: str) -> int | None:
     if not session:
         return None
 
-    upload_url = "http://nova.astrometry.net/api/upload"
+    upload_url = f"{base_url}/upload"
     with open(filepath, "rb") as f:
         files = {"file": f}
         data = {"request-json": json.dumps({"session": session})}

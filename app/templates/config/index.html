@@ -137,17 +137,17 @@ function testAstrometryKey() {
         resultDiv.style.display = 'block';
         if (data.success) {
             resultDiv.style.color = 'var(--pico-ins-color, #2e7d32)';
-            resultDiv.innerHTML = '✔ ' + data.message;
+            resultDiv.textContent = '✔ ' + (data.message || '');
         } else {
             resultDiv.style.color = 'var(--pico-del-color, #c62828)';
-            resultDiv.innerHTML = '✖ ' + data.message;
+            resultDiv.textContent = '✖ ' + (data.message || 'Erro desconhecido.');
         }
     })
     .catch(err => {
         btn.removeAttribute('aria-busy');
         resultDiv.style.display = 'block';
         resultDiv.style.color = 'var(--pico-del-color, #c62828)';
-        resultDiv.innerHTML = '✖ Erro de comunicação com o servidor local.';
+        resultDiv.textContent = '✖ Erro de comunicação com o servidor local.';
     });
 }
 </script>

@@ -9,9 +9,11 @@
     <article>
         <h2 data-i18n="backup_sync_title">Sincronização rclone</h2>
         <p>
-            <strong><span data-i18n="backup_status_label">Status</span>:</strong> {{ t('backup_running') if status.running else t('backup_stopped') }}<br>
+            <strong><span data-i18n="backup_status_label">Status</span>:</strong>
+            <span data-i18n="{{ 'backup_running' if status.running else 'backup_stopped' }}">{{ 'A sincronizar...' if status.running else 'Parado' }}</span><br>
             <strong><span data-i18n="backup_last_result">Último resultado</span>:</strong> {{ status.last_result }}<br>
-            <strong><span data-i18n="backup_last_run">Última execução</span>:</strong> {{ status.last_run or t('backup_never') }}
+            <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
+            {% if status.last_run %}{{ status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
         </p>
         <form method="post" action="{{ url_for('backup.run_backup') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -23,9 +25,11 @@
         <h2 data-i18n="backup_seestar_usb_title">Importar do Seestar via USB</h2>
         <p data-i18n="backup_seestar_usb_desc">Deteta o Seestar ligado por USB, transfere todas as fotos para o Raspberry Pi e apaga-as do telescópio após a transferência.</p>
         <p>
-            <strong><span data-i18n="backup_status_label">Estado</span>:</strong> {{ t('backup_seestar_running') if seestar_status.running else t('backup_seestar_stopped') }}<br>
+            <strong><span data-i18n="backup_status_label">Estado</span>:</strong>
+            <span data-i18n="{{ 'backup_seestar_running' if seestar_status.running else 'backup_seestar_stopped' }}">{{ 'A transferir...' if seestar_status.running else 'Inativo' }}</span><br>
             <strong><span data-i18n="backup_last_result">Último resultado</span>:</strong> {{ seestar_status.last_result }}<br>
-            <strong><span data-i18n="backup_last_run">Última execução</span>:</strong> {{ seestar_status.last_run or t('backup_never') }}
+            <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
+            {% if seestar_status.last_run %}{{ seestar_status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
         </p>
         <form method="post" action="{{ url_for('backup.run_seestar_usb') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
@@ -37,8 +41,8 @@
         <h2 data-i18n="backup_config">Configuração</h2>
         <p data-i18n="backup_config_hint">Edite o ficheiro .env para configurar as definições do rclone.</p>
         <ul>
-            <li><strong>Remote:</strong> <code>{{ config.get('RCLONE_REMOTE') or t('not_defined') }}</code></li>
-            <li><strong>Path:</strong> <code>{{ config.get('RCLONE_PATH') or t('not_defined') }}</code></li>
+            <li><strong>Remote:</strong> {% if config.get('RCLONE_REMOTE') %}<code>{{ config.get('RCLONE_REMOTE') }}</code>{% else %}<code data-i18n="not_defined">Não definido</code>{% endif %}</li>
+            <li><strong>Path:</strong> {% if config.get('RCLONE_PATH') %}<code>{{ config.get('RCLONE_PATH') }}</code>{% else %}<code data-i18n="not_defined">Não definido</code>{% endif %}</li>
         </ul>
     </article>
 </div>

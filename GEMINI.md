@@ -8,7 +8,7 @@ Este ficheiro fornece mandatos fundamentais e contexto do projeto para o Gemini 
 **Ambiente Alvo:** Este projeto foi especificamente desenhado para correr num **Raspberry Pi** com uma distribuição **Linux**. As considerações de desenvolvimento e implementação devem ter em conta as características de desempenho do Raspberry Pi (especialmente modelos com menos RAM) e a arquitetura ARM.
 
 ## Estado Atual
-O projeto encontra-se na fase de **conclusão das funcionalidades core**. A interface está localizada (PT-PT/EN) e o dashboard fornece um resumo funcional do sistema.
+O projeto encontra-se na fase de **conclusão das funcionalidades core**. A interface está localizada (PT-PT/EN) e o dashboard fornece um resumo funcional do sistema. A **Etapa 1 (Quick Wins)** da revisão técnica foi concluída em 20/12/2026: carregamento correto do `.env` e validação efetiva da `SECRET_KEY`, migrações com um único head, administrador criado apenas por credenciais explícitas, API do Astrometry.net em HTTPS configurável, Gunicorn com 1 worker por defeito, subprocessos de backup com timeout/`sudo -n` e `rclone copy`, DOM seguro nos templates e dependências fixas em lockfiles.
 
 ## Arquitetura e Stack Tecnológica
 - **Framework:** Flask (padrão Application Factory em `create_app()`).
@@ -23,6 +23,11 @@ O projeto encontra-se na fase de **conclusão das funcionalidades core**. A inte
 
 ## Mandatos e Convenções de Desenvolvimento
 - **Comentários:** Devem ser sempre em **Português Europeu (PT-PT)**.
+- **Configuração:** O `.env` é carregado antes de importar `config.py`; em produção a `SECRET_KEY` efetiva de `app.config` é validada em `ProductionConfig.init_app`. Não criar utilizadores ou palavras-passe predefinidas em scripts; o administrador inicial usa `ADMIN_USERNAME`/`ADMIN_PASSWORD`/`ADMIN_EMAIL` através de `scripts/init-db.py --create-admin` e só é atualizado com `--update-admin` explícito. Em produção, `ASTROMETRY_URL` tem de usar HTTPS.
+- **Base de Dados:** Aplicar sempre `flask db upgrade`; existe uma migração de convergência de heads (`9f4b2c7d1e0a`). `scripts/init-db.py` já não usa `db.create_all()` e falha se o esquema não estiver migrado.
+- **Gunicorn:** O valor predefinido é `WORKERS=1` enquanto o estado de tarefas (backup/ingestão/USB) estiver em memória por processo.
+- **Astrometria remota:** Usar sempre HTTPS e `ASTROMETRY_URL` configurável através de `get_astrometry_base_url()` em `app/astrometry/services.py`; nunca codificar URLs `http://` da API.
+- **Frontend seguro:** Evitar `innerHTML`/`insertAdjacentHTML` com dados externos; construir DOM com `textContent`/`createElement`.
 - **Traduções:** Novas funcionalidades devem incluir chaves em `app/static/js/translations.js` para PT e EN.
 - **UI:** Usar componentes semânticos do Pico.css. Botões que executam ações lentas devem ter `onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')"`.
 - **Modelos:** Relações devem ser explícitas (ex: Imagens ligadas a Observações).

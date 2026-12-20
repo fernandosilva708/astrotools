@@ -14,9 +14,9 @@ from flask_wtf.csrf import CSRFProtect
 from sqlalchemy import event, inspect
 from sqlalchemy.engine import Engine
 
-from config import config_by_name
-
 load_dotenv()
+
+from config import config_by_name  # noqa: E402
 
 db = SQLAlchemy()
 migrate = Migrate()
@@ -75,6 +75,13 @@ def register_error_handlers(app):
             return jsonify({"error": "Recurso não encontrado", "code": 404}), 404
         return render_template("errors/404.html"), 404
 
+    @app.errorhandler(413)
+    def request_entity_too_large(e):
+        message = "O ficheiro enviado excede o tamanho máximo permitido."
+        if request.is_json or request.path.startswith("/api"):
+            return jsonify({"error": message, "code": 413}), 413
+        return message, 413
+
     @app.errorhandler(500)
     def internal_server_error(e):
         app.logger.error(f"Erro interno de servidor: {e}")
@@ -92,6 +99,10 @@ def create_app(config_name=None):
 
     app = Flask(__name__)
     app.config.from_object(config_class)
+
+    # Reavalia a SECRET_KEY no momento da criação da aplicação, garantindo que
+    # alterações de ambiente (incluindo as carregadas do .env) são respeitadas.
+    app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", app.config.get("SECRET_KEY"))
 
     # Executa validações adicionais de ambiente caso definidas
     if hasattr(config_class, "init_app"):
@@ -132,14 +143,6 @@ def create_app(config_name=None):
     migrate.init_app(app, db)
     login_manager.init_app(app)
     csrf.init_app(app)
-
-    # Processador de contexto para traduções
-    @app.context_processor
-    def inject_t():
-        def t(key):
-            return key
-
-        return dict(t=t)
 
     # Registo modular dos Blueprints
     from app.astrometry.routes import astrometry_bp

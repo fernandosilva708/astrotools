@@ -7,6 +7,7 @@ gestão segura de chaves de API e auditoria de tentativas na base de dados.
 """
 
 import json
+import logging
 import math
 import os
 import shutil
@@ -17,12 +18,57 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit, urlunsplit
 
 import requests
 from flask import current_app
 
 from app import db
-from app.models import GalleryImage, PlateSolveAttempt, User, cipher
+from app.models import GalleryImage, PlateSolveAttempt, User
+
+DEFAULT_ASTROMETRY_URL = "https://nova.astrometry.net/api/"
+logger = logging.getLogger(__name__)
+
+
+def get_astrometry_base_url(app: Any = None) -> str:
+    """Devolve o URL base normalizado da API do Astrometry.net.
+
+    Aceita o host sem caminho (é adicionado ``/api``) e com/sem barra final.
+    Em produção, rejeita URLs que não usem HTTPS.
+    """
+    cfg = None
+    if app is not None:
+        cfg = getattr(app, "config", None)
+    else:
+        try:
+            cfg = current_app.config
+        except RuntimeError:
+            cfg = None
+
+    raw_url = cfg.get("ASTROMETRY_URL") if cfg is not None else None
+    raw_url = str(raw_url or DEFAULT_ASTROMETRY_URL).strip()
+    parsed = urlsplit(raw_url)
+    if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+        raise ValueError(f"ASTROMETRY_URL inválido: '{raw_url}'. Indique um URL http(s) com host.")
+    if parsed.query or parsed.fragment:
+        raise ValueError("ASTROMETRY_URL não deve incluir query string nem fragmento.")
+
+    environment = str(cfg.get("ENVIRONMENT", "")).lower() if cfg is not None else ""
+    if parsed.scheme != "https":
+        if environment == "production":
+            raise ValueError(
+                "ASTROMETRY_URL deve usar HTTPS em produção para proteger a chave da API."
+            )
+        logger.warning(
+            "ASTROMETRY_URL usa HTTP (%s); utilize HTTPS para proteger a chave da API.",
+            raw_url,
+        )
+
+    path = parsed.path.rstrip("/")
+    if not path:
+        path = "/api"
+    normalized = urlunsplit((parsed.scheme, parsed.netloc, path, "", ""))
+    return normalized.rstrip("/")
 
 
 def utc_now() -> datetime:
@@ -81,8 +127,23 @@ class ConnectivityService:
     DEFAULT_TEST_HOSTS = (
         ("1.1.1.1", 53),
         ("8.8.8.8", 53),
-        ("nova.astrometry.net", 80),
+        ("nova.astrometry.net", 443),
     )
+
+    @classmethod
+    def _target_hosts(cls) -> tuple[tuple[str, int], ...]:
+        """Inclui o host/porta configurados em ASTROMETRY_URL nos destinos de teste."""
+        try:
+            parsed = urlsplit(get_astrometry_base_url())
+            host = parsed.hostname or "nova.astrometry.net"
+            port = parsed.port or (443 if parsed.scheme == "https" else 80)
+        except ValueError:
+            host, port = "nova.astrometry.net", 443
+        return (
+            ("1.1.1.1", 53),
+            ("8.8.8.8", 53),
+            (host, port),
+        )
 
     @classmethod
     def check_internet(
@@ -92,7 +153,7 @@ class ConnectivityService:
 
         Não assume que a simples presença de interface de rede é sinónimo de Internet.
         """
-        targets = hosts or cls.DEFAULT_TEST_HOSTS
+        targets = hosts or cls._target_hosts()
         for host, port in targets:
             try:
                 sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
@@ -100,7 +161,7 @@ class ConnectivityService:
                 sock.connect((host, port))
                 sock.close()
                 return True
-            except (socket.timeout, socket.error, OSError):
+            except OSError:
                 continue
         return False
 
@@ -151,7 +212,7 @@ class AstrometrySettingsService:
         if not api_key or not str(api_key).strip():
             return False, "Chave de API não fornecida."
 
-        login_url = "http://nova.astrometry.net/api/login"
+        login_url = f"{get_astrometry_base_url()}/login"
         payload = {"request-json": json.dumps({"apikey": str(api_key).strip()})}
         try:
             resp = requests.post(login_url, data=payload, timeout=timeout)
@@ -202,9 +263,7 @@ class PlateSolveAttemptRepository:
         return attempt
 
     @classmethod
-    def record_finish(
-        cls, attempt_id: int, result: PlateSolveResult
-    ) -> PlateSolveAttempt | None:
+    def record_finish(cls, attempt_id: int, result: PlateSolveResult) -> PlateSolveAttempt | None:
         """Atualiza a tentativa de resolução com as métricas e dados finais obtidos."""
         attempt = PlateSolveAttempt.query.get(attempt_id)
         if not attempt:
@@ -294,7 +353,6 @@ class AstapPlateSolver:
         cd1_1 = wcs_dict.get("CD1_1")
         cd1_2 = wcs_dict.get("CD1_2")
         cd2_1 = wcs_dict.get("CD2_1")
-        cd2_2 = wcs_dict.get("CD2_2")
 
         scale_arcsec = None
         orientation = None
@@ -403,7 +461,12 @@ class AstapPlateSolver:
                 dec = sol.get("dec")
 
                 # Validar sanidade astronómica da solução
-                if ra is not None and dec is not None and 0.0 <= ra <= 360.0 and -90.0 <= dec <= 90.0:
+                if (
+                    ra is not None
+                    and dec is not None
+                    and 0.0 <= ra <= 360.0
+                    and -90.0 <= dec <= 90.0
+                ):
                     return PlateSolveResult(
                         success=True,
                         method="ASTAP",
@@ -432,7 +495,11 @@ class AstapPlateSolver:
                     )
 
             # Se não gerou WCS ou falhou
-            err_msg = (proc.stderr or proc.stdout or "O ASTAP não conseguiu encontrar uma solução astronómica.").strip()
+            err_msg = (
+                proc.stderr
+                or proc.stdout
+                or "O ASTAP não conseguiu encontrar uma solução astronómica."
+            ).strip()
             return PlateSolveResult(
                 success=False,
                 method="ASTAP",
@@ -468,7 +535,10 @@ class AstapPlateSolver:
 class AstrometryNetPlateSolver:
     """Adaptador responsável pela comunicação segura e resiliente com a API do Astrometry.net."""
 
-    BASE_URL = "http://nova.astrometry.net/api"
+    @classmethod
+    def _base_url(cls) -> str:
+        """URL base da API, respeitando ASTROMETRY_URL configurado (HTTPS por defeito)."""
+        return get_astrometry_base_url()
 
     @classmethod
     def solve(
@@ -483,6 +553,7 @@ class AstrometryNetPlateSolver:
     ) -> PlateSolveResult:
         """Executa a resolução remota através da API do Astrometry.net."""
         start_time = time.time()
+        base_url = cls._base_url()
 
         if not api_key or not str(api_key).strip():
             duration_ms = int((time.time() - start_time) * 1000)
@@ -509,7 +580,7 @@ class AstrometryNetPlateSolver:
         # 1. Autenticação na API
         session_id = None
         try:
-            login_url = f"{cls.BASE_URL}/login"
+            login_url = f"{base_url}/login"
             login_payload = {"request-json": json.dumps({"apikey": api_key.strip()})}
             resp = requests.post(login_url, data=login_payload, timeout=20)
             if resp.status_code != 200:
@@ -560,7 +631,7 @@ class AstrometryNetPlateSolver:
         # 2. Submissão da imagem
         sub_id = None
         try:
-            upload_url = f"{cls.BASE_URL}/upload"
+            upload_url = f"{base_url}/upload"
             upload_args: dict[str, Any] = {"session": session_id, "allow_commercial_use": "d"}
             if ra_hint is not None and dec_hint is not None:
                 upload_args["center_ra"] = ra_hint
@@ -613,7 +684,7 @@ class AstrometryNetPlateSolver:
         poll_start = time.time()
         while time.time() - poll_start < timeout:
             try:
-                sub_status_url = f"{cls.BASE_URL}/submissions/{sub_id}"
+                sub_status_url = f"{base_url}/submissions/{sub_id}"
                 sub_resp = requests.get(sub_status_url, timeout=15)
                 if sub_resp.status_code == 200:
                     sub_info = sub_resp.json()
@@ -640,14 +711,14 @@ class AstrometryNetPlateSolver:
         # 4. Polling do Job
         while time.time() - poll_start < timeout:
             try:
-                job_url = f"{cls.BASE_URL}/jobs/{job_id}"
+                job_url = f"{base_url}/jobs/{job_id}"
                 job_resp = requests.get(job_url, timeout=15)
                 if job_resp.status_code == 200:
                     job_data = job_resp.json()
                     status = job_data.get("status")
                     if status == "success":
                         # Obter dados de calibração
-                        calib_url = f"{cls.BASE_URL}/jobs/{job_id}/calibration"
+                        calib_url = f"{base_url}/jobs/{job_id}/calibration"
                         calib_resp = requests.get(calib_url, timeout=20)
                         if calib_resp.status_code == 200:
                             calib_data = calib_resp.json()
@@ -665,10 +736,18 @@ class AstrometryNetPlateSolver:
                                 message=f"Imagem resolvida com sucesso via Astrometry.net (RA: {ra:.4f}°, Dec: {dec:.4f}°).",
                                 ra=float(ra) if ra is not None else None,
                                 dec=float(dec) if dec is not None else None,
-                                scale_arcsec_per_pixel=round(float(pixscale), 4) if pixscale is not None else None,
-                                orientation_deg=round(float(orientation), 2) if orientation is not None else None,
-                                fov_width_deg=round(float(radius) * 2.0, 4) if radius is not None else None,
-                                fov_height_deg=round(float(radius) * 2.0, 4) if radius is not None else None,
+                                scale_arcsec_per_pixel=round(float(pixscale), 4)
+                                if pixscale is not None
+                                else None,
+                                orientation_deg=round(float(orientation), 2)
+                                if orientation is not None
+                                else None,
+                                fov_width_deg=round(float(radius) * 2.0, 4)
+                                if radius is not None
+                                else None,
+                                fov_height_deg=round(float(radius) * 2.0, 4)
+                                if radius is not None
+                                else None,
                                 remote_id=str(job_id),
                                 duration_ms=duration_ms,
                                 metadata={"job_id": job_id, "submission_id": sub_id},

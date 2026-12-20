@@ -60,7 +60,7 @@ function loadWeather() {
     const tbody = document.getElementById('weather-tbody');
     loading.style.display = 'block';
     document.getElementById('weather-content').style.display = 'none';
-    tbody.innerHTML = '';
+    tbody.replaceChildren();
 
     fetch(`{{ url_for('weather.api_data') }}?location_id=${locId}`)
         .then(response => response.json())
@@ -74,19 +74,31 @@ function loadWeather() {
             document.getElementById('weather-source').textContent = data.source;
             document.getElementById('weather-last-update').textContent = new Date(data.last_update).toLocaleString();
 
+            const createCell = (text) => {
+                const td = document.createElement('td');
+                td.textContent = text == null ? '' : String(text);
+                return td;
+            };
+
             data.forecast.forEach(f => {
-                const row = `<tr>
-                    <td>${f.time}</td>
-                    <td><progress value="${f.clouds}" max="100"></progress> ${f.clouds}%</td>
-                    <td>${f.temp}</td>
-                    <td>${f.dew_point}</td>
-                    <td>${f.humidity}</td>
-                    <td>${f.pressure}</td>
-                    <td>${f.wind}</td>
-                    <td>${f.seeing}</td>
-                    <td>${f.transparency}</td>
-                </tr>`;
-                tbody.insertAdjacentHTML('beforeend', row);
+                const tr = document.createElement('tr');
+                const cloudsCell = document.createElement('td');
+                const progress = document.createElement('progress');
+                progress.value = f.clouds;
+                progress.max = 100;
+                cloudsCell.append(progress, document.createTextNode(` ${f.clouds}%`));
+                tr.append(
+                    createCell(f.time),
+                    cloudsCell,
+                    createCell(f.temp),
+                    createCell(f.dew_point),
+                    createCell(f.humidity),
+                    createCell(f.pressure),
+                    createCell(f.wind),
+                    createCell(f.seeing),
+                    createCell(f.transparency)
+                );
+                tbody.appendChild(tr);
                 
                 // Lógica de Alerta Simples
                 if (f.clouds < 20 && f.seeing === "Bom") {

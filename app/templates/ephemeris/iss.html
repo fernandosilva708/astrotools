@@ -36,9 +36,10 @@ async function calcISS() {
         body: JSON.stringify({ target })
     });
     const data = await res.json();
-    document.getElementById('results').innerHTML = data.status === 'success' 
-        ? `Distância: ${data.distance_au} AU` 
-        : `Erro: ${data.message}`;
+    const results = document.getElementById('results');
+    results.textContent = data.status === 'success'
+        ? `Distância: ${data.distance_au} AU`
+        : `Erro: ${data.message || 'Erro desconhecido'}`;
 }
 </script>
 {% endblock %}

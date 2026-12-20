@@ -5,7 +5,6 @@ Otimizado para execução em Raspberry Pi 5 (Debian ARM64) e WSL Debian,
 com suporte a variáveis de ambiente e valores por defeito seguros.
 """
 
-import multiprocessing
 import os
 
 # Endereço e porta de escuta da aplicação
@@ -14,10 +13,11 @@ port = os.getenv("PORT", "5000")
 bind = f"{host}:{port}"
 
 # Número de processos de trabalho (workers):
-# O Raspberry Pi 5 dispõe de 4 núcleos Cortex-A76 de alto desempenho e 4GB/8GB RAM.
-# Permitir parametrização por WORKERS ou calcular dinamicamente.
-default_workers = min(4, max(2, multiprocessing.cpu_count()))
-workers = int(os.getenv("WORKERS", default_workers))
+# O estado de backup/ingestão ainda reside em memória por processo, pelo que
+# o valor predefinido é 1 para evitar locks duplicados entre workers.
+# Só aumentar (WORKERS=2..4) depois de migrar o estado para armazenamento
+# partilhado (BD/fila de tarefas).
+workers = int(os.getenv("WORKERS", "1"))
 
 # Timeout generoso para operações pesadas (processamento FITS e resolução ASTAP)
 timeout = int(os.getenv("GUNICORN_TIMEOUT", "600"))

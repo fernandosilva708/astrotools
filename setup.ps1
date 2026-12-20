@@ -4,6 +4,16 @@
 
 $ErrorActionPreference = "Stop"
 
+function Assert-LastExitCode {
+    param(
+        [Parameter(Mandatory = $true)]
+        [string]$Description
+    )
+    if ($LASTEXITCODE -ne 0) {
+        throw "$Description falhou (código de saída $LASTEXITCODE)."
+    }
+}
+
 Write-Host "--- AstroTools: A iniciar configuração para Windows / PowerShell ---" -ForegroundColor Cyan
 
 # 1. ASTAP para Windows (Automação opcional)
@@ -35,6 +45,7 @@ if (-not (Test-Path ".env")) {
 if (-not (Test-Path "venv")) {
     Write-Host "A criar ambiente virtual Python (venv)..." -ForegroundColor Cyan
     python -m venv venv
+    Assert-LastExitCode "Criação do ambiente virtual"
 } else {
     Write-Host "Ambiente virtual venv já existente detetado." -ForegroundColor Cyan
 }
@@ -44,11 +55,20 @@ $env:PATH = ".\venv\Scripts;" + $env:PATH
 # 4. Atualizar dependências Python
 Write-Host "A atualizar pip e dependências..." -ForegroundColor Cyan
 python -m pip install --upgrade pip
-if (Test-Path "requirements.txt") {
+Assert-LastExitCode "Atualização do pip"
+if (Test-Path "requirements.lock") {
+    python -m pip install -r requirements.lock
+    Assert-LastExitCode "Instalação de requirements.lock"
+} elseif (Test-Path "requirements.txt") {
     python -m pip install -r requirements.txt
+    Assert-LastExitCode "Instalação de requirements.txt"
 }
-if (Test-Path "requirements-dev.txt") {
+if (Test-Path "requirements-dev.lock") {
+    python -m pip install -r requirements-dev.lock
+    Assert-LastExitCode "Instalação de requirements-dev.lock"
+} elseif (Test-Path "requirements-dev.txt") {
     python -m pip install -r requirements-dev.txt
+    Assert-LastExitCode "Instalação de requirements-dev.txt"
 }
 
 # 5. Criar estrutura de directórios e pastas persistentes
@@ -63,7 +83,10 @@ foreach ($dir in $dirs) {
 # 6. Inicializar base de dados SQLite de forma segura
 Write-Host "A inicializar base de dados..." -ForegroundColor Cyan
 $env:FLASK_APP = "wsgi.py"
+python -m flask db upgrade
+Assert-LastExitCode "Aplicação das migrações Alembic"
 python scripts/init-db.py --seed
+Assert-LastExitCode "Inicialização da base de dados"
 
 Write-Host "--- Configuração concluída com sucesso! ---" -ForegroundColor Green
 Write-Host "Para iniciar, execute: .\venv\Scripts\Activate.ps1; python run.py" -ForegroundColor White

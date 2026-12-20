@@ -66,8 +66,14 @@ source venv/bin/activate
 # 4. Instalar dependências Python
 echo "📥 [4/5] A instalar dependências Python de produção e desenvolvimento..."
 python3 -m pip install --upgrade pip
-python3 -m pip install -r requirements.txt
-if [ -f "requirements-dev.txt" ]; then
+if [ -f "requirements.lock" ]; then
+    python3 -m pip install -r requirements.lock
+else
+    python3 -m pip install -r requirements.txt
+fi
+if [ -f "requirements-dev.lock" ]; then
+    python3 -m pip install -r requirements-dev.lock
+elif [ -f "requirements-dev.txt" ]; then
     python3 -m pip install -r requirements-dev.txt
 fi
 
@@ -75,13 +81,13 @@ fi
 echo "💾 [5/5] A inicializar pastas e base de dados SQLite..."
 mkdir -p uploads/gallery uploads/avatars instance
 
-# Executa migrações ou inicialização segura
+# Aplica as migrações Alembic (sem fallback silencioso para create_all)
 export FLASK_APP=wsgi.py
-if [ -d "migrations" ]; then
-    flask db upgrade || python3 scripts/init-db.py --seed
-else
-    python3 scripts/init-db.py --seed
-fi
+flask db upgrade
+
+# Carrega o catálogo base; se ADMIN_USERNAME/ADMIN_PASSWORD estiverem definidos
+# no ambiente ou no .env, cria também o administrador inicial e as localizações.
+python3 scripts/init-db.py --seed
 
 echo "========================================================"
 echo "🎉 Configuração concluída com sucesso!"

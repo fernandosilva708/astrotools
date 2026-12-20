@@ -248,7 +248,9 @@ class PlateSolveAttempt(db.Model):
 
     # Parâmetros de execução
     method = db.Column(db.String(32), nullable=False, index=True)  # ASTAP, ASTROMETRY_NET
-    attempt_order = db.Column(db.Integer, default=1, nullable=False)  # 1 = ASTAP, 2 = Astrometry.net
+    attempt_order = db.Column(
+        db.Integer, default=1, nullable=False
+    )  # 1 = ASTAP, 2 = Astrometry.net
 
     # Estado e diagnóstico
     status = db.Column(db.String(64), nullable=False, index=True)
@@ -265,7 +267,9 @@ class PlateSolveAttempt(db.Model):
 
     # Identificadores técnicos do solver
     exit_code = db.Column(db.Integer, nullable=True)  # Código de retorno ASTAP
-    remote_id = db.Column(db.String(128), nullable=True)  # submission_id ou job_id do Astrometry.net
+    remote_id = db.Column(
+        db.String(128), nullable=True
+    )  # submission_id ou job_id do Astrometry.net
 
     # Resultados astronómicos obtidos (em graus decimais e unidades normalizadas)
     ra = db.Column(db.Float, nullable=True)  # Ascensão Reta em graus decimais
@@ -286,4 +290,3 @@ class PlateSolveAttempt(db.Model):
 
     def __repr__(self):
         return f"<PlateSolveAttempt #{self.id} {self.method} [{self.status}]>"
-

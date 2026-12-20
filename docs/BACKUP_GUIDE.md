@@ -24,4 +24,7 @@ No seu ficheiro `.env` na raiz do projeto, adicione:
 RCLONE_REMOTE=astro_backup:astro_data
 RCLONE_PATH=/mnt/c/Work/git/astrotools/uploads/gallery
 ```
-A partir de agora, o botão "Sincronizar Agora" no Dashboard utilizará estas definições para enviar os dados para a nuvem.
+A partir de agora, o botão "Executar Backup" em `/backup` utiliza estas definições para copiar os dados para a nuvem.
+
+> [!IMPORTANT]
+> O AstroTools executa `rclone copy` (e não `sync`): os ficheiros são copiados para o destino sem apagar remotamente ficheiros que já lá existam. Cada execução tem um limite de 3600 segundos no processo local e um `--timeout 10m` por transferência do rclone. O estado da tarefa é guardado em memória por processo, pelo que o serviço deve correr com um único worker Gunicorn (`WORKERS=1`). Na importação USB do Seestar, a sincronização e a desmontagem (`sync` + `umount`) são executadas num bloco de limpeza garantido, mesmo que o `sync` exceda o tempo limite.
