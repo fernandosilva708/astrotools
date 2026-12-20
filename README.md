@@ -27,7 +27,7 @@
 ## 🛠️ Stack Tecnológica e Arquitectura
 
 - **Linguagem e Framework:** Python 3.11+ / Flask (Padrão Application Factory modularizado em 11 Blueprints).
-- **Servidor WSGI:** Gunicorn com 1 worker por defeito (`WORKERS=1`) para manter coerente o estado em memória de backups/ingestão; a subida de workers fica condicionada à migração desse estado para armazenamento partilhado.
+- **Servidor WSGI:** Gunicorn com estado e locks de tarefas em segundo plano persistidos na tabela `background_jobs` (SQLite), com recuperação automática de *stale locks* e suporte a `WORKERS>=1`.
 - **Base de Dados:** SQLite com Flask-SQLAlchemy e Flask-Migrate (Alembic), com integridade referencial ativa (`PRAGMA foreign_keys = ON`) e histórico de migrações com um único head.
 - **Cálculos e Astrometria:** Skyfield, Astropy, ASTAP CLI e Astrometry.net API (HTTPS por defeito, com `ASTROMETRY_URL` configurável).
 - **Front-end:** Jinja2, HTML5 semântico, CSS3 (Pico.css v2 com tokens customizados) e JavaScript vanilla.
@@ -164,7 +164,7 @@ http://<IP_DA_RASPBERRY_PI>:5000
 Para garantir que a aplicação arranca automaticamente quando a Raspberry Pi liga e recupera em caso de reinício, configure o serviço **systemd**:
 
 > [!NOTE]
-> O Gunicorn inicia com `WORKERS=1` por defeito. Os estados de backup, ingestão e transferência USB ainda são mantidos em memória por processo; manter um único worker evita execuções duplicadas e estados divergentes entre workers. Aumentar `WORKERS` apenas depois de concluída a Etapa 3 do roadmap (estado de tarefas partilhado em BD/fila).
+> O serviço `systemd/astrotools.service` utiliza `Type=notify` com `NotifyAccess=main` (validado com `gunicorn.systemd.sd_notify`). O estado de backups, ingestão, Seestar USB e *plate solving* é partilhado em `background_jobs` na base de dados, permitindo escalar `WORKERS` com segurança.
 
 ### 1. Instalar a Unidade de Serviço
 ```bash

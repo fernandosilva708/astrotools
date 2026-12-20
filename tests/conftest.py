@@ -19,6 +19,9 @@ def app():
     os.environ["DATABASE_URL"] = "sqlite:///:memory:"
     os.environ["SECRET_KEY"] = "test-secret"
 
+    from app.security import rate_limiter
+
+    rate_limiter.reset()
     app = create_app("testing")
     with app.app_context():
         _db.create_all()

@@ -131,9 +131,9 @@ def calculate():
         return jsonify(
             {"status": "error", "message": "Formato de data inválido. Use AAAA-MM-DD."}
         ), 400
-    except Exception as e:
+    except Exception:
         logger.exception("Erro ao calcular efemérides para %s", target_name)
-        return jsonify({"status": "error", "message": str(e)}), 500
+        return jsonify({"status": "error", "message": "Erro interno ao calcular efemérides."}), 500
 
 
 @ephemeris_bp.route("/calculate_iss", methods=["POST"])
@@ -155,9 +155,11 @@ def calculate_iss():
         return jsonify({"status": "success", "distance_au": f"{distance:.4f}"})
     except EphemerisDataUnavailable as exc:
         return jsonify({"status": "error", "message": str(exc)}), 503
-    except Exception as e:
+    except Exception:
         logger.exception("Erro ao calcular distância ISS-%s", target_name)
-        return jsonify({"status": "error", "message": str(e)}), 500
+        return jsonify(
+            {"status": "error", "message": "Erro interno ao calcular distância da ISS."}
+        ), 500
 
 
 @ephemeris_bp.route("/update_ephemeris", methods=["POST"])
@@ -209,5 +211,6 @@ def update_ephemeris():
         return jsonify(
             {"status": "success", "results": results, "errors": errors, "message": message}
         )
-    except Exception as e:
-        return jsonify({"status": "error", "message": str(e)}), 500
+    except Exception:
+        logger.exception("Erro inesperado ao atualizar efemérides")
+        return jsonify({"status": "error", "message": "Erro interno ao atualizar efemérides."}), 500

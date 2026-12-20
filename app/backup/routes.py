@@ -7,7 +7,16 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from flask import Blueprint, current_app, flash, redirect, render_template, url_for
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    jsonify,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from flask_login import current_user, login_required
 
 from app import db, get_runtime_config
@@ -17,7 +26,9 @@ from app.gallery.ingest import (
     extract_fits_metadata,
     unique_destination_path,
 )
+from app.jobs import BackgroundJobService
 from app.models import GalleryImage
+from app.seestar import SeestarController
 from app.utils import (
     get_gallery_upload_dir,
     resolve_project_path,
@@ -48,16 +59,20 @@ seestar_usb_status: dict[str, Any] = {
 }
 
 
+BACKUP_JOB_KEY = "rclone_backup"
+SEESTAR_USB_JOB_KEY = "seestar_usb"
+
+
 def get_backup_status() -> dict[str, Any]:
-    """Devolve uma cópia thread-safe do estado atual do backup."""
-    with backup_lock:
-        return dict(backup_status)
+    """Devolve o estado atual do backup a partir da tabela partilhada ``background_jobs``."""
+    return BackgroundJobService.get_status(BACKUP_JOB_KEY, default_result="Nenhuma cópia efetuada.")
 
 
 def get_seestar_usb_status() -> dict[str, Any]:
-    """Devolve uma cópia thread-safe do estado atual do Seestar USB."""
-    with seestar_usb_lock:
-        return dict(seestar_usb_status)
+    """Devolve o estado atual do Seestar USB a partir da tabela partilhada ``background_jobs``."""
+    return BackgroundJobService.get_status(
+        SEESTAR_USB_JOB_KEY, default_result="Nenhuma transferência efetuada."
+    )
 
 
 def _mark_images_backed_up(backup_path: str) -> int:
@@ -87,8 +102,11 @@ def _mark_images_backed_up(backup_path: str) -> int:
 
 
 def run_rclone_task(app_context, remote, path):
-    """Tarefa em segundo plano para executar o rclone de forma eficiente."""
+    """Tarefa em segundo plano para executar o rclone com estado persistido em BD."""
     with app_context:
+        final_status = "completed"
+        final_result = "Sucesso: Cópia concluída com êxito."
+        record_run = True
         try:
             # rclone copy evita apagar dados no destino; --timeout limita cada transferência
             result = subprocess.run(
@@ -98,25 +116,32 @@ def run_rclone_task(app_context, remote, path):
                 timeout=3600,
             )
 
-            now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-            with backup_lock:
-                backup_status["last_run"] = now_str
-                if result.returncode == 0:
-                    _mark_images_backed_up(path)
-                    backup_status["last_result"] = "Sucesso: Cópia concluída com êxito."
-                else:
-                    backup_status["last_result"] = f"Erro: {result.stderr[:150]}"
+            if result.returncode == 0:
+                _mark_images_backed_up(path)
+            else:
+                final_status = "failed"
+                final_result = f"Erro: {result.stderr[:150]}"
         except subprocess.TimeoutExpired:
-            now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-            with backup_lock:
-                backup_status["last_run"] = now_str
-                backup_status["last_result"] = "Erro: tempo limite da cópia excedido (3600s)."
+            final_status = "timeout"
+            final_result = "Erro: tempo limite da cópia excedido (3600s)."
         except Exception as e:
-            with backup_lock:
-                backup_status["last_result"] = f"Falha crítica: {str(e)[:150]}"
+            logger.exception("Falha crítica na execução do backup rclone")
+            final_status = "failed"
+            final_result = f"Falha crítica: {type(e).__name__}"
+            record_run = False
         finally:
+            now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
             with backup_lock:
                 backup_status["running"] = False
+                backup_status["last_result"] = final_result
+                if record_run:
+                    backup_status["last_run"] = now_str
+            BackgroundJobService.finish(
+                BACKUP_JOB_KEY,
+                status=final_status,
+                last_result=final_result,
+                record_last_run=record_run,
+            )
 
 
 def _stderr_detail(result: Any) -> str:
@@ -129,8 +154,30 @@ def _stderr_detail(result: Any) -> str:
     return f": {stderr[:100]}" if stderr else ""
 
 
+def _resolve_block_device_for_mount(mount_path: str) -> str | None:
+    """Procura em ``/proc/mounts`` o dispositivo de bloco montado em ``mount_path``."""
+    try:
+        target = str(Path(mount_path))
+        with open("/proc/mounts") as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 2 and parts[1] == target and parts[0].startswith("/dev/"):
+                    return parts[0]
+    except OSError:
+        pass
+    return None
+
+
+def _build_unmount_command(mount_path: str) -> list[str]:
+    """Escolhe o comando de desmontagem sem root (udisks2) com fallback para umount."""
+    device = _resolve_block_device_for_mount(mount_path)
+    if device and shutil.which("udisksctl"):
+        return ["udisksctl", "unmount", "-b", device, "--no-user-interaction"]
+    return ["sudo", "-n", "umount", str(mount_path)]
+
+
 def sync_and_unmount_seestar(mount_path: str) -> str | None:
-    """Sincroniza e desmonta o Seestar, garantindo o umount mesmo se o sync falhar.
+    """Sincroniza e desmonta o Seestar via udisks2/umount, mesmo se o sync falhar.
 
     Devolve uma descrição de aviso em caso de falha ou ``None`` se tudo correr bem.
     """
@@ -147,7 +194,7 @@ def sync_and_unmount_seestar(mount_path: str) -> str | None:
 
     try:
         res = subprocess.run(
-            ["sudo", "-n", "umount", str(mount_path)],
+            _build_unmount_command(mount_path),
             capture_output=True,
             timeout=30,
         )
@@ -204,10 +251,34 @@ def detect_seestar_usb():
         except Exception:
             pass
 
-        # Se não estiver montado, tenta montar numa diretoria local na workspace
+        # 3. Preferir montagem sem privilégios de root através do udisks2 (udisksctl + udev/polkit)
+        if shutil.which("udisksctl"):
+            try:
+                udisks_res = subprocess.run(
+                    ["udisksctl", "mount", "-b", seestar_device, "--no-user-interaction"],
+                    capture_output=True,
+                    text=True,
+                    timeout=30,
+                )
+                if udisks_res.returncode == 0:
+                    # A saída típica inclui "Mounted /dev/... at /media/... ."
+                    output = udisks_res.stdout or ""
+                    if " at " in output:
+                        udisks_mount = output.split(" at ", 1)[1].strip().rstrip(".")
+                        if udisks_mount and Path(udisks_mount).is_dir():
+                            return udisks_mount, True
+                    # Reinspecionar /proc/mounts caso a mensagem não inclua o caminho
+                    with open("/proc/mounts") as f:
+                        for line in f:
+                            parts = line.split()
+                            if len(parts) >= 2 and parts[0] == seestar_device:
+                                return parts[1], True
+            except (OSError, subprocess.TimeoutExpired):
+                pass
+
+        # 4. Fallback para montagem directa numa diretoria local da workspace
         mount_point = Path(current_app.root_path).parent / "instance" / "seestar_usb"
         mount_point.mkdir(parents=True, exist_ok=True)
-        # Tentar montagem direta com timeout para não bloquear a thread
         res = None
         try:
             res = subprocess.run(
@@ -217,18 +288,6 @@ def detect_seestar_usb():
             )
         except (OSError, subprocess.TimeoutExpired):
             res = None
-
-        # Fallback com privilégios de superutilizador (sudo não interativo),
-        # mesmo quando a tentativa direta expirou ou falhou.
-        if res is None or res.returncode != 0:
-            try:
-                res = subprocess.run(
-                    ["sudo", "-n", "mount", seestar_device, str(mount_point)],
-                    capture_output=True,
-                    timeout=30,
-                )
-            except (OSError, subprocess.TimeoutExpired):
-                res = None
 
         if res is not None and res.returncode == 0:
             return str(mount_point), True
@@ -245,14 +304,18 @@ def run_seestar_usb_task(app_context, user_id):
             # Detetar o telescópio
             mount_path, mounted_by_us = detect_seestar_usb()
             if not mount_path:
-                with seestar_usb_lock:
-                    seestar_usb_status["last_result"] = (
-                        "Erro: Telescópio Seestar não detetado por USB."
-                    )
+                BackgroundJobService.finish(
+                    SEESTAR_USB_JOB_KEY,
+                    status="failed",
+                    last_result="Erro: Telescópio Seestar não detetado por USB.",
+                    record_last_run=False,
+                )
                 return
 
-            with seestar_usb_lock:
-                seestar_usb_status["last_result"] = "Telescópio detetado. A processar ficheiros..."
+            BackgroundJobService.update_progress(
+                SEESTAR_USB_JOB_KEY,
+                last_result="Telescópio detetado. A processar ficheiros...",
+            )
 
             # Pasta de destino na Galeria do AstroTools
             dest_dir = get_gallery_upload_dir()
@@ -266,8 +329,11 @@ def run_seestar_usb_task(app_context, user_id):
             )
 
             if not files_to_process:
-                with seestar_usb_lock:
-                    seestar_usb_status["last_result"] = "Sucesso: Nenhum ficheiro para transferir."
+                BackgroundJobService.finish(
+                    SEESTAR_USB_JOB_KEY,
+                    status="completed",
+                    last_result="Sucesso: Nenhum ficheiro para transferir.",
+                )
                 return
 
             copied_count = 0
@@ -356,26 +422,41 @@ def run_seestar_usb_task(app_context, user_id):
                 pending.clear()
                 raise
 
+            final_usb_status = "completed"
+            final_usb_result = f"Sucesso: {copied_count} imagens transferidas, {deleted_count} apagadas do Seestar."
             now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
             with seestar_usb_lock:
-                seestar_usb_status["last_result"] = (
-                    f"Sucesso: {copied_count} imagens transferidas, {deleted_count} apagadas do Seestar."
-                )
+                seestar_usb_status["last_result"] = final_usb_result
                 seestar_usb_status["last_run"] = now_str
 
         except Exception as e:
+            logger.exception("Falha crítica na importação USB do Seestar")
+            final_usb_status = "failed"
+            final_usb_result = f"Falha crítica: {type(e).__name__}"
             with seestar_usb_lock:
-                seestar_usb_status["last_result"] = f"Falha crítica: {str(e)[:150]}"
+                seestar_usb_status["last_result"] = final_usb_result
         finally:
             cleanup_warning = None
             if mounted_by_us and mount_path:
                 cleanup_warning = sync_and_unmount_seestar(mount_path)
+            current_job = get_seestar_usb_status()
+            base_result = locals().get("final_usb_result") or current_job.get("last_result") or ""
+            job_status = (
+                locals().get("final_usb_status") or current_job.get("status") or "completed"
+            )
+            if cleanup_warning:
+                prefix = f"{base_result.strip()} Aviso: " if base_result.strip() else "Aviso: "
+                base_result = f"{prefix}{cleanup_warning}"[:512]
             with seestar_usb_lock:
-                if cleanup_warning:
-                    current_result = str(seestar_usb_status.get("last_result") or "").strip()
-                    prefix = f"{current_result} Aviso: " if current_result else "Aviso: "
-                    seestar_usb_status["last_result"] = (f"{prefix}{cleanup_warning}")[:512]
+                seestar_usb_status["last_result"] = base_result
                 seestar_usb_status["running"] = False
+            BackgroundJobService.finish(
+                SEESTAR_USB_JOB_KEY,
+                status=job_status,
+                last_result=base_result,
+                last_count=locals().get("copied_count", 0),
+                record_last_run=("copied_count" in locals() or bool(cleanup_warning)),
+            )
 
 
 @backup_bp.route("/")
@@ -396,26 +477,32 @@ def index():
 @backup_bp.route("/run", methods=["POST"])
 @login_required
 def run_backup():
-    """Inicia a cópia de segurança em segundo plano."""
+    """Inicia a cópia de segurança em segundo plano com lock atómico persistente."""
+    remote = get_runtime_config("RCLONE_REMOTE", "") or ""
+    path = get_runtime_config("RCLONE_PATH", "") or ""
+
+    if not remote or not path:
+        flash("RCLONE_REMOTE e RCLONE_PATH devem estar definidos nas configurações.", "danger")
+        return redirect(url_for("backup.index"))
+
+    try:
+        remote = validate_path_text(remote, "Remote do rclone")
+        path = validate_directory_setting(path, "Caminho do rclone")
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return redirect(url_for("backup.index"))
+
+    job = BackgroundJobService.acquire(
+        job_type="backup",
+        resource_key=BACKUP_JOB_KEY,
+        user_id=current_user.id,
+        initial_result="Em curso...",
+    )
+    if job is None:
+        flash("Já existe uma cópia de segurança em curso.", "warning")
+        return redirect(url_for("backup.index"))
+
     with backup_lock:
-        if backup_status["running"]:
-            flash("Já existe uma cópia de segurança em curso.", "warning")
-            return redirect(url_for("backup.index"))
-
-        remote = get_runtime_config("RCLONE_REMOTE", "") or ""
-        path = get_runtime_config("RCLONE_PATH", "") or ""
-
-        if not remote or not path:
-            flash("RCLONE_REMOTE e RCLONE_PATH devem estar definidos nas configurações.", "danger")
-            return redirect(url_for("backup.index"))
-
-        try:
-            remote = validate_path_text(remote, "Remote do rclone")
-            path = validate_directory_setting(path, "Caminho do rclone")
-        except ValueError as exc:
-            flash(str(exc), "danger")
-            return redirect(url_for("backup.index"))
-
         backup_status["running"] = True
         backup_status["last_result"] = "Em curso..."
 
@@ -432,12 +519,18 @@ def run_backup():
 @backup_bp.route("/seestar-usb/run", methods=["POST"])
 @login_required
 def run_seestar_usb():
-    """Inicia a ligação e transferência do Seestar USB em segundo plano."""
-    with seestar_usb_lock:
-        if seestar_usb_status["running"]:
-            flash("Já existe uma transferência do Seestar em curso.", "warning")
-            return redirect(url_for("backup.index"))
+    """Inicia a ligação e transferência do Seestar USB com lock atómico persistente."""
+    job = BackgroundJobService.acquire(
+        job_type="seestar_usb",
+        resource_key=SEESTAR_USB_JOB_KEY,
+        user_id=current_user.id,
+        initial_result="A detetar telescópio...",
+    )
+    if job is None:
+        flash("Já existe uma transferência do Seestar em curso.", "warning")
+        return redirect(url_for("backup.index"))
 
+    with seestar_usb_lock:
         seestar_usb_status["running"] = True
         seestar_usb_status["last_result"] = "A detetar telescópio..."
 
@@ -449,3 +542,72 @@ def run_seestar_usb():
 
     flash("Ligação e transferência do Seestar USB iniciada em segundo plano.", "info")
     return redirect(url_for("backup.index"))
+
+
+@backup_bp.route("/seestar/status")
+@login_required
+def seestar_remote_status():
+    """Consulta o estado Alpaca/REST do telescópio Seestar configurado."""
+    host = (
+        request.args.get("host")
+        or get_runtime_config("SEESTAR_HOST", "")
+        or current_app.config.get("SEESTAR_HOST", "")
+    )
+    if not host:
+        return jsonify({"connected": False, "error": "SEESTAR_HOST não configurado."}), 400
+    try:
+        controller = SeestarController(str(host))
+        status = controller.get_status()
+        if status is None:
+            return jsonify({"connected": False, "status": None}), 503
+        return jsonify({"connected": True, "status": status})
+    except ValueError as exc:
+        return jsonify({"connected": False, "error": str(exc)}), 400
+    except Exception:
+        logger.exception("Erro ao consultar estado remoto do Seestar")
+        return jsonify({"connected": False, "error": "Erro ao contactar o Seestar."}), 502
+
+
+@backup_bp.route("/seestar/action", methods=["POST"])
+@login_required
+def seestar_remote_action():
+    """Executa uma acção remota Alpaca/REST (park/abort/slew/capture) no Seestar."""
+    data = request.get_json(silent=True) or request.form or {}
+    host = (
+        data.get("host")
+        or get_runtime_config("SEESTAR_HOST", "")
+        or current_app.config.get("SEESTAR_HOST", "")
+    )
+    action = str(data.get("action", "")).strip().lower()
+    if not host:
+        return jsonify({"ok": False, "error": "SEESTAR_HOST não configurado."}), 400
+    if action not in {"park", "abort", "slew", "capture"}:
+        return jsonify({"ok": False, "error": "Acção Seestar inválida."}), 400
+
+    try:
+        controller = SeestarController(str(host))
+        if action == "park":
+            ok = controller.park()
+        elif action == "abort":
+            ok = controller.abort()
+        elif action == "slew":
+            raw_ra = data.get("ra")
+            raw_dec = data.get("dec")
+            if raw_ra is None or raw_dec is None:
+                return jsonify({"ok": False, "error": "Coordenadas em falta."}), 400
+            ra = float(raw_ra)
+            dec = float(raw_dec)
+            if not (0.0 <= ra <= 24.0 and -90.0 <= dec <= 90.0):
+                return jsonify({"ok": False, "error": "Coordenadas fora dos limites."}), 400
+            ok = controller.slew_to_coordinates(ra, dec)
+        else:
+            exposure = float(data.get("exposure", 1.0))
+            if not 0.001 <= exposure <= 3600.0:
+                return jsonify({"ok": False, "error": "Tempo de exposição inválido."}), 400
+            ok = controller.capture_image(exposure_seconds=exposure)
+        return jsonify({"ok": bool(ok)}), (200 if ok else 502)
+    except (ValueError, TypeError) as exc:
+        return jsonify({"ok": False, "error": str(exc)}), 400
+    except Exception:
+        logger.exception("Erro ao executar acção remota no Seestar")
+        return jsonify({"ok": False, "error": "Erro ao comunicar com o Seestar."}), 502

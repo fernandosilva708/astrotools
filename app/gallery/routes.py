@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import logging
 import threading
 from pathlib import Path
 
@@ -18,37 +19,58 @@ from werkzeug.utils import secure_filename
 
 from app import db, get_runtime_config
 from app.gallery.ingest import ingest_seestar_folder, unique_destination_path
+from app.jobs import BackgroundJobService
 from app.models import GalleryImage, Observation, PlateSolveAttempt
 from app.utils import get_gallery_upload_dir, validate_directory_setting
 
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".fits", ".fit", ".gif", ".webp"}
 
+logger = logging.getLogger(__name__)
 gallery_bp = Blueprint("gallery", __name__)
 
-# Estado global simples para monitorizar a ingestão protegido por Lock
+INGEST_JOB_KEY = "gallery_ingest"
+
+# Espelho em memória mantido para compatibilidade com testes de concorrência
 ingest_lock = threading.Lock()
 ingest_status = {"running": False, "last_count": 0}
 
 
 def get_ingest_status():
-    """Retorna uma cópia thread-safe do estado de ingestão."""
+    """Retorna o estado atual da ingestão a partir da tabela partilhada ``background_jobs``."""
     with ingest_lock:
-        return dict(ingest_status)
+        snapshot = dict(ingest_status)
+    return BackgroundJobService.get_status(
+        INGEST_JOB_KEY, default_result="Nenhuma importação efetuada.", fallback=snapshot
+    )
 
 
 def run_ingest_task(app_context, path, user_id):
     """Tarefa em segundo plano para importar imagens do Seestar."""
     with app_context:
+        final_status = "completed"
+        final_count = 0
+        final_result = "Importação concluída."
         try:
-            count = ingest_seestar_folder(path, user_id, limit=50)
+            final_count = ingest_seestar_folder(path, user_id, limit=50)
+            final_result = f"Sucesso: {final_count} imagens importadas."
             with ingest_lock:
-                ingest_status["last_count"] = count
-        except Exception:
+                ingest_status["last_count"] = final_count
+        except Exception as exc:
+            logger.exception("Erro na importação da galeria")
+            final_status = "failed"
+            final_count = -1
+            final_result = f"Erro na importação: {type(exc).__name__}"
             with ingest_lock:
                 ingest_status["last_count"] = -1
         finally:
             with ingest_lock:
                 ingest_status["running"] = False
+            BackgroundJobService.finish(
+                INGEST_JOB_KEY,
+                status=final_status,
+                last_result=final_result,
+                last_count=final_count,
+            )
 
 
 def _remove_image_file(image: GalleryImage) -> None:
@@ -88,13 +110,16 @@ def index():
             flash("Imagens eliminadas.", "success")
 
         elif action == "associate":
-            obs_id = request.form.get("observation_id")
+            obs_id = request.form.get("observation_id", type=int)
             if obs_id:
+                obs = Observation.query.get_or_404(obs_id)
+                if obs.user_id != current_user.id:
+                    abort(403)
                 images = GalleryImage.query.filter(
                     GalleryImage.id.in_(image_ids), GalleryImage.user_id == current_user.id
                 ).all()
                 for img in images:
-                    img.observation_id = obs_id
+                    img.observation_id = obs.id
                 db.session.commit()
                 flash("Imagens associadas à observação.", "success")
 
@@ -163,7 +188,7 @@ def index():
         target_filter=target_filter,
         targets=targets,
         observations=observations,
-        ingest_status=ingest_status,
+        ingest_status=get_ingest_status(),
     )
 
 
@@ -224,30 +249,35 @@ def upload():
 @login_required
 def ingest():
     """Inicia a importação em segundo plano de imagens de uma pasta Seestar."""
+    seestar_path = get_runtime_config("SEESTAR_IMPORT_PATH", "") or ""
+    if not seestar_path:
+        flash("O caminho de importação do Seestar não está configurado.", "danger")
+        return redirect(url_for("gallery.index"))
+
+    try:
+        seestar_path = validate_directory_setting(seestar_path, "Caminho de importação do Seestar")
+    except ValueError as exc:
+        flash(str(exc), "danger")
+        return redirect(url_for("gallery.index"))
+
+    job = BackgroundJobService.acquire(
+        job_type="gallery_ingest",
+        resource_key=INGEST_JOB_KEY,
+        user_id=current_user.id,
+        initial_result="A importar imagens...",
+    )
+    if job is None:
+        flash("Já existe uma importação em curso.", "warning")
+        return redirect(url_for("gallery.index"))
+
     with ingest_lock:
-        if ingest_status["running"]:
-            flash("Já existe uma importação em curso.", "warning")
-            return redirect(url_for("gallery.index"))
-
-        seestar_path = get_runtime_config("SEESTAR_IMPORT_PATH", "") or ""
-        if not seestar_path:
-            flash("O caminho de importação do Seestar não está configurado.", "danger")
-            return redirect(url_for("gallery.index"))
-
-        try:
-            seestar_path = validate_directory_setting(
-                seestar_path, "Caminho de importação do Seestar"
-            )
-        except ValueError as exc:
-            flash(str(exc), "danger")
-            return redirect(url_for("gallery.index"))
-
         ingest_status["running"] = True
         ingest_status["last_count"] = 0
 
     thread = threading.Thread(
         target=run_ingest_task, args=(current_app.app_context(), seestar_path, current_user.id)
     )
+    thread.daemon = True
     thread.start()
 
     flash("Importação de imagens iniciada em segundo plano (limite: 50 imagens).", "info")

@@ -20,6 +20,7 @@ sudo apt-get install -y \
     libffi-dev \
     libssl-dev \
     rclone \
+    udisks2 \
     libopenjp2-7 \
     libtiff6 \
     libjpeg-dev \

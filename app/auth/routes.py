@@ -2,11 +2,21 @@
 import re
 from urllib.parse import urlparse
 
-from flask import Blueprint, flash, redirect, render_template, request, url_for
+from flask import (
+    Blueprint,
+    current_app,
+    flash,
+    make_response,
+    redirect,
+    render_template,
+    request,
+    url_for,
+)
 from flask_login import current_user, login_required, login_user, logout_user
 
 from app import db
 from app.models import User
+from app.security import rate_limiter, validate_password_policy
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -17,6 +27,11 @@ def is_safe_url(target):
     return test_url.scheme in ("", "http", "https") and ref_url.netloc == test_url.netloc
 
 
+def _client_rate_key(action: str, identity: str = "") -> str:
+    remote_addr = request.remote_addr or "local"
+    return f"{action}:{remote_addr}:{identity.lower()}"
+
+
 @auth_bp.route("/login", methods=["GET", "POST"])
 def login():
     if current_user.is_authenticated:
@@ -25,8 +40,24 @@ def login():
         username = request.form.get("username", "").strip()
         password = request.form.get("password", "")
         remember = bool(request.form.get("remember"))
+
+        limit = int(current_app.config.get("AUTH_RATE_LIMIT_LOGIN", 10))
+        window = int(current_app.config.get("AUTH_RATE_LIMIT_WINDOW_SECONDS", 300))
+        allowed, retry_after = rate_limiter.check(
+            _client_rate_key("login", username), limit=limit, window_seconds=window
+        )
+        if not allowed:
+            flash(
+                f"Demasiadas tentativas de início de sessão. Aguarde {retry_after} segundos.",
+                "danger",
+            )
+            response = make_response(render_template("auth/login.html"), 429)
+            response.headers["Retry-After"] = str(retry_after)
+            return response
+
         user = User.query.filter_by(username=username).first()
         if user and user.check_password(password):
+            rate_limiter.reset(_client_rate_key("login", username))
             login_user(user, remember=remember)
             next_page = request.args.get("next")
             if next_page and not is_safe_url(next_page):
@@ -45,13 +76,37 @@ def register():
         email = request.form.get("email", "").strip()
         password = request.form.get("password", "")
 
-        # Validação simples de e-mail
+        limit = int(current_app.config.get("AUTH_RATE_LIMIT_REGISTER", 10))
+        window = int(current_app.config.get("AUTH_RATE_LIMIT_WINDOW_SECONDS", 300))
+        allowed, retry_after = rate_limiter.check(
+            _client_rate_key("register"), limit=limit, window_seconds=window
+        )
+        if not allowed:
+            flash(
+                f"Demasiadas tentativas de registo. Aguarde {retry_after} segundos.",
+                "danger",
+            )
+            response = make_response(render_template("auth/register.html"), 429)
+            response.headers["Retry-After"] = str(retry_after)
+            return response
+
         email_regex = r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
+        password_errors = validate_password_policy(password, username=username, email=email)
 
         if not username or not email or not password:
             flash("Todos os campos são obrigatórios.", "warning")
+        elif (
+            len(username) < 3 or len(username) > 64 or not re.match(r"^[a-zA-Z0-9_.-]+$", username)
+        ):
+            flash(
+                "Nome de utilizador inválido (use 3 a 64 caracteres alfanuméricos, '.', '_' ou '-').",
+                "warning",
+            )
         elif not re.match(email_regex, email):
             flash("Endereço de e-mail inválido.", "warning")
+        elif password_errors:
+            for err in password_errors:
+                flash(err, "warning")
         elif User.query.filter_by(username=username).first():
             flash("Nome de utilizador já em uso.", "warning")
         elif User.query.filter_by(email=email).first():

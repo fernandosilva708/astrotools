@@ -20,7 +20,9 @@ After=network-online.target
 Wants=network-online.target
 
 [Service]
+# Gunicorn >= 20 envia READY=1 através de gunicorn.systemd.sd_notify no processo arbiter.
 Type=notify
+NotifyAccess=main
 User=pi
 Group=pi
 WorkingDirectory=/home/pi/astrotools

@@ -83,21 +83,50 @@ def format_local_datetime_filter(value, fmt="%Y-%m-%d %H:%M"):
     return format_local_datetime(value, tz, fmt)
 
 
-def configure_logging(app):
-    """Configura o sistema de registo (logging) para saída em consola legível no journalctl."""
-    log_level_name = app.config.get("LOG_LEVEL", "INFO").upper()
-    log_level = getattr(logging, log_level_name, logging.INFO)
+class _StructuredFormatter(logging.Formatter):
+    """Formatador estruturado com suporte opcional a JSON para journalctl e auditoria."""
 
-    # Configura o logger do Flask se ainda não tiver manipuladores customizados
-    if not app.logger.handlers:
+    def format(self, record: logging.LogRecord) -> str:
+        if getattr(self, "as_json", False):
+            import json
+            from datetime import UTC, datetime
+
+            payload = {
+                "ts": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
+                "level": record.levelname,
+                "logger": record.name,
+                "module": record.module,
+                "message": record.getMessage(),
+            }
+            if record.exc_info:
+                payload["exc"] = self.formatException(record.exc_info)
+            return json.dumps(payload, ensure_ascii=False)
+        return super().format(record)
+
+
+def configure_logging(app):
+    """Configura o sistema de registo estruturado para consola / journalctl."""
+    log_level_name = str(app.config.get("LOG_LEVEL", "INFO")).upper()
+    log_level = getattr(logging, log_level_name, logging.INFO)
+    log_format = str(app.config.get("LOG_FORMAT", "text")).lower()
+
+    formatter = _StructuredFormatter(
+        "[%(asctime)s] %(levelname)s em %(name)s (%(module)s): %(message)s"
+    )
+    formatter.as_json = log_format == "json"  # type: ignore[attr-defined]
+
+    root_logger = logging.getLogger("app")
+    if not root_logger.handlers:
         handler = logging.StreamHandler()
-        formatter = logging.Formatter(
-            "[%(asctime)s] %(levelname)s em %(name)s (%(module)s): %(message)s"
-        )
         handler.setFormatter(formatter)
         handler.setLevel(log_level)
-        app.logger.addHandler(handler)
+        root_logger.addHandler(handler)
+    else:
+        for handler in root_logger.handlers:
+            handler.setFormatter(formatter)
+            handler.setLevel(log_level)
 
+    root_logger.setLevel(log_level)
     app.logger.setLevel(log_level)
 
 
@@ -170,6 +199,14 @@ def create_app(config_name=None):
                     "RCLONE_REMOTE", app.config.get("RCLONE_REMOTE")
                 )
                 app.config["RCLONE_PATH"] = get_config("RCLONE_PATH", app.config.get("RCLONE_PATH"))
+            if inspector.has_table("background_jobs"):
+                from app.jobs import BackgroundJobService
+
+                recovered = BackgroundJobService.recover_stale_jobs()
+                if recovered:
+                    app.logger.warning(
+                        "Recuperados %s locks obsoletos em background_jobs.", recovered
+                    )
         except Exception as e:
             app.logger.warning(
                 f"Aviso durante leitura de app_configs (modo inicial de migração): {e}"

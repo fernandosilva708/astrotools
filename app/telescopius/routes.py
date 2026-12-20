@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import logging
+
 from flask import Blueprint, Response, render_template, request
 from flask_login import login_required
 
 from app import get_runtime_config
 from app.utils import safe_get
 
+logger = logging.getLogger(__name__)
 telescopius_bp = Blueprint("telescopius", __name__)
 
 
@@ -35,5 +38,6 @@ def proxy():
             if name.lower() not in excluded_headers
         ]
         return Response(resp.content, resp.status_code, headers)
-    except Exception as e:
-        return Response(f"Erro ao contactar o Telescopius: {str(e)}", status=502)
+    except Exception:
+        logger.exception("Erro no proxy do Telescopius para %s", url)
+        return Response("Erro ao contactar o serviço Telescopius.", status=502)

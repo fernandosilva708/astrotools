@@ -5,6 +5,7 @@
 <article>
     <form method="post" enctype="multipart/form-data" onsubmit="this.querySelector('button[type=submit]').setAttribute('aria-busy', 'true')">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <input type="hidden" name="location_id" value="">
         
         <h3 data-i18n="config_profile">Perfil</h3>
         <div class="grid" style="align-items: center; margin-bottom: 2rem;">
@@ -99,7 +100,15 @@
         {% if locations %}
         <ul>
             {% for loc in locations %}
-            <li>{{ loc.name }} ({{ loc.latitude }}, {{ loc.longitude }}, {{ loc.elevation }}m, {{ loc.timezone }}) {% if current_user.default_location_id == loc.id %} (Default) {% endif %}</li>
+            <li>
+                {{ loc.name }} ({{ loc.latitude }}, {{ loc.longitude }}, {{ loc.elevation }}m, {{ loc.timezone }})
+                {% if current_user.default_location_id == loc.id %}
+                    <mark>Predefinida</mark>
+                {% else %}
+                    <button type="submit" name="action" value="set_default_location" formaction="{{ url_for('config.index') }}" onclick="this.form.location_id.value='{{ loc.id }}'" class="outline secondary" style="padding: 0.15rem 0.5rem; font-size: 0.75rem; margin-left: 0.5rem;">Definir Predefinida</button>
+                {% endif %}
+                <button type="submit" name="action" value="delete_location" formaction="{{ url_for('config.index') }}" onclick="this.form.location_id.value='{{ loc.id }}'; return confirm('Eliminar esta localização?');" class="outline secondary" style="padding: 0.15rem 0.5rem; font-size: 0.75rem; color: var(--pico-del-color);">Eliminar</button>
+            </li>
             {% endfor %}
         </ul>
         {% endif %}

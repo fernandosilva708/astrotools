@@ -1,14 +1,31 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import ipaddress
+import logging
+
 import requests
+
+logger = logging.getLogger(__name__)
 
 
 class SeestarController:
     """Wrapper para comunicação com o Seestar S50 via protocolo Alpaca/REST."""
 
-    def __init__(self, ip_address, port=5555):
-        self.ip_address = ip_address
-        self.port = port
-        self.base_url = f"http://{ip_address}:{port}/api/v1"
+    def __init__(self, ip_address: str, port: int = 5555):
+        host = str(ip_address or "").strip()
+        if not host or any(ch in host for ch in ("/", "\\", " ", "@", "?")):
+            raise ValueError("Endereço IP ou anfitrião do Seestar inválido.")
+        try:
+            ipaddress.ip_address(host)
+        except ValueError:
+            # Permite nomes locais simples (ex: seestar.local), rejeitando esquemas/portas embutidas
+            if ":" in host:
+                raise ValueError("Endereço do Seestar inválido.")
+        if not 1 <= int(port) <= 65535:
+            raise ValueError("Porto Alpaca do Seestar inválido.")
+
+        self.ip_address = host
+        self.port = int(port)
+        self.base_url = f"http://{self.ip_address}:{self.port}/api/v1"
         self.client_id = 1
         self.client_transaction_id = 1
 
@@ -85,13 +102,11 @@ class SeestarController:
     def slew_to_coordinates(self, ra_hours, dec_degrees):
         """Move o telescópio para as coordenadas celestes (RA em horas, DEC em graus)."""
         try:
-            # Ativa tracking antes do slew
             self._put("telescope", "tracking", {"Tracking": "True"})
-
             data = {"RightAscension": ra_hours, "Declination": dec_degrees}
             return self._put("telescope", "slewtocoordinatesasync", data) is not None
         except Exception as e:
-            print(f"Erro no slew: {e}")
+            logger.warning("Erro no slew do Seestar: %s", e)
             return False
 
     def capture_image(self, exposure_seconds=1.0, gain=100):
@@ -100,7 +115,7 @@ class SeestarController:
             data = {"Duration": exposure_seconds, "Light": "True"}
             return self._put("camera", "startexposure", data) is not None
         except Exception as e:
-            print(f"Erro na captura: {e}")
+            logger.warning("Erro na captura do Seestar: %s", e)
             return False
 
     def abort(self):

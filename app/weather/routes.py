@@ -1,15 +1,85 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import logging
 from datetime import UTC, datetime
 
-from flask import Blueprint, jsonify, render_template, request
+from flask import Blueprint, current_app, jsonify, render_template, request
 from flask_login import current_user, login_required
 
 from app import db
+from app.jobs import ExternalCacheService
 from app.models import AppConfig, Location
 from app.timezone_utils import get_zoneinfo, to_local_time
 from app.utils import LocationService, safe_get
 
+logger = logging.getLogger(__name__)
+
 weather_bp = Blueprint("weather", __name__)
+
+WEATHER_CACHE_TTL_SECONDS = 900
+
+
+def _build_weather_forecast(
+    data: dict, *, local_tz, last_update_utc: datetime
+) -> tuple[list[dict], str | None]:
+    hourly = data.get("hourly", {})
+    times = hourly.get("time", [])
+    temps = hourly.get("temperature_2m", [])
+    humidity = hourly.get("relative_humidity_2m", [])
+    pressure = hourly.get("pressure_msl", [])
+    dew_point = hourly.get("dew_point_2m", [])
+    wind_speed = hourly.get("wind_speed_10m", [])
+    clouds = hourly.get("cloud_cover", [])
+
+    forecast = []
+    now_utc = datetime.now(UTC)
+
+    def estimate_seeing(c_cover, w_spd):
+        if c_cover < 10 and w_spd < 10:
+            return "Bom"
+        if c_cover < 30 and w_spd < 20:
+            return "Médio"
+        return "Pobre"
+
+    def estimate_transparency(c_cover):
+        if c_cover < 10:
+            return "Excelente"
+        if c_cover < 30:
+            return "Boa"
+        return "Pobre"
+
+    for i in range(len(times)):
+        try:
+            f_time_utc = datetime.fromisoformat(str(times[i]))
+        except ValueError:
+            continue
+        if f_time_utc.tzinfo is None:
+            f_time_utc = f_time_utc.replace(tzinfo=UTC)
+        else:
+            f_time_utc = f_time_utc.astimezone(UTC)
+        if f_time_utc >= now_utc and len(forecast) < 24:
+            f_time_local = to_local_time(f_time_utc, local_tz)
+            forecast.append(
+                {
+                    "time": f_time_local.strftime("%H:%M") if f_time_local else "—",
+                    "time_utc": f_time_utc.isoformat(),
+                    "temps": temps[i],
+                    "temp": f"{temps[i]}°C",
+                    "humidity": f"{humidity[i]}%",
+                    "pressure": f"{pressure[i]} hPa",
+                    "dew_point": f"{dew_point[i]}°C",
+                    "wind": f"{wind_speed[i]} km/h",
+                    "clouds": clouds[i],
+                    "seeing": estimate_seeing(clouds[i], wind_speed[i]),
+                    "transparency": estimate_transparency(clouds[i]),
+                    "status": "Céu Limpo" if clouds[i] < 20 else "Nublado",
+                }
+            )
+
+    last_update_local = to_local_time(last_update_utc, local_tz)
+    return (
+        forecast,
+        last_update_local.strftime("%Y-%m-%d %H:%M:%S") if last_update_local else None,
+    )
 
 
 @weather_bp.route("/")
@@ -23,7 +93,7 @@ def index():
 @weather_bp.route("/api_data")
 @login_required
 def api_data():
-    """Obtém previsões meteorológicas horárias especializadas a partir da API Open-Meteo."""
+    """Obtém previsões meteorológicas horárias com cache TTL persistente em BD."""
     location_id = request.args.get("location_id")
     location = None
     if location_id and location_id != "default":
@@ -32,102 +102,63 @@ def api_data():
     if not location:
         location = LocationService.get_current_location()
 
-    lat = location.latitude
-    lon = location.longitude
+    lat = float(location.latitude)
+    lon = float(location.longitude)
     local_tz = get_zoneinfo(getattr(location, "timezone", None))
-
-    url = "https://api.open-meteo.com/v1/forecast"
-    params = {
-        "latitude": lat,
-        "longitude": lon,
-        "hourly": "temperature_2m,relative_humidity_2m,cloud_cover,visibility,wind_speed_10m,pressure_msl,dew_point_2m",
-        # A API devolve as horas em UTC; a conversão é feita para o fuso IANA local.
-        "timezone": "UTC",
-        "forecast_days": 2,
-    }
+    cache_key = f"weather:{lat:.3f}:{lon:.3f}"
+    ttl_seconds = int(current_app.config.get("WEATHER_CACHE_TTL", WEATHER_CACHE_TTL_SECONDS))
 
     try:
-        resp = safe_get(url, params=params)
-        data = resp.json()
-
-        # Guarda a data e hora do último pedido bem-sucedido em UTC
-        last_update_utc = datetime.now(UTC)
-        last_update = last_update_utc.isoformat()
-        config = AppConfig.query.filter_by(key="WEATHER_LAST_UPDATE").first()
-        if not config:
-            config = AppConfig(key="WEATHER_LAST_UPDATE", value=last_update)
-            db.session.add(config)
+        cached = ExternalCacheService.get(cache_key)
+        if isinstance(cached, dict) and "data" in cached:
+            data = cached["data"]
+            last_update = str(cached.get("last_update") or datetime.now(UTC).isoformat())
+            last_update_utc = datetime.fromisoformat(last_update)
+            if last_update_utc.tzinfo is None:
+                last_update_utc = last_update_utc.replace(tzinfo=UTC)
+            cache_hit = True
         else:
-            config.value = last_update
-        db.session.commit()
+            url = "https://api.open-meteo.com/v1/forecast"
+            params = {
+                "latitude": lat,
+                "longitude": lon,
+                "hourly": "temperature_2m,relative_humidity_2m,cloud_cover,visibility,wind_speed_10m,pressure_msl,dew_point_2m",
+                "timezone": "UTC",
+                "forecast_days": 2,
+            }
+            resp = safe_get(url, params=params)
+            data = resp.json()
 
-        hourly = data.get("hourly", {})
-        times = hourly.get("time", [])
-        temps = hourly.get("temperature_2m", [])
-        humidity = hourly.get("relative_humidity_2m", [])
-        pressure = hourly.get("pressure_msl", [])
-        dew_point = hourly.get("dew_point_2m", [])
-        wind_speed = hourly.get("wind_speed_10m", [])
-        clouds = hourly.get("cloud_cover", [])
-
-        forecast = []
-        now_utc = datetime.now(UTC)
-
-        def estimate_seeing(c_cover, w_spd):
-            """Estima a qualidade de seeing astronómico com base em nuvens e vento."""
-            if c_cover < 10 and w_spd < 10:
-                return "Bom"
-            if c_cover < 30 and w_spd < 20:
-                return "Médio"
-            return "Pobre"
-
-        def estimate_transparency(c_cover):
-            """Estima a transparência do céu em função da cobertura de nuvens."""
-            if c_cover < 10:
-                return "Excelente"
-            if c_cover < 30:
-                return "Boa"
-            return "Pobre"
-
-        for i in range(len(times)):
-            try:
-                f_time_utc = datetime.fromisoformat(str(times[i]))
-            except ValueError:
-                continue
-            if f_time_utc.tzinfo is None:
-                f_time_utc = f_time_utc.replace(tzinfo=UTC)
+            last_update_utc = datetime.now(UTC)
+            last_update = last_update_utc.isoformat()
+            config = AppConfig.query.filter_by(key="WEATHER_LAST_UPDATE").first()
+            if not config:
+                config = AppConfig(key="WEATHER_LAST_UPDATE", value=last_update)
+                db.session.add(config)
             else:
-                f_time_utc = f_time_utc.astimezone(UTC)
-            if f_time_utc >= now_utc and len(forecast) < 24:
-                f_time_local = to_local_time(f_time_utc, local_tz)
-                forecast.append(
-                    {
-                        "time": f_time_local.strftime("%H:%M") if f_time_local else "—",
-                        "time_utc": f_time_utc.isoformat(),
-                        "temps": temps[i],
-                        "temp": f"{temps[i]}°C",
-                        "humidity": f"{humidity[i]}%",
-                        "pressure": f"{pressure[i]} hPa",
-                        "dew_point": f"{dew_point[i]}°C",
-                        "wind": f"{wind_speed[i]} km/h",
-                        "clouds": clouds[i],
-                        "seeing": estimate_seeing(clouds[i], wind_speed[i]),
-                        "transparency": estimate_transparency(clouds[i]),
-                        "status": "Céu Limpo" if clouds[i] < 20 else "Nublado",
-                    }
-                )
+                config.value = last_update
+            db.session.commit()
 
-        last_update_local = to_local_time(last_update_utc, local_tz)
+            ExternalCacheService.set(
+                cache_key,
+                {"data": data, "last_update": last_update},
+                ttl_seconds=ttl_seconds,
+            )
+            cache_hit = False
+
+        forecast, last_update_local = _build_weather_forecast(
+            data, local_tz=local_tz, last_update_utc=last_update_utc
+        )
         return jsonify(
             {
                 "forecast": forecast,
                 "last_update": last_update,
-                "last_update_local": last_update_local.strftime("%Y-%m-%d %H:%M:%S")
-                if last_update_local
-                else None,
+                "last_update_local": last_update_local,
                 "timezone": getattr(local_tz, "key", str(local_tz)),
+                "cached": cache_hit,
                 "source": "Open-Meteo",
             }
         )
-    except Exception as e:
-        return jsonify({"error": str(e)}), 500
+    except Exception:
+        logger.exception("Erro ao obter dados meteorológicos para (%s, %s)", lat, lon)
+        return jsonify({"error": "Não foi possível obter os dados meteorológicos."}), 500

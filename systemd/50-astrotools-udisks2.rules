@@ -1,0 +1,9 @@
+// Regra Polkit para permitir ao utilizador "pi" montar e desmontar o Seestar USB via udisks2 sem sudo.
+// Instalar em /etc/polkit-1/rules.d/50-astrotools-udisks2.rules
+polkit.addRule(function(action, subject) {
+    if ((action.id == "org.freedesktop.udisks2.filesystem-mount" ||
+         action.id == "org.freedesktop.udisks2.filesystem-unmount-others") &&
+        subject.user == "pi") {
+        return polkit.Result.YES;
+    }
+});

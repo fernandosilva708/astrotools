@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [master, main]
+  pull_request:
+    branches: [master, main]
+
+jobs:
+  qualidade-e-testes:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Obter código-fonte
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Instalar dependências com lockfile e hashes
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements-dev.lock
+
+      - name: Verificar estilo e imports (Ruff)
+        run: ruff check .
+
+      - name: Verificar formatação (Ruff Format)
+        run: ruff format --check .
+
+      - name: Verificar tipos estáticos (Pyrefly)
+        run: pyrefly check
+
+      - name: Validar head único e migrações Alembic
+        env:
+          APP_ENV: testing
+          SECRET_KEY: ci-testing-secret
+        run: |
+          flask db heads
+          test "$(flask db heads | wc -l)" -eq 1
+
+      - name: Executar suite de testes offline (Pytest)
+        env:
+          APP_ENV: testing
+          SECRET_KEY: ci-testing-secret
+        run: pytest -q

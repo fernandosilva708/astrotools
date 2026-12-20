@@ -1,10 +1,13 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Rotas e controladores de configuração de utilizador e definições globais."""
 
+import re
 from pathlib import Path
+from urllib.parse import urlsplit
 
 from flask import (
     Blueprint,
+    abort,
     current_app,
     flash,
     jsonify,
@@ -22,7 +25,8 @@ from app.astrometry.services import (
     AstrometrySettingsService,
     ConnectivityService,
 )
-from app.models import AppConfig, Location
+from app.models import AppConfig, Location, User
+from app.security import validate_password_policy
 from app.timezone_utils import validate_timezone_name
 from app.utils import validate_directory_setting, validate_path_text
 
@@ -117,12 +121,34 @@ def index():
     is_admin = bool(current_user.is_admin)
 
     if request.method == "POST":
-        # Ação especial de remoção da chave de API do Astrometry.net
+        # Acções específicas da página de configurações
         action = request.form.get("action")
         if action == "remove_astrometry_key":
             current_user.astrometry_api_key = None
             db.session.commit()
             flash("Chave da API do Astrometry.net removida com sucesso.", "success")
+            return redirect(url_for("config.index"))
+
+        if action == "set_default_location":
+            loc_id = request.form.get("location_id", type=int)
+            loc = Location.query.get_or_404(loc_id)
+            if loc.user_id != current_user.id:
+                abort(403)
+            current_user.default_location_id = loc.id
+            db.session.commit()
+            flash(f"Localização predefinida alterada para {loc.name}.", "success")
+            return redirect(url_for("config.index"))
+
+        if action == "delete_location":
+            loc_id = request.form.get("location_id", type=int)
+            loc = Location.query.get_or_404(loc_id)
+            if loc.user_id != current_user.id:
+                abort(403)
+            if current_user.default_location_id == loc.id:
+                current_user.default_location_id = None
+            db.session.delete(loc)
+            db.session.commit()
+            flash("Localização eliminada com sucesso.", "success")
             return redirect(url_for("config.index"))
 
         global_updates: dict[str, str | None] = {}
@@ -167,13 +193,51 @@ def index():
                 flash(message, "danger")
             return redirect(url_for("config.index"))
 
-        # Atualização de dados de perfil do utilizador
-        current_user.username = (
+        # Validação e atualização dos dados de perfil do utilizador
+        new_username = (
             request.form.get("username", current_user.username).strip() or current_user.username
         )
-        current_user.email = (
-            request.form.get("email", current_user.email).strip() or current_user.email
-        )
+        new_email = request.form.get("email", current_user.email).strip() or current_user.email
+        if (
+            len(new_username) < 3
+            or len(new_username) > 64
+            or not re.match(r"^[a-zA-Z0-9_.-]+$", new_username)
+        ):
+            flash(
+                "Nome de utilizador inválido (use 3 a 64 caracteres alfanuméricos, '.', '_' ou '-').",
+                "danger",
+            )
+            return redirect(url_for("config.index"))
+
+        if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", new_email):
+            flash("Endereço de e-mail inválido.", "danger")
+            return redirect(url_for("config.index"))
+
+        if (
+            new_username != current_user.username
+            and User.query.filter(User.username == new_username, User.id != current_user.id).first()
+        ):
+            flash("Nome de utilizador já em uso.", "danger")
+            return redirect(url_for("config.index"))
+
+        if (
+            new_email != current_user.email
+            and User.query.filter(User.email == new_email, User.id != current_user.id).first()
+        ):
+            flash("E-mail já registado noutro perfil.", "danger")
+            return redirect(url_for("config.index"))
+
+        telescopius_url = request.form.get(
+            "telescopius_url", current_user.telescopius_base_url or "https://telescopius.com"
+        ).strip()
+        if telescopius_url:
+            parsed_tele = urlsplit(telescopius_url)
+            if parsed_tele.scheme not in {"http", "https"} or not parsed_tele.netloc:
+                flash("URL do Telescopius inválido. Utilize http:// ou https://.", "danger")
+                return redirect(url_for("config.index"))
+
+        current_user.username = new_username
+        current_user.email = new_email
 
         # Gestão e validação do upload do avatar
         avatar_file = request.files.get("avatar")
@@ -202,7 +266,7 @@ def index():
                 avatar_file.save(avatar_filepath)
                 current_user.avatar_filename = safe_name
 
-        # Alteração de palavra-passe com validação da palavra-passe atual
+        # Alteração de palavra-passe com validação da palavra-passe atual e política
         new_password = request.form.get("new_password")
         if new_password:
             current_password = request.form.get("current_password")
@@ -211,6 +275,13 @@ def index():
                     "A palavra-passe atual está incorreta. As alterações não foram gravadas.",
                     "danger",
                 )
+                return redirect(url_for("config.index"))
+            pw_errors = validate_password_policy(
+                new_password, username=new_username, email=new_email
+            )
+            if pw_errors:
+                for err in pw_errors:
+                    flash(err, "danger")
                 return redirect(url_for("config.index"))
             current_user.set_password(new_password)
 
@@ -221,9 +292,7 @@ def index():
         if new_key_input and new_key_input != masked_current and "*" not in new_key_input:
             current_user.astrometry_api_key = new_key_input
 
-        current_user.telescopius_base_url = request.form.get(
-            "telescopius_url", current_user.telescopius_base_url
-        )
+        current_user.telescopius_base_url = telescopius_url or current_user.telescopius_base_url
 
         if is_admin:
             for key, value in global_updates.items():
@@ -290,6 +359,14 @@ def test_astrometry():
 @config_bp.route("/avatar/<path:filename>")
 @login_required
 def serve_avatar(filename: str):
-    """Serve ficheiros estáticos de avatares com segurança."""
+    """Serve o ficheiro de avatar apenas ao próprio utilizador proprietário."""
+    requested_name = Path(filename).name
+    if (
+        not requested_name
+        or requested_name != filename
+        or not current_user.avatar_filename
+        or current_user.avatar_filename != requested_name
+    ):
+        abort(403)
     avatar_dir = Path(current_app.root_path).parent / "uploads" / "avatars"
-    return send_from_directory(avatar_dir, filename)
+    return send_from_directory(avatar_dir, requested_name)

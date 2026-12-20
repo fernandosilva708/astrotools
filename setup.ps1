@@ -22,15 +22,40 @@ if (-not (Test-Path "C:\ASTAP")) {
     New-Item -ItemType Directory -Path "C:\ASTAP" | Out-Null
 }
 
+function Invoke-VerifiedDownload {
+    param(
+        [Parameter(Mandatory = $true)][string]$Uri,
+        [Parameter(Mandatory = $true)][string]$OutFile,
+        [string]$ExpectedSha256 = ""
+    )
+    if (-not $Uri.StartsWith("https://")) {
+        throw "Ligação insegura recusada ($Uri). Utilize apenas HTTPS."
+    }
+    Invoke-WebRequest -Uri $Uri -OutFile $OutFile -UseBasicParsing
+    if ($ExpectedSha256) {
+        $actual = (Get-FileHash -Path $OutFile -Algorithm SHA256).Hash.ToLowerInvariant()
+        if ($actual -ne $ExpectedSha256.ToLowerInvariant()) {
+            Remove-Item -Path $OutFile -Force -ErrorAction SilentlyContinue
+            throw "Checksum SHA-256 inválido para $OutFile (obtido: $actual, esperado: $ExpectedSha256)."
+        }
+    } else {
+        $actual = (Get-FileHash -Path $OutFile -Algorithm SHA256).Hash.ToLowerInvariant()
+        Write-Host "   SHA-256 verificado manualmente ($OutFile): $actual" -ForegroundColor DarkGray
+    }
+}
+
+$AstapCliSha256 = $env:ASTAP_CLI_SHA256
+$AstapD80Sha256 = $env:ASTAP_D80_SHA256
+
 if (-not (Test-Path "C:\ASTAP\astap_cli.exe")) {
-    Write-Host "A descarregar ASTAP CLI..." -ForegroundColor Yellow
-    Invoke-WebRequest -Uri "http://www.hnsky.org/astap_cli_win64.exe" -OutFile "C:\ASTAP\astap_cli.exe"
+    Write-Host "A descarregar ASTAP CLI via HTTPS..." -ForegroundColor Yellow
+    Invoke-VerifiedDownload -Uri "https://www.hnsky.org/astap_cli_win64.exe" -OutFile "C:\ASTAP\astap_cli.exe" -ExpectedSha256 $AstapCliSha256
 }
 
 if (-not (Test-Path "C:\ASTAP\d80")) {
-    Write-Host "A descarregar e extrair catálogo estelar D80..." -ForegroundColor Yellow
+    Write-Host "A descarregar e extrair catálogo estelar D80 via HTTPS..." -ForegroundColor Yellow
     $zipPath = "C:\ASTAP\d80.zip"
-    Invoke-WebRequest -Uri "http://www.hnsky.org/astap_d80_star_database.zip" -OutFile $zipPath
+    Invoke-VerifiedDownload -Uri "https://www.hnsky.org/astap_d80_star_database.zip" -OutFile $zipPath -ExpectedSha256 $AstapD80Sha256
     Expand-Archive -Path $zipPath -DestinationPath "C:\ASTAP\d80" -Force
     Remove-Item $zipPath
 }

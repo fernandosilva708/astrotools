@@ -12,9 +12,14 @@ from app.astrometry.services import (
     PlateSolveResult,
     PlateSolveService,
 )
+from app.jobs import BackgroundJobService
 from app.models import GalleryImage
 
 logger = logging.getLogger(__name__)
+
+
+def _plate_solve_job_key(image_id: int) -> str:
+    return f"plate_solve:{image_id}"
 
 
 def extract_coords_from_wcs(wcs_filepath: str) -> tuple[float | None, float | None]:
@@ -45,14 +50,13 @@ def solve_image_sync(
             )
 
         service = PlateSolveService(app)
-        result = service.solve_image(
+        return service.solve_image(
             image_path=image.filepath,
             image_id=image.id,
             observation_id=image.observation_id,
             user_id=user_id or image.user_id,
             force_method=force_method,
         )
-        return result
 
 
 def solve_pipeline_background(
@@ -62,31 +66,50 @@ def solve_pipeline_background(
     force_method: str | None = None,
 ) -> None:
     """Executa o pipeline completo (ASTAP -> fallback Astrometry.net) em thread em segundo plano."""
+    job_key = _plate_solve_job_key(image_id)
     with app.app_context():
         image = GalleryImage.query.get(image_id)
         if not image:
+            BackgroundJobService.finish(
+                job_key,
+                status="failed",
+                last_result="Imagem não encontrada.",
+                record_last_run=False,
+            )
             return
 
+        final_status = "completed"
+        final_result = "Resolução concluída."
         try:
             service = PlateSolveService(app)
-            service.solve_image(
+            result = service.solve_image(
                 image_path=image.filepath,
                 image_id=image.id,
                 observation_id=image.observation_id,
                 user_id=user_id or image.user_id,
                 force_method=force_method,
             )
+            final_status = "completed" if result.success else "failed"
+            final_result = result.message
         except Exception as e:
-            logger.error(f"Erro inesperado durante a execução do plate solve: {e}")
+            logger.exception(
+                "Erro inesperado durante a execução do plate solve para imagem %s", image_id
+            )
+            final_status = "failed"
+            final_result = f"Erro inesperado: {type(e).__name__}"
         finally:
-            # Garante que o estado de execução é limpo
             try:
                 img_ref = GalleryImage.query.get(image_id)
                 if img_ref and img_ref.astrometry_job_id:
                     img_ref.astrometry_job_id = None
                     db.session.commit()
             except Exception:
-                pass
+                db.session.rollback()
+            BackgroundJobService.finish(
+                job_key,
+                status=final_status,
+                last_result=final_result,
+            )
 
 
 def start_solving_thread(
@@ -95,16 +118,20 @@ def start_solving_thread(
     mode: str = "auto",
     user_id: int | None = None,
 ) -> bool:
-    """Inicia o processo de plate solving numa thread em segundo plano.
-
-    Args:
-        app: Instância ou contexto da aplicação Flask.
-        image_id: Identificador da imagem a resolver.
-        mode: 'auto' (ASTAP com fallback Astrometry.net), 'offline' (só ASTAP), 'online' (só Astrometry.net).
-        user_id: Identificador do utilizador que desencadeou a ação.
-    """
+    """Inicia o processo de plate solving com lock atómico persistente na tabela BackgroundJob."""
     image = GalleryImage.query.get(image_id)
     if not image or not os.path.exists(image.filepath):
+        return False
+
+    job_key = _plate_solve_job_key(image_id)
+    job = BackgroundJobService.acquire(
+        job_type="plate_solve",
+        resource_key=job_key,
+        user_id=user_id or image.user_id,
+        initial_result=f"A resolver ({mode})...",
+        stale_after_seconds=900,
+    )
+    if job is None:
         return False
 
     force_method = None

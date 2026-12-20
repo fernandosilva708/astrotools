@@ -129,7 +129,6 @@ class GalleryImage(db.Model):
     title = db.Column(db.String(256))
     description = db.Column(db.Text)
     filepath = db.Column(db.String(512), nullable=False)
-    thumb_path = db.Column(db.String(512))
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True)
     created_at = db.Column(db.DateTime, default=utc_now, index=True)
 
@@ -292,3 +291,49 @@ class PlateSolveAttempt(db.Model):
 
     def __repr__(self):
         return f"<PlateSolveAttempt #{self.id} {self.method} [{self.status}]>"
+
+
+class BackgroundJob(db.Model):
+    """Regista estado persistente e lock atómico de tarefas em segundo plano."""
+
+    __tablename__ = "background_jobs"
+
+    id = db.Column(db.Integer, primary_key=True)
+    job_type = db.Column(db.String(64), nullable=False, index=True)
+    resource_key = db.Column(db.String(128), nullable=False, unique=True, index=True)
+    status = db.Column(db.String(32), nullable=False, default="idle", index=True)
+    running = db.Column(db.Boolean, nullable=False, default=False, index=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    worker_pid = db.Column(db.Integer, nullable=True)
+    last_result = db.Column(db.String(512), nullable=True)
+    last_count = db.Column(db.Integer, nullable=False, default=0)
+    last_run_at = db.Column(db.DateTime, nullable=True)
+    started_at = db.Column(db.DateTime, nullable=True)
+    heartbeat_at = db.Column(db.DateTime, nullable=True)
+    finished_at = db.Column(db.DateTime, nullable=True)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now, nullable=False)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    def __repr__(self):
+        return f"<BackgroundJob {self.job_type}:{self.resource_key} [{self.status}]>"
+
+
+class ExternalCache(db.Model):
+    """Cache persistente com TTL para respostas meteorológicas e catálogos externos."""
+
+    __tablename__ = "external_cache"
+
+    cache_key = db.Column(db.String(256), primary_key=True)
+    payload = db.Column(db.Text, nullable=False)
+    fetched_at = db.Column(db.DateTime, nullable=False, default=utc_now)
+    expires_at = db.Column(db.DateTime, nullable=False, index=True)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    def __repr__(self):
+        return f"<ExternalCache {self.cache_key}>"

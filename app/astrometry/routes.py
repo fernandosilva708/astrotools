@@ -1,11 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Rotas e controladores do módulo de Plate Solving."""
 
-import json
 import os
 from typing import cast
 
-import requests
 from flask import (
     Blueprint,
     abort,
@@ -18,11 +16,11 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
+from sqlalchemy import select
 
 from app.astrometry.services import (
     AstrometrySettingsService,
     ConnectivityService,
-    get_astrometry_base_url,
 )
 from app.astrometry.solver import start_solving_thread
 from app.models import GalleryImage, PlateSolveAttempt, User
@@ -35,45 +33,31 @@ def _current_user() -> User:
     return cast(User, current_user._get_current_object())
 
 
-def solve_online(filepath: str, api_key: str) -> int | None:
-    """Submete uma imagem à API pública do Astrometry.net (retrocompatibilidade)."""
-    base_url = get_astrometry_base_url()
-    login_url = f"{base_url}/login"
-    payload = {"request-json": json.dumps({"apikey": api_key})}
-    resp = requests.post(login_url, data=payload, timeout=20)
-    if resp.status_code != 200:
-        return None
-    session = resp.json().get("session")
-    if not session:
-        return None
-
-    upload_url = f"{base_url}/upload"
-    with open(filepath, "rb") as f:
-        files = {"file": f}
-        data = {"request-json": json.dumps({"session": session})}
-        upload_resp = requests.post(upload_url, files=files, data=data, timeout=60)
-
-    if upload_resp.status_code != 200:
-        return None
-
-    return upload_resp.json().get("subid")
-
-
 @astrometry_bp.route("/")
 @login_required
 def index():
-    """Apresenta imagens pendentes/resolvidas e o histórico de auditoria de plate solve."""
-    unsolved = GalleryImage.query.filter_by(user_id=current_user.id, plate_solved=False).all()
-    solved = GalleryImage.query.filter_by(user_id=current_user.id, plate_solved=True).all()
-
-    # Filtros para o histórico de tentativas
+    """Apresenta imagens pendentes/resolvidas e o histórico paginado de auditoria."""
+    unsolved_page = request.args.get("unsolved_page", 1, type=int)
+    solved_page = request.args.get("solved_page", 1, type=int)
     page = request.args.get("page", 1, type=int)
     method_filter = request.args.get("method", "").strip()
     status_filter = request.args.get("status", "").strip()
 
+    unsolved_pagination = (
+        GalleryImage.query.filter_by(user_id=current_user.id, plate_solved=False)
+        .order_by(GalleryImage.created_at.desc())
+        .paginate(page=unsolved_page, per_page=10, error_out=False)
+    )
+    solved_pagination = (
+        GalleryImage.query.filter_by(user_id=current_user.id, plate_solved=True)
+        .order_by(GalleryImage.created_at.desc())
+        .paginate(page=solved_page, per_page=10, error_out=False)
+    )
+
+    user_image_ids = select(GalleryImage.id).where(GalleryImage.user_id == current_user.id)
     attempts_query = PlateSolveAttempt.query.filter(
         (PlateSolveAttempt.user_id == current_user.id)
-        | (PlateSolveAttempt.image_id.in_([img.id for img in unsolved + solved]))
+        | (PlateSolveAttempt.image_id.in_(user_image_ids))
     )
 
     if method_filter:
@@ -84,7 +68,6 @@ def index():
     pagination = attempts_query.order_by(PlateSolveAttempt.started_at.desc()).paginate(
         page=page, per_page=10, error_out=False
     )
-    attempts = pagination.items
 
     has_astrometry_key = AstrometrySettingsService.is_configured(
         user=_current_user(), app=current_app
@@ -92,9 +75,11 @@ def index():
 
     return render_template(
         "astrometry/index.html",
-        unsolved=unsolved,
-        solved=solved,
-        attempts=attempts,
+        unsolved=unsolved_pagination.items,
+        solved=solved_pagination.items,
+        unsolved_pagination=unsolved_pagination,
+        solved_pagination=solved_pagination,
+        attempts=pagination.items,
         pagination=pagination,
         method_filter=method_filter,
         status_filter=status_filter,
@@ -111,25 +96,25 @@ def submit(image_id: int):
         abort(403)
 
     mode = request.args.get("mode", "auto")
+    if mode not in {"auto", "offline", "online"}:
+        mode = "auto"
 
-    # Verifica se a imagem já se encontra em processo de resolução
     if image.astrometry_job_id:
         flash("Esta imagem já se encontra em processo de resolução.", "warning")
         return redirect(url_for("astrometry.index"))
 
-    # Verifica se o ficheiro físico existe no disco
     if not os.path.exists(image.filepath):
         flash("Ficheiro de imagem não encontrado no sistema de ficheiros.", "danger")
         return redirect(url_for("astrometry.index"))
 
-    # Validações prévias opcionais por modo
-    if mode == "online":
-        if not AstrometrySettingsService.is_configured(user=_current_user(), app=current_app):
-            flash(
-                "A chave da API da Astrometry.net não está configurada (verifique as Configurações).",
-                "danger",
-            )
-            return redirect(url_for("astrometry.index"))
+    if mode == "online" and not AstrometrySettingsService.is_configured(
+        user=_current_user(), app=current_app
+    ):
+        flash(
+            "A chave da API da Astrometry.net não está configurada (verifique as Configurações).",
+            "danger",
+        )
+        return redirect(url_for("astrometry.index"))
 
     success = start_solving_thread(current_app, image.id, mode=mode, user_id=current_user.id)
     if success:
@@ -140,7 +125,9 @@ def submit(image_id: int):
         else:
             flash("Resolução local (ASTAP) iniciada em segundo plano.", "info")
     else:
-        flash("Não foi possível iniciar o processo de resolução astrométrica.", "danger")
+        flash(
+            "Esta imagem já tem uma resolução em curso ou o ficheiro está inacessível.", "warning"
+        )
 
     return redirect(url_for("astrometry.index"))
 
@@ -155,7 +142,6 @@ def test_key():
     if not key:
         return jsonify({"success": False, "message": "Nenhuma chave de API fornecida."}), 400
 
-    # Verifica conectividade primeiro
     if not ConnectivityService.check_internet():
         return jsonify(
             {

@@ -13,10 +13,8 @@ port = os.getenv("PORT", "5000")
 bind = f"{host}:{port}"
 
 # Número de processos de trabalho (workers):
-# O estado de backup/ingestão ainda reside em memória por processo, pelo que
-# o valor predefinido é 1 para evitar locks duplicados entre workers.
-# Só aumentar (WORKERS=2..4) depois de migrar o estado para armazenamento
-# partilhado (BD/fila de tarefas).
+# Os estados e locks de tarefas em segundo plano são agora persistidos em SQLite
+# (tabela ``background_jobs``), permitindo aumentar WORKERS=2..4 quando necessário.
 workers = int(os.getenv("WORKERS", "1"))
 
 # Timeout generoso para operações pesadas (processamento FITS e resolução ASTAP)

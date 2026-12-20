@@ -1,0 +1,5 @@
+# Regra udev para identificar unidades USB do telescópio Seestar S50 sem root via udisks2
+# Instalar em /etc/udev/rules.d/99-seestar-udisks2.rules e executar:
+#   sudo udevadm control --reload-rules && sudo udevadm trigger
+SUBSYSTEM=="block", ENV{ID_FS_LABEL_ENC}=="*Seestar*", ENV{UDISKS_AUTO}="1", ENV{UDISKS_SYSTEM}="0"
+SUBSYSTEM=="block", ENV{ID_FS_LABEL_ENC}=="*SEESTAR*", ENV{UDISKS_AUTO}="1", ENV{UDISKS_SYSTEM}="0"

@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import logging
 from datetime import UTC, datetime
 
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
@@ -13,6 +14,7 @@ from app.timezone_utils import (
     utc_now_naive,
 )
 
+logger = logging.getLogger(__name__)
 observations_bp = Blueprint("observations", __name__)
 
 
@@ -83,9 +85,12 @@ def add():
 
             flash("Observação registada com sucesso.", "success")
             return redirect(url_for("observations.index"))
-        except Exception as e:
+        except Exception:
             db.session.rollback()
-            flash(f"Erro ao guardar observação: {str(e)}", "danger")
+            logger.exception("Erro ao guardar observação para o utilizador %s", current_user.id)
+            flash(
+                "Não foi possível guardar a observação. Verifique os dados introduzidos.", "danger"
+            )
 
     available_images = GalleryImage.query.filter_by(
         user_id=current_user.id, observation_id=None

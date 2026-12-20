@@ -10,7 +10,6 @@ from unittest.mock import MagicMock, patch
 import pytest
 from sqlalchemy import text
 
-from app.astrometry.routes import solve_online
 from app.astrometry.services import (
     DEFAULT_ASTROMETRY_URL,
     AstrometryNetPlateSolver,
@@ -139,23 +138,6 @@ def test_connectivity_uses_configured_astrometry_host(app):
     app.config["ASTROMETRY_URL"] = "https://api.exemplo.invalid:8443/api/"
     hosts = ConnectivityService._target_hosts()
     assert ("api.exemplo.invalid", 8443) in hosts
-
-
-def test_solve_online_respects_configured_url(app, tmp_path):
-    """O fluxo legado solve_online respeita ASTROMETRY_URL no login e no upload."""
-    app.config["ASTROMETRY_URL"] = "https://exemplo.invalid/api/"
-    image = tmp_path / "img.jpg"
-    image.write_bytes(b"fake")
-    login_resp = MagicMock()
-    login_resp.status_code = 200
-    login_resp.json.return_value = {"session": "sessao-teste"}
-    upload_resp = MagicMock()
-    upload_resp.status_code = 200
-    upload_resp.json.return_value = {"subid": 42}
-    with patch("requests.post", side_effect=[login_resp, upload_resp]) as mock_post:
-        assert solve_online(str(image), "chave-de-teste") == 42
-    assert mock_post.call_args_list[0].args[0] == "https://exemplo.invalid/api/login"
-    assert mock_post.call_args_list[1].args[0] == "https://exemplo.invalid/api/upload"
 
 
 def test_plate_solver_respects_configured_url(app, tmp_path):

@@ -9,6 +9,7 @@ acontecem apenas quando uma operação precisa efectivamente das efemérides.
 import logging
 import os
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -286,19 +287,31 @@ def calculate_iss_distance_au(iss: Any, body: Any, t: Any, earth_body: Any | Non
     )
 
 
+TLE_CACHE_TTL_SECONDS = 12 * 3600
+MPC_CACHE_TTL_SECONDS = 24 * 3600
+
+
+def _is_file_fresh(path: Path, ttl_seconds: int) -> bool:
+    """Indica se um ficheiro de cache local existe e ainda está dentro do TTL."""
+    if not path.is_file():
+        return False
+    return (time.time() - path.stat().st_mtime) < ttl_seconds
+
+
 def get_iss() -> Any:
-    """Carrega o TLE mais recente da Estação Espacial Internacional (ISS)."""
+    """Carrega o TLE da ISS usando cache local com TTL de 12 horas."""
     data_dir = get_ephemeris_data_dir(create=True)
     stations_file = data_dir / "stations.txt"
-    if not stations_file.exists():
+    if not _is_file_fresh(stations_file, TLE_CACHE_TTL_SECONDS):
         try:
             loader.download(
                 "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle",
                 filename="stations.txt",
             )
         except Exception as e:
-            logger.warning(f"Não foi possível descarregar TLEs da ISS: {e}")
-            return None
+            logger.warning("Não foi possível descarregar TLEs da ISS: %s", e)
+            if not stations_file.is_file():
+                return None
 
     try:
         satellites = loader.tle_file(str(stations_file))
@@ -306,7 +319,7 @@ def get_iss() -> Any:
             if sat.name == "ISS (ZARYA)":
                 return sat
     except Exception as e:
-        logger.error(f"Erro ao processar ficheiro de TLE: {e}")
+        logger.error("Erro ao processar ficheiro de TLE: %s", e)
     return None
 
 
@@ -324,12 +337,12 @@ def update_mpc_data() -> bool:
                 f.write(resp.content)
             return True
     except Exception as e:
-        logger.error(f"Erro ao atualizar dados de cometas do MPC: {e}")
+        logger.error("Erro ao atualizar dados de cometas do MPC: %s", e)
     return False
 
 
 def get_mpc_body(target_name: str) -> tuple[Any, str] | tuple[None, None]:
-    """Procura e gera uma órbita Skyfield para um cometa do MPC."""
+    """Procura e gera uma órbita Skyfield para um cometa do MPC com cache TTL de 24 horas."""
     try:
         from skyfield.constants import GM_SUN_Pitjeva_2005_km3_s2 as GM_SUN
         from skyfield.data import mpc
@@ -337,9 +350,9 @@ def get_mpc_body(target_name: str) -> tuple[Any, str] | tuple[None, None]:
         return None, None
 
     mpc_file = get_ephemeris_data_dir() / "comets_bright.txt"
-    if not mpc_file.exists():
+    if not _is_file_fresh(mpc_file, MPC_CACHE_TTL_SECONDS):
         update_mpc_data()
-        if not mpc_file.exists():
+        if not mpc_file.is_file():
             return None, None
 
     try:

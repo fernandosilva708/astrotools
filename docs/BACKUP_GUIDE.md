@@ -30,3 +30,11 @@ As definições `RCLONE_REMOTE` e `RCLONE_PATH` também podem ser configuradas n
 
 > [!IMPORTANT]
 > O AstroTools executa `rclone copy` (e não `sync`): os ficheiros são copiados para o destino sem apagar remotamente ficheiros que já lá existam. Cada execução tem um limite de 3600 segundos no processo local e um `--timeout 10m` por transferência do rclone. Após uma cópia bem-sucedida, as imagens cuja origem pertence ao caminho salvaguardado são marcadas com `backup_status=True`. O estado da tarefa é guardado em memória por processo, pelo que o serviço deve correr com um único worker Gunicorn (`WORKERS=1`). Na importação USB do Seestar, as imagens são copiadas para a pasta da galeria e os originais só são removidos depois de confirmados na base de dados; a sincronização e a desmontagem (`sync` + `umount`) são executadas num bloco de limpeza garantido, mesmo que o `sync` exceda o tempo limite.
+
+## 4. Montagem USB do Seestar sem `sudo` (`udisks2` + `udev`)
+A importação USB tenta primeiro montar e desmontar através de `udisksctl` (`udisks2`), dispensando permissões `sudo`. Na Raspberry Pi, instale os ficheiros fornecidos em `systemd/`:
+```bash
+sudo cp systemd/99-seestar-udisks2.rules /etc/udev/rules.d/
+sudo cp systemd/50-astrotools-udisks2.rules /etc/polkit-1/rules.d/
+sudo udevadm control --reload-rules && sudo udevadm trigger
+```

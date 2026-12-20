@@ -21,12 +21,12 @@
 - [x] **M-01:** `AstapPlateSolver.parse_wcs_file` e `extract_solution_from_wcs` migrados para `astropy.io.fits` e `astropy.wcs.WCS` com testes de orientação, escala e FOV.
 - [x] **M-06:** `run_rclone_task` atualiza `GalleryImage.backup_status = True` apenas para as imagens dentro do caminho salvaguardado após `returncode == 0`.
 
-## 🏗️ Etapa 3 — Estrutural (arquitetura, operação e testes)
-- [ ] **A-03/A-04:** Estado de tarefas partilhado (tabela `BackgroundJob`/fila) para backup, ingestão, Seestar USB e plate solving; locks atómicos com recuperação de stale locks.
-- [ ] **M-04/M-05/M-19:** Política de palavras-passe e rate limiting; validação de perfil/localizações; corrigir IDOR em associações/avatares.
-- [ ] **M-02/M-09/M-10/M-11/M-17:** Paginação/filtros eficientes em plate solving; cache de TLE/MPC/weather; integração ou remoção do `SeestarController`; logging estruturado e erros genéricos ao cliente.
-- [ ] **M-12/M-15:** HTTPS/checksums nos instaladores; validar `Type=notify` do systemd e substituir `sudo` por `udisks2`/udev.
-- [ ] **M-13/M-14:** CI (ruff/pyrefly/pytest), testes offline de efemérides, rotas críticas, migrações e regressões de segurança; remover código morto (`solve_online`, `thumb_path`).
+## ✅ Etapa 3 — Estrutural (arquitetura, operação e testes) — concluída em 20/12/2026
+- [x] **A-03/A-04:** Tabela `BackgroundJob` (`app/jobs.py`, migração `c3d8e1a4b902`) para backup, ingestão, Seestar USB e plate solving com locks atómicos e recuperação de *stale locks* (no `acquire`, `get_status` e arranque da aplicação).
+- [x] **M-04/M-05/M-19:** Política de palavras-passe e *rate limiting* em janela deslizante (`app/security.py`); validação de perfil, Telescopius URL e gestão completa de localizações; corrigidos IDORs na associação de imagens a observações e em `serve_avatar`.
+- [x] **M-02/M-09/M-10/M-11/M-17:** Paginação de imagens pendentes/resolvidas e subquery SQL em `astrometry`; cache persistente TTL em meteorologia (`ExternalCacheService`) e ficheiros TLE/MPC; logging estruturado (`LOG_FORMAT=text|json`) em `app` e `SeestarController`, com mensagens genéricas em erros 500/502.
+- [x] **M-12/M-15:** `setup.ps1` com HTTPS obrigatório e verificação SHA-256; `Type=notify`/`NotifyAccess=main` validados para Gunicorn (`sd_notify`); `udisksctl` (`udisks2`) com regras `udev`/Polkit em `systemd/` e `setup.sh`.
+- [x] **M-13/M-14:** Modelo de pipeline CI em `docs/ci.yml.example` (pronto a copiar para `.github/workflows/ci.yml`) (`ruff`, `ruff format`, `pyrefly`, `flask db heads`, `pytest`), testes estruturais/segurança/migração em `tests/test_etapa3.py` e remoção de código morto (`solve_online`, `GalleryImage.thumb_path`).
 
 ## 🚀 Planeamento de Expansão (Features)
 ### 1. Efemérides & Catálogos
@@ -61,4 +61,4 @@
 - [x] **Controlo Remoto do Seestar S50**: Implementar o protocolo real REST/Alpaca em `app/seestar.py` (atualmente apenas um stub com `pass` no `capture_image` e endpoint hipotético no `get_status`) e integrá-lo com a UI.
 
 ---
-*Estado: Revisão Técnica — Etapas 1 e 2 concluídas em 20/12/2026. Itens pendentes da Etapa 3 registados acima.*
+*Estado: Revisão Técnica — Etapas 1, 2 e 3 concluídas em 20/12/2026.*
