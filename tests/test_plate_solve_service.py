@@ -85,6 +85,8 @@ def test_1_astap_success_no_fallback(app, test_gallery_image, test_user):
         assert res.success is True
         assert res.method == "ASTAP"
         assert res.status == "SUCESSO"
+        assert res.ra is not None
+        assert res.dec is not None
         assert round(res.ra, 4) == 10.6847
         assert round(res.dec, 4) == 41.2687
 

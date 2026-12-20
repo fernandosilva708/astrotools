@@ -3,6 +3,7 @@
 
 import json
 import os
+from typing import cast
 
 import requests
 from flask import (
@@ -24,9 +25,14 @@ from app.astrometry.services import (
     get_astrometry_base_url,
 )
 from app.astrometry.solver import start_solving_thread
-from app.models import GalleryImage, PlateSolveAttempt
+from app.models import GalleryImage, PlateSolveAttempt, User
 
 astrometry_bp = Blueprint("astrometry", __name__)
+
+
+def _current_user() -> User:
+    """Devolve o utilizador autenticado real a partir do LocalProxy do Flask-Login."""
+    return cast(User, current_user._get_current_object())
 
 
 def solve_online(filepath: str, api_key: str) -> int | None:
@@ -80,7 +86,9 @@ def index():
     )
     attempts = pagination.items
 
-    has_astrometry_key = AstrometrySettingsService.is_configured(user=current_user, app=current_app)
+    has_astrometry_key = AstrometrySettingsService.is_configured(
+        user=_current_user(), app=current_app
+    )
 
     return render_template(
         "astrometry/index.html",
@@ -116,7 +124,7 @@ def submit(image_id: int):
 
     # Validações prévias opcionais por modo
     if mode == "online":
-        if not AstrometrySettingsService.is_configured(user=current_user, app=current_app):
+        if not AstrometrySettingsService.is_configured(user=_current_user(), app=current_app):
             flash(
                 "A chave da API da Astrometry.net não está configurada (verifique as Configurações).",
                 "danger",
@@ -142,7 +150,7 @@ def submit(image_id: int):
 def test_key():
     """Testa a validade da chave do Astrometry.net."""
     key = request.form.get("api_key") or AstrometrySettingsService.get_api_key(
-        user=current_user, app=current_app
+        user=_current_user(), app=current_app
     )
     if not key:
         return jsonify({"success": False, "message": "Nenhuma chave de API fornecida."}), 400

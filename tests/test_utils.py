@@ -17,6 +17,13 @@ def test_location_service_unauthenticated(app):
         assert loc.elevation == 45.0
 
 
+def test_location_service_outside_request_context(app):
+    with app.app_context():
+        loc = LocationService.get_current_location()
+        assert loc.name == "Lisboa (Default)"
+        assert loc.latitude == 38.7223
+
+
 @patch("app.utils.http.get")
 def test_safe_get_success(mock_get):
     mock_response = MagicMock()
@@ -49,4 +56,16 @@ def test_safe_get_http_error(mock_get):
     mock_get.return_value = mock_response
 
     with pytest.raises(Exception, match="Erro do serviço remoto"):
+        safe_get("http://example.com")
+
+
+@patch("app.utils.http.get")
+def test_safe_get_http_error_without_response(mock_get):
+    mock_response = MagicMock()
+    mock_error = requests.exceptions.HTTPError("Not found without response")
+    mock_error.response = None
+    mock_response.raise_for_status.side_effect = mock_error
+    mock_get.return_value = mock_response
+
+    with pytest.raises(Exception, match="Código: desconhecido"):
         safe_get("http://example.com")

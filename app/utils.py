@@ -2,6 +2,7 @@
 import logging
 
 import requests as http
+from flask import has_request_context
 from flask_login import current_user
 
 logger = logging.getLogger(__name__)
@@ -11,7 +12,11 @@ class LocationService:
     @staticmethod
     def get_current_location():
         """Retorna o objeto Location padrão do utilizador ou valores de fallback (Lisboa)."""
-        if current_user and current_user.is_authenticated and current_user.default_location:
+        if (
+            has_request_context()
+            and current_user.is_authenticated
+            and current_user.default_location
+        ):
             return current_user.default_location
 
         # Fallback para Lisboa
@@ -34,8 +39,9 @@ def safe_get(url, params=None, timeout=10):
         logger.error(f"Timeout ao contactar {url}")
         raise Exception("O servidor remoto demorou demasiado tempo a responder.")
     except http.exceptions.HTTPError as e:
-        logger.error(f"Erro HTTP {e.response.status_code} ao contactar {url}")
-        raise Exception(f"Erro do serviço remoto (Código: {e.response.status_code})")
+        status = e.response.status_code if e.response is not None else "desconhecido"
+        logger.error(f"Erro HTTP {status} ao contactar {url}")
+        raise Exception(f"Erro do serviço remoto (Código: {status})") from e
     except Exception as e:
         logger.error(f"Erro inesperado ao contactar {url}: {str(e)}")
         raise Exception("Erro de ligação ao serviço.")
