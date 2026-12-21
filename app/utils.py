@@ -1,7 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import ipaddress
 import logging
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 import requests as http
 from flask import current_app, has_app_context, has_request_context
@@ -10,6 +12,73 @@ from flask_login import current_user
 from app.timezone_utils import DEFAULT_TIMEZONE
 
 logger = logging.getLogger(__name__)
+
+# Intervalos reservados que não devem ser alcançados a partir do exterior
+_RESERVED_RANGES = (
+    ipaddress.ip_network("0.0.0.0/8"),
+    ipaddress.ip_network("10.0.0.0/8"),
+    ipaddress.ip_network("100.64.0.0/10"),
+    ipaddress.ip_network("127.0.0.0/8"),
+    ipaddress.ip_network("169.254.0.0/16"),
+    ipaddress.ip_network("172.16.0.0/12"),
+    ipaddress.ip_network("192.0.0.0/24"),
+    ipaddress.ip_network("192.0.2.0/24"),
+    ipaddress.ip_network("192.168.0.0/16"),
+    ipaddress.ip_network("198.51.100.0/24"),
+    ipaddress.ip_network("224.0.0.0/4"),
+    ipaddress.ip_network("240.0.0.0/4"),
+    ipaddress.ip_network("::1/128"),
+    ipaddress.ip_network("fc00::/7"),
+    ipaddress.ip_network("fe80::/10"),
+)
+
+
+def _is_safe_url(url: str) -> bool:
+    """Verifica se a URL é segura para pedidos HTTP internos.
+
+    Bloqueia esquemas não permitidos, IPs privados/reservados e nomes de
+    anfitrião que resolvam para endereços de loopback ou de rede privada.
+    """
+    try:
+        parsed = urlparse(url)
+    except Exception:
+        return False
+
+    # Apenas HTTP e HTTPS são permitidos
+    if parsed.scheme not in ("http", "https"):
+        return False
+
+    hostname = parsed.hostname
+    if not hostname:
+        return False
+
+    # Bloqueio explícito de loopback e domínios especiais
+    if hostname in ("localhost", "localhost.localdomain", "0.0.0.0"):
+        return False
+
+    try:
+        addr = ipaddress.ip_address(hostname)
+        for network in _RESERVED_RANGES:
+            if addr in network:
+                return False
+        return True
+    except ValueError:
+        pass
+
+    # Para nomes de anfitrião, verificar se resolvem para IPs privados
+    try:
+        infos = __import__("socket").getaddrinfo(hostname, None)
+        for info in infos:
+            try:
+                ip = ipaddress.ip_address(info[4][0])
+                for network in _RESERVED_RANGES:
+                    if ip in network:
+                        return False
+            except (ValueError, IndexError):
+                continue
+        return True
+    except Exception:
+        return False
 
 
 class LocationService:
@@ -103,17 +172,20 @@ def get_gallery_upload_dir() -> Path:
 
 def safe_get(url, params=None, timeout=10):
     """Executa um pedido GET de forma segura com tratamento de erros padronizado."""
+    if not _is_safe_url(url):
+        logger.warning("Pedido SSRF bloqueado para %s", url)
+        raise Exception("URL alvo não permitida.")
     try:
         response = http.get(url, params=params, timeout=timeout)
         response.raise_for_status()
         return response
     except http.exceptions.Timeout:
-        logger.error(f"Timeout ao contactar {url}")
+        logger.error("Timeout ao contactar %s", url)
         raise Exception("O servidor remoto demorou demasiado tempo a responder.")
     except http.exceptions.HTTPError as e:
         status = e.response.status_code if e.response is not None else "desconhecido"
-        logger.error(f"Erro HTTP {status} ao contactar {url}")
+        logger.error("Erro HTTP %s ao contactar %s", status, url)
         raise Exception(f"Erro do serviço remoto (Código: {status})") from e
     except Exception as e:
-        logger.error(f"Erro inesperado ao contactar {url}: {str(e)}")
+        logger.error("Erro inesperado ao contactar %s: %s", url, e)
         raise Exception("Erro de ligação ao serviço.")

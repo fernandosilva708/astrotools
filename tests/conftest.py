@@ -1,6 +1,12 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import os
 
+# Define ambiente de testes ANTES de importar a aplicação
+# (config.py avalia os.getenv no momento da definição de classe)
+os.environ.setdefault("APP_ENV", "testing")
+os.environ.setdefault("DATABASE_URL", "sqlite:///:memory:")
+os.environ.setdefault("SECRET_KEY", "test-secret")
+
 import pytest
 
 from app import create_app
@@ -13,11 +19,6 @@ def app():
     orig_db_url = os.environ.get("DATABASE_URL")
     orig_secret = os.environ.get("SECRET_KEY")
     orig_env = os.environ.get("APP_ENV")
-
-    # Define ambiente de testes
-    os.environ["APP_ENV"] = "testing"
-    os.environ["DATABASE_URL"] = "sqlite:///:memory:"
-    os.environ["SECRET_KEY"] = "test-secret"
 
     from app.security import rate_limiter
 

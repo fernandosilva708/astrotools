@@ -349,18 +349,31 @@ def test_seestar_endpoints_integrated_and_generic_error(app, client):
     _create_user("seestar_user")
     _login(client, "seestar_user")
 
-    with patch("app.backup.routes.SeestarController.get_status", return_value={"connected": True}):
-        resp = client.get("/backup/seestar/status?host=192.168.1.50")
+    with (
+        patch(
+            "app.backup.routes.get_runtime_config",
+            side_effect=lambda k, d=None: "192.168.1.50" if k == "SEESTAR_HOST" else d,
+        ),
+        patch("app.backup.routes.SeestarController.get_status", return_value={"connected": True}),
+    ):
+        resp = client.get("/backup/seestar/status")
     assert resp.status_code == 200
     assert resp.get_json()["connected"] is True
 
-    bad_host = client.get("/backup/seestar/status?host=http://invalido/x")
+    with patch("app.backup.routes.get_runtime_config", return_value=""):
+        bad_host = client.get("/backup/seestar/status")
     assert bad_host.status_code == 400
 
-    with patch("app.backup.routes.SeestarController.park", return_value=True):
+    with (
+        patch(
+            "app.backup.routes.get_runtime_config",
+            side_effect=lambda k, d=None: "192.168.1.50" if k == "SEESTAR_HOST" else d,
+        ),
+        patch("app.backup.routes.SeestarController.park", return_value=True),
+    ):
         act = client.post(
             "/backup/seestar/action",
-            json={"host": "192.168.1.50", "action": "park"},
+            json={"action": "park"},
         )
     assert act.status_code == 200
     assert act.get_json()["ok"] is True

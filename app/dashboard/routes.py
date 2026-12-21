@@ -38,9 +38,11 @@ def index():
     )
 
     # Determinação dos objetos visíveis em tempo real com base na localização do utilizador
-    loc = LocationService.get_current_location()
     visible_now = []
     try:
+        loc = LocationService.get_current_location()
+        if loc is None:
+            raise EphemerisDataUnavailable("Localização indisponível.")
         observer = earth + wgs84.latlon(
             latitude_degrees=loc.latitude, longitude_degrees=loc.longitude
         )

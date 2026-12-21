@@ -41,6 +41,27 @@ class Config:
     # Chave secreta da aplicação
     SECRET_KEY = os.getenv("SECRET_KEY", "chave-secreta-padrao-desenvolvimento")
 
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+
+    @classmethod
+    def validate(cls):
+        """Validações obrigatórias de ambiente para todas as configurações."""
+        insecure_keys = {
+            "chave-secreta-padrao-desenvolvimento",
+            "dev-secret-key",
+            "change-me-in-production",
+            "altere-esta-chave-em-producao",
+            "",
+            None,
+        }
+        if cls.SECRET_KEY in insecure_keys:
+            raise ValueError(
+                "A variável de ambiente SECRET_KEY deve ser definida com um valor aleatório "
+                "e seguro. Gere uma com: python -c "
+                '"import secrets; print(secrets.token_hex(32))"'
+            )
+
     # Base de dados SQLite
     SQLALCHEMY_DATABASE_URI = get_database_uri(
         database_path=os.getenv("DATABASE_PATH"),

@@ -257,7 +257,7 @@ def test_seestar_usb_failed_commit_keeps_originals(app, tmp_path):
     assert original.exists()
     assert not (upload_dir / "M31.jpg").exists()
     assert GalleryImage.query.filter_by(user_id=user.id).count() == 0
-    assert "Falha crítica" in get_backup_status.__globals__["seestar_usb_status"]["last_result"]
+    assert "Falha interna" in get_backup_status.__globals__["seestar_usb_status"]["last_result"]
 
 
 def test_seestar_usb_success_copies_then_deletes(app, tmp_path):

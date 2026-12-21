@@ -12,8 +12,29 @@ from app import db, login_manager
 
 
 def get_cipher_key():
-    """Gera uma chave Fernet simétrica derivada de 32 bytes."""
-    secret = os.getenv("FERNET_KEY") or os.getenv("SECRET_KEY", "dev-secret-key")
+    """Gera uma chave Fernet simétrica a partir de uma FERNET_KEY dedicada.
+
+    A chave Fernet deve ser configurada via variável de ambiente ``FERNET_KEY``.
+    Esta abordagem garante que a encriptação de campos sensíveis (ex: chaves de API)
+    não fique acoplada ao SECRET_KEY usado para sessões e CSRF.
+
+    Quando ``FERNET_KEY`` não está definida (ex: ambiente de testes), recua para o
+    antigo comportamento de derivar a chave a partir de ``SECRET_KEY`` para manter
+    compatibilidade com dados existentes.
+    """
+    fernet_key = os.getenv("FERNET_KEY")
+    if fernet_key:
+        # Tenta usar diretamente como chave Fernet válida (deve ser base64 de 32 bytes)
+        try:
+            Fernet(fernet_key.encode())
+            return fernet_key.encode()
+        except Exception:
+            # Deriva uma chave Fernet válida a partir da string fornecida
+            key_bytes = sha256(fernet_key.encode()).digest()
+            return base64.urlsafe_b64encode(key_bytes)
+
+    # Fallback para testes / instalações antigas (não recomendado em produção)
+    secret = os.getenv("SECRET_KEY", "dev-secret-key")
     key_bytes = sha256(secret.encode()).digest()
     return base64.urlsafe_b64encode(key_bytes)
 

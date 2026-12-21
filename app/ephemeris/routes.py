@@ -98,11 +98,18 @@ def calculate():
         if not body:
             return jsonify({"status": "error", "message": "Objeto não suportado."}), 404
 
-        t = ts.utc(obs_datetime)
+        t = ts.utc(
+            obs_datetime.year,
+            obs_datetime.month,
+            obs_datetime.day,
+            obs_datetime.hour,
+            obs_datetime.minute,
+            obs_datetime.second,
+        )
         topos = wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev)
 
         if body_type == "satellite":
-            topocentric = (body - topos).at(t)
+            topocentric = (body - topos).at(t).apparent()
             alt, az, distance = topocentric.altaz()
             ra, dec, _ = topocentric.radec()
         else:

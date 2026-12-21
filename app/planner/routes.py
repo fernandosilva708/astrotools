@@ -36,10 +36,16 @@ def _location_timezone(loc):
 @login_required
 def index():
     """Planeia a sessão de observação sugerindo objetos visíveis no céu local."""
-    loc = LocationService.get_current_location()
-    lat = loc.latitude
-    lon = loc.longitude
-    local_tz = _location_timezone(loc)
+    try:
+        loc = LocationService.get_current_location()
+        if loc is None:
+            raise EphemerisDataUnavailable("Localização indisponível.")
+        lat = loc.latitude
+        lon = loc.longitude
+        local_tz = _location_timezone(loc)
+    except EphemerisDataUnavailable:
+        lat, lon = 38.7223, -9.1393
+        local_tz = get_zoneinfo(None)
 
     # Tenta carregar objetos celestes da base de dados
     catalog_objs = CelestialObject.query.all()
@@ -82,10 +88,16 @@ def index():
 @login_required
 def get_chart_data(object_name):
     """Gera pontos de altitude horária para as próximas 12 horas para um objeto."""
-    loc = LocationService.get_current_location()
-    lat = loc.latitude
-    lon = loc.longitude
-    local_tz = _location_timezone(loc)
+    try:
+        loc = LocationService.get_current_location()
+        if loc is None:
+            raise EphemerisDataUnavailable("Localização indisponível.")
+        lat = loc.latitude
+        lon = loc.longitude
+        local_tz = _location_timezone(loc)
+    except EphemerisDataUnavailable:
+        lat, lon = 38.7223, -9.1393
+        local_tz = get_zoneinfo(None)
 
     # Procura primeiro na base de dados
     db_obj = CelestialObject.query.filter(CelestialObject.name.ilike(object_name)).first()

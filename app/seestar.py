@@ -13,13 +13,13 @@ class SeestarController:
     def __init__(self, ip_address: str, port: int = 5555):
         host = str(ip_address or "").strip()
         if not host or any(ch in host for ch in ("/", "\\", " ", "@", "?")):
-            raise ValueError("Endereço IP ou anfitrião do Seestar inválido.")
+            raise ValueError("Endereço IP do Seestar inválido.")
         try:
             ipaddress.ip_address(host)
         except ValueError:
-            # Permite nomes locais simples (ex: seestar.local), rejeitando esquemas/portas embutidas
-            if ":" in host:
-                raise ValueError("Endereço do Seestar inválido.")
+            raise ValueError(
+                "Endereço IP do Seestar inválido. Apenas endereços IPv4 ou IPv6 são permitidos."
+            )
         if not 1 <= int(port) <= 65535:
             raise ValueError("Porto Alpaca do Seestar inválido.")
 
@@ -47,7 +47,7 @@ class SeestarController:
                 return data
             return None
         except Exception as e:
-            raise Exception(f"Erro ao comunicar com Seestar: {e}")
+            raise Exception(f"Erro ao comunicar com Seestar: {e}") from e
 
     def _put(self, device_type, endpoint, data=None):
         if data is None:
@@ -65,7 +65,7 @@ class SeestarController:
                 return result
             return None
         except Exception as e:
-            raise Exception(f"Erro ao comunicar com Seestar: {e}")
+            raise Exception(f"Erro ao comunicar com Seestar: {e}") from e
 
     def get_connected(self):
         """Verifica se o telescópio se encontra ligado."""

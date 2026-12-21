@@ -5,7 +5,7 @@ from flask import Blueprint, Response, render_template, request
 from flask_login import login_required
 
 from app import get_runtime_config
-from app.utils import safe_get
+from app.utils import _is_safe_url, safe_get
 
 logger = logging.getLogger(__name__)
 telescopius_bp = Blueprint("telescopius", __name__)
@@ -22,6 +22,10 @@ def index():
 def proxy():
     """Encaminha pedidos para o Telescopius com tratamento de erros centralizado."""
     base_url = get_runtime_config("TELESCOPIUS_BASE_URL", "https://telescopius.com")
+    if not _is_safe_url(base_url):
+        logger.warning("Tentativa de SSRF via TELESCOPIUS_BASE_URL bloqueada.")
+        return Response("Configuração TELESCOPIUS_BASE_URL não permitida.", status=502)
+
     path = request.args.get("path", "/")
     if not path.startswith("/"):
         path = "/" + path

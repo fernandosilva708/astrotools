@@ -168,6 +168,10 @@ def create_app(config_name=None):
     # alterações de ambiente (incluindo as carregadas do .env) são respeitadas.
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", app.config.get("SECRET_KEY"))
 
+    # Executa validações obrigatórias de ambiente (ex: SECRET_KEY segura)
+    if hasattr(config_class, "validate"):
+        config_class.validate()
+
     # Executa validações adicionais de ambiente caso definidas
     if hasattr(config_class, "init_app"):
         config_class.init_app(app)

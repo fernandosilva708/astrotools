@@ -124,10 +124,10 @@ def run_rclone_task(app_context, remote, path):
         except subprocess.TimeoutExpired:
             final_status = "timeout"
             final_result = "Erro: tempo limite da cópia excedido (3600s)."
-        except Exception as e:
+        except Exception:
             logger.exception("Falha crítica na execução do backup rclone")
             final_status = "failed"
-            final_result = f"Falha crítica: {type(e).__name__}"
+            final_result = "Falha interna: consulte os registos do sistema."
             record_run = False
         finally:
             now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
@@ -209,6 +209,18 @@ def sync_and_unmount_seestar(mount_path: str) -> str | None:
     return "; ".join(warnings) if warnings else None
 
 
+def _is_safe_device_path(path: str) -> bool:
+    """Valida que um caminho de dispositivo contém apenas caracteres seguros."""
+    try:
+        resolved = Path(path).resolve()
+        # Apenas alfanuméricos, /, _, -, ., :, n são permitidos
+        if not all(c.isalnum() or c in "/_-.:" for c in str(resolved)):
+            return False
+        return True
+    except (OSError, ValueError):
+        return False
+
+
 def detect_seestar_usb():
     """Deteta automaticamente o ponto de montagem do telescópio Seestar S50 por USB.
 
@@ -233,7 +245,9 @@ def detect_seestar_usb():
     if by_label_dir.is_dir():
         for label_path in by_label_dir.iterdir():
             if "seestar" in label_path.name.lower():
-                seestar_device = str(label_path.resolve())
+                resolved = str(label_path.resolve())
+                if _is_safe_device_path(resolved):
+                    seestar_device = resolved
                 break
 
     if seestar_device:
@@ -298,8 +312,13 @@ def detect_seestar_usb():
 def run_seestar_usb_task(app_context, user_id):
     """Tarefa em segundo plano para importar as fotos do Seestar por USB e eliminá-las de seguida."""
     with app_context:
-        mount_path = None
+        # Variáveis de rastreamento explícitas (substituem o anti-pattern locals())
+        final_usb_status: str = "failed"
+        final_usb_result: str = "Nenhum resultado registado."
+        copied_count: int = 0
         mounted_by_us = False
+        mount_path = None
+
         try:
             # Detetar o telescópio
             mount_path, mounted_by_us = detect_seestar_usb()
@@ -336,7 +355,6 @@ def run_seestar_usb_task(app_context, user_id):
                 )
                 return
 
-            copied_count = 0
             deleted_count = 0
             pending: list[tuple[Path, Path]] = []
             duplicates: list[Path] = []
@@ -429,10 +447,10 @@ def run_seestar_usb_task(app_context, user_id):
                 seestar_usb_status["last_result"] = final_usb_result
                 seestar_usb_status["last_run"] = now_str
 
-        except Exception as e:
+        except Exception:
             logger.exception("Falha crítica na importação USB do Seestar")
             final_usb_status = "failed"
-            final_usb_result = f"Falha crítica: {type(e).__name__}"
+            final_usb_result = "Falha interna: consulte os registos do sistema."
             with seestar_usb_lock:
                 seestar_usb_status["last_result"] = final_usb_result
         finally:
@@ -440,10 +458,8 @@ def run_seestar_usb_task(app_context, user_id):
             if mounted_by_us and mount_path:
                 cleanup_warning = sync_and_unmount_seestar(mount_path)
             current_job = get_seestar_usb_status()
-            base_result = locals().get("final_usb_result") or current_job.get("last_result") or ""
-            job_status = (
-                locals().get("final_usb_status") or current_job.get("status") or "completed"
-            )
+            base_result = final_usb_result or current_job.get("last_result") or ""
+            job_status = final_usb_status or current_job.get("status") or "completed"
             if cleanup_warning:
                 prefix = f"{base_result.strip()} Aviso: " if base_result.strip() else "Aviso: "
                 base_result = f"{prefix}{cleanup_warning}"[:512]
@@ -454,8 +470,8 @@ def run_seestar_usb_task(app_context, user_id):
                 SEESTAR_USB_JOB_KEY,
                 status=job_status,
                 last_result=base_result,
-                last_count=locals().get("copied_count", 0),
-                record_last_run=("copied_count" in locals() or bool(cleanup_warning)),
+                last_count=copied_count,
+                record_last_run=(copied_count > 0 or bool(cleanup_warning)),
             )
 
 
@@ -549,8 +565,7 @@ def run_seestar_usb():
 def seestar_remote_status():
     """Consulta o estado Alpaca/REST do telescópio Seestar configurado."""
     host = (
-        request.args.get("host")
-        or get_runtime_config("SEESTAR_HOST", "")
+        get_runtime_config("SEESTAR_HOST", "")
         or current_app.config.get("SEESTAR_HOST", "")
     )
     if not host:
@@ -574,8 +589,7 @@ def seestar_remote_action():
     """Executa uma acção remota Alpaca/REST (park/abort/slew/capture) no Seestar."""
     data = request.get_json(silent=True) or request.form or {}
     host = (
-        data.get("host")
-        or get_runtime_config("SEESTAR_HOST", "")
+        get_runtime_config("SEESTAR_HOST", "")
         or current_app.config.get("SEESTAR_HOST", "")
     )
     action = str(data.get("action", "")).strip().lower()
