@@ -21,15 +21,25 @@ from app.security import rate_limiter, validate_password_policy
 auth_bp = Blueprint("auth", __name__)
 
 
+SAFE_URL_SCHEMES = {"http", "https"}
+
+
 def is_safe_url(target):
+    """Valida que a URL de redirecionamento é segura (mesmo domínio, http/https)."""
     ref_url = urlparse(request.host_url)
     test_url = urlparse(target)
-    return test_url.scheme in ("", "http", "https") and ref_url.netloc == test_url.netloc
+    if test_url.scheme not in SAFE_URL_SCHEMES:
+        return False
+    # Bloqueia URLs protocol-relative (//evil.com) e verifica mesmo domínio
+    if not test_url.netloc:
+        return False
+    return ref_url.netloc == test_url.netloc
 
 
 def _client_rate_key(action: str, identity: str = "") -> str:
     remote_addr = request.remote_addr or "local"
-    return f"{action}:{remote_addr}:{identity.lower()}"
+    identity_part = identity.lower() if identity else ""
+    return f"{action}:{remote_addr}:{identity_part}"
 
 
 @auth_bp.route("/login", methods=["GET", "POST"])

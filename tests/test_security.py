@@ -1,0 +1,167 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Testes do módulo de segurança: política de passwords e rate limiter."""
+
+from __future__ import annotations
+
+import sqlite3
+import tempfile
+from pathlib import Path
+
+from flask import Flask
+
+from app.security import SlidingWindowRateLimiter, validate_password_policy
+
+# ---------------------------------------------------------------------------
+# Política de passwords
+# ---------------------------------------------------------------------------
+
+
+def test_password_policy_rejects_weak():
+    assert validate_password_policy("curt") == [
+        "A palavra-passe deve ter pelo menos 8 caracteres.",
+        "A palavra-passe deve combinar pelo menos uma letra e um algarismo.",
+    ]
+    assert validate_password_policy("1234567890123") == [
+        "A palavra-passe deve combinar pelo menos uma letra e um algarismo."
+    ]
+    assert validate_password_policy("apenasletrasaaaa") == [
+        "A palavra-passe deve combinar pelo menos uma letra e um algarismo."
+    ]
+    assert validate_password_policy("12345678") == [
+        "A palavra-passe escolhida é demasiado comum.",
+        "A palavra-passe deve combinar pelo menos uma letra e um algarismo.",
+    ]
+    assert validate_password_policy("password", username="password") == [
+        "A palavra-passe escolhida é demasiado comum.",
+        "A palavra-passe não pode ser igual ao nome de utilizador.",
+        "A palavra-passe deve combinar pelo menos uma letra e um algarismo.",
+    ]
+    assert validate_password_policy("password1234", email="password1234") == [
+        "A palavra-passe não pode ser igual ao endereço de e-mail.",
+    ]
+    assert validate_password_policy("Seguro123") == []
+
+
+def test_password_policy_requires_content():
+    assert validate_password_policy("") == ["A palavra-passe é obrigatória."]
+    assert validate_password_policy(None) == ["A palavra-passe é obrigatória."]
+
+
+# ---------------------------------------------------------------------------
+# Rate limiter em memória (caminho original)
+# ---------------------------------------------------------------------------
+
+
+def test_rate_limiter_memory_basic():
+    limiter = SlidingWindowRateLimiter()
+    allowed, retry = limiter.check("test_key", limit=3, window_seconds=60)
+    assert allowed is True
+    assert retry == 0
+
+    assert limiter.check("test_key", limit=3, window_seconds=60)[0] is True
+    assert limiter.check("test_key", limit=3, window_seconds=60)[0] is True
+    # Quarto tentativa deve ser bloqueada
+    allowed, retry = limiter.check("test_key", limit=3, window_seconds=60)
+    assert allowed is False
+    assert retry > 0
+
+    limiter.reset("test_key")
+    allowed, _ = limiter.check("test_key", limit=3, window_seconds=60)
+    assert allowed is True
+
+
+def test_rate_limiter_memory_reset_all():
+    limiter = SlidingWindowRateLimiter()
+    limiter.check("key_a", limit=5, window_seconds=60)
+    limiter.check("key_b", limit=5, window_seconds=60)
+    limiter.reset()
+    allowed, _ = limiter.check("key_a", limit=5, window_seconds=60)
+    assert allowed is True
+
+
+# ---------------------------------------------------------------------------
+# Rate limiter SQLite (caminho process-safe)
+# ---------------------------------------------------------------------------
+
+
+def test_rate_limiter_sqlite_basic():
+    with tempfile.TemporaryDirectory() as tmp_dir:
+        db_path = Path(tmp_dir) / "test_rl.db"
+        app = Flask(__name__)
+        app.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{db_path}"
+
+        limiter = SlidingWindowRateLimiter()
+        limiter.init_app(app, str(db_path))
+
+        try:
+            allowed, retry = limiter.check("db_key", limit=2, window_seconds=60)
+            assert allowed is True
+            assert retry == 0
+
+            assert limiter.check("db_key", limit=2, window_seconds=60)[0] is True
+            # Limite atingido
+            allowed, retry = limiter.check("db_key", limit=2, window_seconds=60)
+            assert allowed is False
+            assert retry > 0
+
+            # Reset individual
+            limiter.reset("db_key")
+            allowed, _ = limiter.check("db_key", limit=2, window_seconds=60)
+            assert allowed is True
+
+            # Reset total
+            limiter.check("other_key", limit=2, window_seconds=60)
+            limiter.reset()
+            allowed, _ = limiter.check("other_key", limit=2, window_seconds=60)
+            assert allowed is True
+        finally:
+            limiter.close()
+
+
+def test_rate_limiter_sqlite_in_memory_skipped():
+    limiter = SlidingWindowRateLimiter()
+    limiter.init_app(Flask(__name__), "sqlite:///:memory:")
+    # Deve manter caminho em memória (sem _db_conn)
+    assert limiter._db_conn is None
+    allowed, _ = limiter.check("mem_key", limit=5, window_seconds=60)
+    assert allowed is True
+
+
+def test_rate_limiter_sqlite_persists_across_instances(tmp_path):
+    """Verifica que o rate limiter SQLite é partilhado entre instâncias da app."""
+    db_path = tmp_path / "shared_rl.db"
+
+    from app.security import rate_limiter
+
+    # Reset para garantir estado limpo
+    rate_limiter.close()
+
+    app1 = Flask(__name__)
+    app1.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{db_path}"
+    rate_limiter.init_app(app1, str(db_path))
+
+    try:
+        rate_limiter.check("shared", limit=2, window_seconds=60)
+        rate_limiter.check("shared", limit=2, window_seconds=60)
+
+        # Segunda instância com o mesmo limiter vê os limites atingidos
+        app2 = Flask(__name__)
+        app2.config["SQLALCHEMY_DATABASE_URI"] = f"sqlite:///{db_path}"
+        rate_limiter.init_app(app2, str(db_path))
+
+        allowed, _ = rate_limiter.check("shared", limit=2, window_seconds=60)
+        assert allowed is False  # já tem 2 eventos
+    finally:
+        rate_limiter.close()
+
+
+def test_rate_limiter_sqlite_fallback_on_error():
+    """Se o SQLite falhar, o rate limiter permite (fallback seguro)."""
+    limiter = SlidingWindowRateLimiter()
+    limiter._db_conn = sqlite3.connect(":memory:")  # conn inválida para operações reais
+    limiter._db_conn.execute("ATTACH ':memory:' AS dummy")  # cria conexão válida mas sem tabela
+
+    allowed, _ = limiter.check("no_table", limit=1, window_seconds=60)
+    assert allowed is True  # fallback: permitir
+
+    limiter.close()

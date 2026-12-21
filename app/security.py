@@ -1,11 +1,15 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Utilitários de política de palavras-passe e proteção contra força bruta (rate limiting)."""
+"""Utilitários de política de palavras-passe e protecção contra força bruta (rate limiting)."""
 
 from __future__ import annotations
 
+import logging
+import sqlite3
 import threading
 import time
 from collections import defaultdict, deque
+from pathlib import Path
+from typing import TYPE_CHECKING
 
 MIN_PASSWORD_LENGTH = 8
 MAX_PASSWORD_LENGTH = 128
@@ -23,6 +27,11 @@ COMMON_WEAK_PASSWORDS = frozenset(
         "letmein123",
     }
 )
+
+logger = logging.getLogger(__name__)
+
+if TYPE_CHECKING:
+    from flask import Flask
 
 
 def validate_password_policy(
@@ -52,14 +61,52 @@ def validate_password_policy(
 
 
 class SlidingWindowRateLimiter:
-    """Limitador de pedidos em janela deslizante thread-safe para endpoints críticos."""
+    """Limitador de pedidos em janela deslizante thread-safe e process-safe.
+
+    Por defeito usa memória partilhada por thread (``threading.Lock``).
+    Quando ligado a uma base de dados SQLite via ``init_app``, passa a usar
+    uma tabela persistente que protege contra ataques multi-worker (Gunicorn).
+    """
+
+    RATE_LIMIT_TABLE = """
+        CREATE TABLE IF NOT EXISTS rate_limit_events (
+            key   TEXT NOT NULL,
+            ts    REAL NOT NULL,
+            PRIMARY KEY (key, ts)
+        )
+    """
 
     def __init__(self) -> None:
         self._lock = threading.Lock()
         self._events: dict[str, deque[float]] = defaultdict(deque)
+        self._db_conn: sqlite3.Connection | None = None
+
+    # ------------------------------------------------------------------
+    # In-memory path
+    # ------------------------------------------------------------------
 
     def check(self, key: str, *, limit: int, window_seconds: int) -> tuple[bool, int]:
         """Regista uma tentativa e indica se é permitida e os segundos até desbloqueio."""
+        if self._db_conn is not None:
+            return self._check_db(key, limit=limit, window_seconds=window_seconds)
+        return self._check_mem(key, limit=limit, window_seconds=window_seconds)
+
+    def reset(self, key: str | None = None) -> None:
+        """Limpa o histórico de tentativas (total ou para uma chave específica)."""
+        if self._db_conn is not None:
+            self._reset_db(key)
+            return
+        with self._lock:
+            if key is None:
+                self._events.clear()
+            else:
+                self._events.pop(key, None)
+
+    # ------------------------------------------------------------------
+    # In-memory helpers
+    # ------------------------------------------------------------------
+
+    def _check_mem(self, key: str, *, limit: int, window_seconds: int) -> tuple[bool, int]:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
@@ -72,13 +119,99 @@ class SlidingWindowRateLimiter:
             bucket.append(now)
             return True, 0
 
-    def reset(self, key: str | None = None) -> None:
-        """Limpa o histórico de tentativas (total ou para uma chave específica)."""
-        with self._lock:
+    # ------------------------------------------------------------------
+    # SQLite path
+    # ------------------------------------------------------------------
+
+    def init_app(self, app: Flask, db_uri: str) -> None:
+        """Liga o rate limiter a uma base de dados SQLite.
+
+        Ignora bases de dados em memória (:memory:) para manter a compatibilidade
+        com testes que usam SQLite em memória.
+        """
+        if self._db_conn is not None:
+            logger.warning("Rate limiter já ligado a uma BD; ignorar init_app repetido.")
+            return
+
+        if ":memory:" in db_uri:
+            logger.info("Rate limiter mantém cache em memória (BD :memory: detetada)")
+            return
+
+        db_file = db_uri.replace("sqlite:///", "")
+        if not db_file:
+            logger.info("URI de BD vazio; rate limiter em memória")
+            return
+
+        # Garantir que o directório da base de dados existe
+        Path(db_file).parent.mkdir(parents=True, exist_ok=True)
+
+        self._db_conn = sqlite3.connect(db_file, timeout=10)
+        self._db_conn.execute("PRAGMA journal_mode=WAL")
+        self._db_conn.execute("PRAGMA busy_timeout=5000")
+        self._db_conn.executescript(self.RATE_LIMIT_TABLE)
+        self._db_conn.commit()
+        logger.info("Rate limiter ligado a SQLite (%s)", db_file)
+
+    def _check_db(self, key: str, *, limit: int, window_seconds: int) -> tuple[bool, int]:
+        if self._db_conn is None:
+            raise RuntimeError("init_app não foi chamado antes de usar o rate limiter.")
+
+        now = time.monotonic()
+        cutoff = now - window_seconds
+
+        try:
+            conn = self._db_conn
+
+            # Remover eventos expirados
+            conn.execute(
+                "DELETE FROM rate_limit_events WHERE key = ? AND ts <= ?",
+                (key, cutoff),
+            )
+
+            # Contar eventos restantes e obter os mais antigos
+            cursor = conn.execute(
+                "SELECT ts FROM rate_limit_events WHERE key = ? ORDER BY ts ASC LIMIT ?",
+                (key, limit),
+            )
+            rows = cursor.fetchall()
+
+            if len(rows) >= limit:
+                oldest = rows[0][0]
+                retry_after = max(1, int(oldest + window_seconds - now) + 1)
+                return False, retry_after
+
+            # Inserir o evento actual
+            conn.execute(
+                "INSERT INTO rate_limit_events (key, ts) VALUES (?, ?)",
+                (key, now),
+            )
+            conn.commit()
+            return True, 0
+
+        except sqlite3.OperationalError as exc:
+            logger.error("Erro de rate limiter SQLite: %s", exc)
+            return True, 0  # fallback: permitir em caso de erro de BD
+
+    def _reset_db(self, key: str | None = None) -> None:
+        if self._db_conn is None:
+            return
+        try:
             if key is None:
-                self._events.clear()
+                self._db_conn.execute("DELETE FROM rate_limit_events")
             else:
-                self._events.pop(key, None)
+                self._db_conn.execute("DELETE FROM rate_limit_events WHERE key = ?", (key,))
+            self._db_conn.commit()
+        except sqlite3.OperationalError:
+            logger.exception("Erro ao resetar rate limiter SQLite")
+
+    def close(self) -> None:
+        """Fecha a ligação SQLite."""
+        if self._db_conn is not None:
+            try:
+                self._db_conn.close()
+            except Exception:
+                pass
+            self._db_conn = None
 
 
 rate_limiter = SlidingWindowRateLimiter()

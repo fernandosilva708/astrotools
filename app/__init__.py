@@ -176,6 +176,12 @@ def create_app(config_name=None):
     app.add_template_filter(format_local_datetime_filter, "localdt")
     db.init_app(app)
 
+    # Liga o rate limiter à mesma BD para protecção multi-worker
+    from app.security import rate_limiter
+
+    db_uri = app.config.get("SQLALCHEMY_DATABASE_URI", "")
+    rate_limiter.init_app(app, db_uri)
+
     with app.app_context():
         try:
             inspector = inspect(db.engine)
