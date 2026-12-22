@@ -99,10 +99,15 @@ def _observer(lat: float, lon: float, elev_m: float = 0.0):
     return earth + wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev_m)
 
 
-def _altitude_of(body, observer, time_obj) -> float:
-    """Devolve a altitude (graus) de um corpo para o observador num instante."""
+def _altitude_of(body, observer, time_obj):
+    """Devolve a altitude (graus) de um corpo para o observador.
+
+    Aceita ``Time`` escalar (devolve ``float``/``np.float64``) ou vector de
+    ``Time`` (devolve ``ndarray``), como exige o ``find_discrete`` do
+    Skyfield — que avalia a função indicadora com vectores de instantes.
+    """
     alt, _, _ = observer.at(time_obj).observe(body).apparent().altaz()
-    return float(alt.degrees)
+    return alt.degrees
 
 
 def _crossings(alt_func, t_start, t_end, threshold: float, step_minutes: float = 2.0) -> list:

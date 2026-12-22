@@ -79,3 +79,30 @@ def test_active_meteor_showers_july():
     names = {e["name"] for e in events}
     assert "Perseidas" in names  # 17 Jul – 24 Ago
     assert "Géminidas" not in names
+
+
+def test_crossings_accepts_vectorized_times(app):
+    """``find_discrete`` avalia a indicadora com vectores de ``Time``.
+
+    Regressão: ``_altitude_of`` forçava ``float()``, o que rebentava quando
+    o Skyfield passava um vector de instantes e a janela escura ficava vazia.
+    """
+    import numpy as np
+
+    from app.ephemeris.service import ts
+    from app.tonight.service import _crossings
+
+    # Ciclo diário com fase conhecida: dois cruzamentos de 0° estritamente
+    # interiores num intervalo de 24 horas (ascendente e descendente).
+    def daily_alt(t):
+        # Função que aceita escalar e vector (ufunc do numpy).
+        return 45.0 * np.cos((t.tt - 2461397.0) * 2.0 * np.pi)
+
+    with app.app_context():
+        t0 = ts.utc(2026, 12, 22, 0, 0)
+        t1 = t0 + 1.0
+        crossings = _crossings(daily_alt, t0, t1, 0.0)
+
+    assert len(crossings) >= 2
+    ups = [up for _, up in crossings]
+    assert True in ups and False in ups
