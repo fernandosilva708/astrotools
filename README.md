@@ -37,6 +37,60 @@
 
 ## 💻 Instalação em WSL 2 (Debian / PC de Desenvolvimento)
 
+### ⚡ Instalação Rápida (recomendada)
+
+O script `setup.sh` automatiza todo o processo (dependências APT, ASTAP, venv,
+lockfiles, migrações e catálogo base):
+
+```bash
+git clone https://github.com/fernandosilva708/astrotools.git
+cd astrotools
+chmod +x setup.sh
+./setup.sh
+```
+
+Após o setup, configure o `.env` criado (credenciais de admin e `SECRET_KEY`):
+
+```bash
+# Gerar uma SECRET_KEY forte
+python3 -c "import secrets; print(secrets.token_hex(32))"
+```
+
+Edite o `.env` e defina as variáveis do administrador (o `init-db.py` só cria o
+admin quando estas variáveis estão definidas):
+
+```env
+ADMIN_USERNAME=admin
+ADMIN_PASSWORD=A_sua_palavra_passe_forte
+ADMIN_EMAIL=admin@example.com
+```
+
+Crie o administrador e aplique o catálogo base:
+
+```bash
+source venv/bin/activate
+python scripts/init-db.py --seed
+```
+
+Arrancar e aceder no browser:
+
+```bash
+python run.py
+```
+
+Abra **http://localhost:5000** — o WSL 2 encaminha `localhost` automaticamente
+e o predefinição `HOST=127.0.0.1` é suficiente para uso local.
+
+> **Nota — Catálogo D80:** o repositório inclui a pasta `D80` (catálogo estelar,
+> ~1,3 GB). O `setup.sh` copia-a automaticamente para `/opt/astap/d80` se existir.
+> Se o clone for demasiado lento, pode clonar sem ela e copiar a pasta depois.
+>
+> **Nota — Versão do ASTAP:** o setup instala `astap-cli` via APT. Se precisar de
+> uma versão mais recente, instale o binário manual (CLI-2026.x) em
+> `/usr/local/bin/astap_cli` — a aplicação procura candidatos nesse caminho.
+
+Os passos manuais detalhados seguem abaixo, caso prefira controlar um a um.
+
 ### 1. Pré-requisitos no WSL Debian
 ```bash
 sudo apt update
