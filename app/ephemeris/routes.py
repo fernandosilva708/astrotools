@@ -7,6 +7,7 @@ from flask import Blueprint, jsonify, render_template, request
 from flask_login import login_required
 from skyfield.api import wgs84
 
+from app.decorators import admin_required
 from app.ephemeris.service import (
     PLANET_KEYS,
     EphemerisDataUnavailable,
@@ -171,8 +172,13 @@ def calculate_iss():
 
 @ephemeris_bp.route("/update_ephemeris", methods=["POST"])
 @login_required
+@admin_required
 def update_ephemeris():
-    """Atualiza ficheiros de efemérides, TLEs e dados orbitais de cometas."""
+    """Atualiza ficheiros de efemérides, TLEs e dados orbitais de cometas.
+
+    Restrito a administradores: sobrescreve ficheiros partilhados (kernel DE440,
+    TLE e dados MPC) e consome largura de banda/disco significativos.
+    """
     results: dict[str, bool] = {"ephem": False, "tle": False, "mpc": False}
     errors: dict[str, str] = {}
 

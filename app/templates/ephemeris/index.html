@@ -35,7 +35,9 @@
             </div>
             <button type="submit" data-i18n="eph_calculate">Calcular</button>
         </form>
+        {% if current_user.is_admin %}
         <button type="button" class="secondary outline" onclick="updateEphemeris()" data-i18n="eph_update_bsp">Atualizar Dados (.bsp)</button>
+        {% endif %}
     </article>
 
     <article>

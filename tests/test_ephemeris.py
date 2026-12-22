@@ -22,6 +22,19 @@ def auth_client(client, app):
     return client
 
 
+@pytest.fixture
+def admin_client(client, app):
+    """Fixture para fornecer um cliente autenticado com privilégios de admin."""
+    with app.app_context():
+        user = User(username="adminuser", email="admin@example.com", is_admin=True)
+        user.set_password("password123")
+        db.session.add(user)
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "adminuser", "password": "password123"})
+    return client
+
+
 def test_ephemeris_requires_login(client):
     """Verifica se o acesso às páginas requer autenticação."""
     response = client.get("/ephemeris/")
@@ -184,9 +197,9 @@ def test_ephemeris_calculate_iss_invalid_target(mock_get_iss, auth_client):
 @patch("app.ephemeris.routes.loader")
 @patch("app.ephemeris.routes.update_mpc_data", return_value=True)
 @patch("app.ephemeris.routes.update_de440_kernel")
-def test_update_ephemeris_local(mock_update_kernel, mock_mpc, mock_loader, auth_client):
+def test_update_ephemeris_local(mock_update_kernel, mock_mpc, mock_loader, admin_client):
     """O endpoint valida o kernel recebido antes de reportar sucesso."""
-    response = auth_client.post("/ephemeris/update_ephemeris")
+    response = admin_client.post("/ephemeris/update_ephemeris")
     assert response.status_code == 200
     data = response.get_json()
     assert data["status"] == "success"
@@ -194,3 +207,9 @@ def test_update_ephemeris_local(mock_update_kernel, mock_mpc, mock_loader, auth_
     assert data["results"]["tle"] is True
     assert data["results"]["mpc"] is True
     mock_update_kernel.assert_called_once_with(mock_loader)
+
+
+def test_update_ephemeris_requires_admin(auth_client):
+    """Utilizadores não-admin não podem atualizar os ficheiros partilhados de efemérides."""
+    response = auth_client.post("/ephemeris/update_ephemeris")
+    assert response.status_code == 403
