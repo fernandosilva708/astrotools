@@ -18,6 +18,231 @@
     </div>
 </section>
 
+{# ===== Painel "Esta Noite" ===== #}
+{% if tonight %}
+<section aria-label="Esta Noite">
+    <article>
+        <header style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+            <strong style="font-size: 1.2rem;">🔭 Esta Noite</strong>
+            <small>
+                📍 {{ tonight.location.name }}
+                ({{ tonight.location.lat }}, {{ tonight.location.lon }})
+                · 🌅 Nascer do Sol {{ tonight.sun.sunrise }}
+                · 🌇 Pôr do Sol {{ tonight.sun.sunset }}
+            </small>
+        </header>
+
+        {# Veredicto com semáforo #}
+        {% set v = tonight.verdict %}
+        {% set cores = {'green': '#2e7d32', 'yellow': '#f9a825', 'red': '#c62828'} %}
+        <div style="display: flex; align-items: center; gap: 0.75rem; margin: 0.5rem 0;">
+            <span role="img" aria-label="{{ v.label }}"
+                  style="display: inline-block; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: {{ cores.get(v.level, '#888') }}; flex-shrink: 0;"></span>
+            <div>
+                <strong>{{ v.label }}</strong>
+                <ul style="margin: 0.25rem 0 0 0; padding-left: 1.1rem; font-size: 0.85rem;">
+                    {% for razao in v.reasons %}
+                    <li>{{ razao }}</li>
+                    {% endfor %}
+                </ul>
+            </div>
+        </div>
+
+        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+            {# Janela escura #}
+            <div>
+                <small><strong>🌑 Escuridão astronómica (Sol &lt; −18°)</strong></small><br>
+                {% if tonight.dark.start != '—' %}
+                    <strong>{{ tonight.dark.start }} – {{ tonight.dark.end }}</strong>
+                    ({{ tonight.dark.hours }} horas)
+                    {% if tonight.dark.countdown_minutes is not none %}
+                        <br><small>Começa em
+                        {{ (tonight.dark.countdown_minutes // 60) }}h
+                        {{ (tonight.dark.countdown_minutes % 60) }}min</small>
+                    {% endif %}
+                {% else %}
+                    <small>Sem janela escura nas próximas 24 horas.</small>
+                {% endif %}
+            </div>
+
+            {# Lua #}
+            <div>
+                <small><strong>🌗 Lua</strong></small><br>
+                <strong>{{ tonight.moon.phase_name }}</strong>
+                — {{ tonight.moon.illumination }}% iluminada
+                <br><small>
+                    Idade: {{ tonight.moon.age_days }} dias
+                    · Nascer: {{ tonight.moon.rise }}
+                    · Pôr: {{ tonight.moon.set }}
+                    {% if tonight.moon.up_during_dark %}
+                        · <em>acima do horizonte durante a noite</em>
+                    {% endif %}
+                </small>
+            </div>
+
+            {# Meteorologia #}
+            <div>
+                <small><strong>☁️ Meteorologia</strong></small><br>
+                <strong>{{ tonight.weather.status }}</strong>
+                {% if tonight.weather.avg_clouds is not none %}
+                    — nuvens média {{ tonight.weather.avg_clouds }}%
+                {% endif %}
+                <br><small>Fonte: {{ tonight.weather.source }}</small>
+            </div>
+
+            {# Progresso Messier #}
+            <div>
+                <small><strong>🏆 Progresso Messier</strong></small><br>
+                <strong>{{ tonight.messier_progress.photographed }}/{{ tonight.messier_progress.total }}</strong>
+                fotografados ({{ tonight.messier_progress.pct }}%)
+                <br><progress value="{{ tonight.messier_progress.photographed }}"
+                              max="{{ tonight.messier_progress.total }}" style="width: 100%;"></progress>
+            </div>
+        </div>
+
+        {# Previsão horária #}
+        {% if tonight.weather.hourly %}
+        <details style="margin-top: 0.5rem;">
+            <summary>Previsão horária detalhada ({{ tonight.weather.hourly|length }} horas)</summary>
+            <div style="overflow-x: auto;">
+                <table role="grid" style="font-size: 0.8rem; min-width: 640px;">
+                    <thead>
+                        <tr>
+                            <th>Hora</th><th>Nuvens</th><th>Temp.</th><th>Humidade</th>
+                            <th>Vento</th><th>Seeing</th><th>Transparência</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for h in tonight.weather.hourly %}
+                        <tr>
+                            <td>{{ h.time }}</td>
+                            <td>{{ h.clouds }}%</td>
+                            <td>{{ h.temp }}</td>
+                            <td>{{ h.humidity }}</td>
+                            <td>{{ h.wind }}</td>
+                            <td>{{ h.seeing }}</td>
+                            <td>{{ h.transparency }}</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </details>
+        {% endif %}
+    </article>
+</section>
+
+{# ===== Objetivos esta noite ===== #}
+<section aria-label="Objetivos esta noite">
+    <h3>
+        🎯 Objetivos observáveis na janela escura
+        <small>({{ tonight.targets|selectattr('photographable')|list|length }} fotografáveis
+        com o Seestar)</small>
+    </h3>
+    {% if tonight.targets %}
+    <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));">
+        {% for t in tonight.targets %}
+        <article style="padding: 0.6rem; {% if t.photographed %}border-left: 4px solid #2e7d32;{% endif %}">
+            <header style="display: flex; justify-content: space-between; align-items: start; gap: 0.3rem;">
+                <strong>{{ '🪐 ' if t.is_planet else '' }}{{ t.name }}</strong>
+                {% if t.photographed %}
+                    <small title="Já fotografado" style="color: #2e7d32;">✔</small>
+                {% endif %}
+            </header>
+            <small>
+                {% if t.is_planet %}
+                    Planeta
+                {% elif t.class == 'olho_nu' %}
+                    👁 Olho nu
+                {% elif t.class == 'binoculos' %}
+                    🔭 Binóculos
+                {% elif t.class == 'telescopio' %}
+                    🔭 Telescópio
+                {% else %}
+                    Magnitude desconhecida
+                {% endif %}
+                {% if t.photographable and not t.is_planet %} · 📷 Fotografável{% endif %}
+            </small><br>
+            <small>
+                {% if t.magnitude is not none %}Mag {{ t.magnitude }}{% if t.size_arcmin %} · {{ t.size_arcmin }}'{% endif %} · {% endif %}
+                Alt. agora {{ t.alt_now }}° (Az {{ t.az_now }}°)<br>
+                Alt. máx. <strong>{{ t.max_alt }}°</strong> · Culmina às <strong>{{ t.culmination }}</strong>
+            </small>
+            {% if t.chart %}
+            {% set n = t.chart|length - 1 %}
+            <svg viewBox="0 0 200 62" style="width: 100%; height: 42px; margin-top: 0.3rem;" role="img"
+                 aria-label="Gráfico de altitude de {{ t.name }} ao longo da noite">
+                <line x1="0" y1="55" x2="200" y2="55" stroke="currentColor" stroke-width="0.5" opacity="0.5"/>
+                <polyline fill="none" stroke="#4fc3f7" stroke-width="1.5" points="{% for pt in t.chart %}{{ (loop.index0 * 200 / (n if n > 0 else 1))|round(1) }},{{ (55 - pt[1] / 90 * 50)|round(1) }} {% endfor %}"/>
+            </svg>
+            {% endif %}
+        </article>
+        {% endfor %}
+    </div>
+    {% else %}
+    <p>Nenhum objetivo acima de 10° de altitude na janela escura.</p>
+    {% endif %}
+</section>
+
+{# ===== ISS + Eventos ===== #}
+<div class="grid" style="grid-template-columns: 1fr 1fr;">
+    <section>
+        <article>
+            <header>🛰 Passes da ISS (acima de 10°)</header>
+            {% if tonight.iss_passes %}
+            <table role="grid" style="font-size: 0.85rem;">
+                <thead>
+                    <tr><th>Início</th><th>Fim</th><th>Alt. máx.</th><th>Mag. máx.</th><th>Direção</th><th>Duração</th></tr>
+                </thead>
+                <tbody>
+                    {% for p in tonight.iss_passes %}
+                    <tr>
+                        <td><strong>{{ p.start }}</strong></td>
+                        <td>{{ p.end }}</td>
+                        <td>{{ p.max_alt }}°</td>
+                        <td>{{ p.max_magnitude if p.max_magnitude is not none else '—' }}</td>
+                        <td>{{ p.direction }}</td>
+                        <td>{{ p.duration_min }} min</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+            {% else %}
+            <small>Nenhum passe da ISS visível esta noite.</small>
+            {% endif %}
+        </article>
+    </section>
+
+    <section>
+        <article>
+            <header>⚠️ Eventos e alertas</header>
+            {% if tonight.events %}
+            <ul style="margin: 0; font-size: 0.9rem;">
+                {% for ev in tonight.events %}
+                <li>
+                    <strong>{{ ev.name }}</strong>
+                    {% if ev.type == 'chuva_meteoros' %}
+                        — pico a {{ ev.peak }}, ZHR ~{{ ev.zhr }}
+                    {% endif %}
+                </li>
+                {% endfor %}
+            </ul>
+            {% else %}
+            <small>Sem eventos destacados esta noite.</small>
+            {% endif %}
+        </article>
+    </section>
+</div>
+{% else %}
+{# Estado de erro / efemérides indisponíveis #}
+<section>
+    <article>
+        <header>🔭 Esta Noite</header>
+        <p>{{ tonight_error or 'Painel indisponível.' }}</p>
+    </article>
+</section>
+{% endif %}
+
 <div class="grid">
     <!-- Estatísticas Rápidas -->
     <article>
@@ -31,19 +256,9 @@
         <small data-i18n="dash_obs_recorded">Registos no diário</small>
     </article>
     <article>
-        <h5 data-i18n="dash_visible_now">Visíveis Agora</h5>
-        {% if visible_now %}
-            <ul style="margin: 0; font-size: 0.9rem;">
-                {% for obj in visible_now[:3] %}
-                    <li><strong>{{ obj.name }}</strong> (Alt: {{ obj.alt }})</li>
-                {% endfor %}
-            </ul>
-            <footer style="margin-top: 0.5rem; padding: 0.5rem 0 0 0;">
-                <a href="{{ url_for('planner.index') }}" style="font-size: 0.8rem;" data-i18n="nav_planner">Ver Planeador Completo</a>
-            </footer>
-        {% else %}
-            <small data-i18n="dash_no_objects">Nenhum objeto brilhante acima de 10°</small>
-        {% endif %}
+        <h5>Localização</h5>
+        <div style="font-size: 1.1rem; font-weight: bold;">{{ location_name }}</div>
+        <small>Usada para cálculos de visibilidade</small>
     </article>
 </div>
 

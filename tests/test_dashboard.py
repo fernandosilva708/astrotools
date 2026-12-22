@@ -1,17 +1,79 @@
 # SPDX-License-Identifier: GPL-2.0-only
+from unittest.mock import patch
+
 from app import db
 from app.models import GalleryImage, Location, Observation, User
 
 
-def test_dashboard_requires_login(client):
-    """Testa se o acesso ao dashboard exige autenticação prévia."""
-    resp = client.get("/")
-    assert resp.status_code == 302
-    assert "/auth/login" in resp.headers.get("Location", "")
+def _fake_tonight() -> dict:
+    """Payload mínimo idêntico à estrutura de ``build_tonight`` para testes."""
+    return {
+        "version": 1,
+        "generated_at": "2026-12-22T20:00:00+00:00",
+        "location": {"name": "Observatório Porto", "lat": 41.1579, "lon": -8.6291},
+        "dark": {"start": "18:54", "end": "06:16", "hours": 11.36, "countdown_minutes": 90},
+        "sun": {"sunrise": "07:56", "sunset": "17:13"},
+        "moon": {
+            "phase_name": "Gibosa Minguante",
+            "illumination": 98,
+            "age_days": 17.7,
+            "rise": "—",
+            "set": "—",
+            "up_during_dark": True,
+        },
+        "verdict": {
+            "level": "green",
+            "label": "Noite propícia",
+            "reasons": ["11.4 horas de escuridão astronómica."],
+        },
+        "weather": {
+            "hourly": [
+                {
+                    "time": "21:00",
+                    "clouds": 10,
+                    "temp": "8°C",
+                    "humidity": "70%",
+                    "wind": "12 km/h",
+                    "seeing": "Bom",
+                    "transparency": "Excelente",
+                }
+            ],
+            "avg_clouds": 20,
+            "status": "Céu propício",
+            "source": "Open-Meteo",
+        },
+        "targets": [
+            {
+                "name": "M42",
+                "is_planet": False,
+                "magnitude": 4.0,
+                "size_arcmin": 85.0,
+                "class": "olho_nu",
+                "photographable": True,
+                "alt_now": 45.0,
+                "az_now": 180.0,
+                "max_alt": 60.0,
+                "culmination": "23:30",
+                "chart": [[0, 30.0], [15, 45.0], [30, 60.0]],
+                "photographed": True,
+            }
+        ],
+        "iss_passes": [
+            {
+                "start": "01:33",
+                "end": "01:38",
+                "max_alt": 16.4,
+                "max_magnitude": -0.7,
+                "direction": "S → E",
+                "duration_min": 4,
+            }
+        ],
+        "events": [{"type": "chuva_meteoros", "name": "Úrsidas", "peak": "22 Dez", "zhr": 10}],
+        "messier_progress": {"photographed": 5, "total": 110, "pct": 4.5},
+    }
 
 
-def test_dashboard_authenticated_content(client, app):
-    """Testa o carregamento dos resumos de dados e localização no dashboard."""
+def _make_user_with_location(app) -> None:
     with app.app_context():
         u = User(username="dash_user", email="dash@example.com")
         u.set_password("pass123")
@@ -36,8 +98,50 @@ def test_dashboard_authenticated_content(client, app):
         db.session.add_all([img, obs])
         db.session.commit()
 
-    client.post("/auth/login", data={"username": "dash_user", "password": "pass123"})
+
+def test_dashboard_requires_login(client):
+    """Testa se o acesso ao dashboard exige autenticação prévia."""
     resp = client.get("/")
+    assert resp.status_code == 302
+    assert "/auth/login" in resp.headers.get("Location", "")
+
+
+def test_dashboard_authenticated_content(client, app):
+    """Testa o carregamento dos resumos de dados e localização no dashboard."""
+    _make_user_with_location(app)
+    client.post("/auth/login", data={"username": "dash_user", "password": "pass123"})
+
+    with patch("app.tonight.service.build_tonight", return_value=_fake_tonight()):
+        resp = client.get("/")
     assert resp.status_code == 200
     assert b"Lua Crescente" in resp.data
     assert b"Jupiter" in resp.data
+
+
+def test_dashboard_tonight_panel(client, app):
+    """O painel 'Esta Noite' apresenta veredicto, janela escura, Lua e alvos."""
+    _make_user_with_location(app)
+    client.post("/auth/login", data={"username": "dash_user", "password": "pass123"})
+
+    with patch("app.tonight.service.build_tonight", return_value=_fake_tonight()):
+        resp = client.get("/")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert "Esta Noite" in body
+    assert "Noite propícia" in body
+    assert "18:54" in body  # início da janela escura
+    assert "Gibosa Minguante" in body
+    assert "M42" in body
+    assert "Úrsidas" in body
+    assert "5/110" in body
+
+
+def test_dashboard_tonight_error_fallback(client, app):
+    """Sem dados de efemérides o dashboard mostra mensagem de erro, não rebenta."""
+    _make_user_with_location(app)
+    client.post("/auth/login", data={"username": "dash_user", "password": "pass123"})
+
+    with patch("app.tonight.service.build_tonight", side_effect=RuntimeError("boom")):
+        resp = client.get("/")
+    assert resp.status_code == 200
+    assert "Não foi possível calcular" in resp.data.decode()

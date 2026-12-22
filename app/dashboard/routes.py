@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import logging
+
 from flask import Blueprint, render_template
 from flask_login import current_user, login_required
-from skyfield.api import Star, wgs84
 
 from app.backup.routes import get_backup_status
-from app.catalog import CATALOG
-from app.ephemeris.service import EphemerisDataUnavailable, earth, ts
+from app.ephemeris.service import EphemerisDataUnavailable
 from app.models import GalleryImage, Observation
+from app.timezone_utils import get_zoneinfo
 from app.utils import LocationService
+
+logger = logging.getLogger(__name__)
 
 dashboard_bp = Blueprint("dashboard", __name__)
 
@@ -15,7 +18,7 @@ dashboard_bp = Blueprint("dashboard", __name__)
 @dashboard_bp.route("/")
 @login_required
 def index():
-    """Apresenta o painel principal com resumo do diário, galeria, backup e objetos visíveis."""
+    """Apresenta o painel principal com o agregado "Esta Noite" e resumos do utilizador."""
     # Estatísticas e dados globais do utilizador autenticado
     image_count = GalleryImage.query.filter_by(user_id=current_user.id).count()
     images_no_backup = GalleryImage.query.filter_by(
@@ -37,24 +40,28 @@ def index():
         .all()
     )
 
-    # Determinação dos objetos visíveis em tempo real com base na localização do utilizador
-    visible_now = []
+    # Painel "Esta Noite": efemérides + meteorologia + ISS para a localização atual.
+    loc = LocationService.get_current_location()
+    tonight = None
+    tonight_error = None
     try:
-        loc = LocationService.get_current_location()
-        if loc is None:
-            raise EphemerisDataUnavailable("Localização indisponível.")
-        observer = earth + wgs84.latlon(
-            latitude_degrees=loc.latitude, longitude_degrees=loc.longitude
-        )
-        now_ts = ts.now()
+        from app.tonight.service import build_tonight
 
-        for obj in CATALOG[:5]:  # Otimização: processar apenas os primeiros 5 alvos no dashboard
-            star = Star(ra_hours=obj["ra"], dec_degrees=obj["dec"])
-            alt, _, _ = observer.at(now_ts).observe(star).apparent().altaz()
-            if alt.degrees > 10:
-                visible_now.append({"name": obj["name"], "alt": f"{alt.degrees:.1f}°"})
+        tonight = build_tonight(
+            loc.latitude,
+            loc.longitude,
+            loc.name,
+            elev_m=float(getattr(loc, "elevation", 0) or 0),
+            local_tz=get_zoneinfo(getattr(loc, "timezone", None)),
+        )
     except EphemerisDataUnavailable:
-        visible_now = []
+        tonight_error = (
+            "Os dados de efemérides (kernel DE440) ainda não estão disponíveis. "
+            "Volte mais tarde ou contacte o administrador."
+        )
+    except Exception:
+        logger.exception("Falha ao construir o painel 'Esta Noite' no dashboard.")
+        tonight_error = "Não foi possível calcular o painel 'Esta Noite'."
 
     return render_template(
         "dashboard/index.html",
@@ -63,6 +70,8 @@ def index():
         obs_count=obs_count,
         recent_images=recent_images,
         recent_observations=recent_observations,
-        visible_now=visible_now,
         backup_status=get_backup_status(),
+        tonight=tonight,
+        tonight_error=tonight_error,
+        location_name=loc.name,
     )
