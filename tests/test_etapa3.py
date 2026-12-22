@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -104,16 +105,29 @@ def test_backup_status_survives_across_app_instances(tmp_path, monkeypatch):
         src.mkdir()
         img_file = src / "foto.jpg"
         img_file.write_bytes(b"img")
-        img = GalleryImage(filename="foto.jpg", filepath=str(img_file), user_id=user.id)
+        img = GalleryImage(
+            filename="foto.jpg",
+            filepath=str(img_file),
+            user_id=user.id,
+            file_size=3,
+            upload_status="pending",
+        )
         db.session.add(img)
         db.session.commit()
 
-        ok_proc = SimpleNamespace(returncode=0, stdout="", stderr="")
-        with patch("app.backup.routes.subprocess.run", return_value=ok_proc):
-            BackgroundJobService.acquire(
-                job_type="backup", resource_key=BACKUP_JOB_KEY, user_id=user.id
-            )
-            run_rclone_task(app1.app_context(), "remote:astro", str(src))
+        app1.config["RCLONE_REMOTE"] = "onedrive:astro"
+        app1.config["RCLONE_PATH"] = str(src)
+
+        lsjson = json.dumps([{"Name": "foto.jpg", "Size": 3, "IsDir": False}])
+
+        def fake_run(cmd, **kwargs):
+            if cmd[1] == "copy":
+                return SimpleNamespace(returncode=0, stdout="", stderr="")
+            return SimpleNamespace(returncode=0, stdout=lsjson, stderr="")
+
+        with patch("app.backup.sync.subprocess.run", side_effect=fake_run):
+            # run_rclone_task -> run_phase_b adquire o lock por iniciativa própria.
+            run_rclone_task(app1.app_context(), "cli", user.id)
 
     # Segundo "worker" com nova app lê o mesmo estado da BD
     app2 = create_app("testing")
@@ -471,3 +485,16 @@ def test_alembic_upgrade_head_etapa3(monkeypatch):
             assert insp.has_table("external_cache")
             gallery_cols = {c["name"] for c in insp.get_columns("gallery_images")}
             assert "thumb_path" not in gallery_cols
+            # Pipeline de cópia em duas fases (migração d4e5f6a7b8c9)
+            assert insp.has_table("backup_sessions")
+            assert {
+                "sha256",
+                "file_size",
+                "file_mtime",
+                "upload_status",
+                "upload_session_id",
+                "remote_path",
+                "uploaded_at",
+                "verified_at",
+                "purged_at",
+            } <= gallery_cols

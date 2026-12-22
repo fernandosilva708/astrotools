@@ -2,6 +2,7 @@
 """Testes de regressão da Etapa 2: efemérides, galeria, segurança e tempo."""
 
 import importlib
+import json
 import math
 import subprocess
 from datetime import UTC, datetime, timedelta
@@ -14,7 +15,12 @@ import pytest
 
 from app import db, get_runtime_config
 from app.astrometry.services import AstapPlateSolver
-from app.backup.routes import get_backup_status, run_rclone_task, run_seestar_usb_task
+from app.backup.routes import (
+    get_backup_status,
+    get_seestar_usb_status,
+    run_rclone_task,
+    run_seestar_usb_task,
+)
 from app.gallery.ingest import ingest_seestar_folder
 from app.models import AppConfig, GalleryImage, Location, Observation, User
 from app.timezone_utils import (
@@ -247,17 +253,28 @@ def test_seestar_usb_failed_commit_keeps_originals(app, tmp_path):
     upload_dir = tmp_path / "gallery"
     upload_dir.mkdir()
 
+    # Falha apenas no commit do lote da USB (1.ª chamada); os commits
+    # subsequentes (ex.: persistência do estado do job) passam em frente.
+    calls = {"n": 0}
+
+    def flaky_commit():
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("falha commit")
+        # db.session() devolve a Session real do contexto corrente.
+        return db.session().commit()
+
     with (
         patch("app.backup.routes.detect_seestar_usb", return_value=(str(mount), False)),
         patch("app.backup.routes.get_gallery_upload_dir", return_value=upload_dir),
-        patch("app.backup.routes.db.session.commit", side_effect=RuntimeError("falha commit")),
+        patch("app.backup.routes.db.session.commit", side_effect=flaky_commit),
     ):
         run_seestar_usb_task(app.app_context(), user.id)
 
     assert original.exists()
     assert not (upload_dir / "M31.jpg").exists()
     assert GalleryImage.query.filter_by(user_id=user.id).count() == 0
-    assert "Falha interna" in get_backup_status.__globals__["seestar_usb_status"]["last_result"]
+    assert "Falha interna" in get_seestar_usb_status()["last_result"]
 
 
 def test_seestar_usb_success_copies_then_deletes(app, tmp_path):
@@ -609,8 +626,20 @@ def test_planner_chart_labels_use_location_timezone(app, client):
 
 
 # ---------------------------------------------------------------------------
-# M-06: backup_status atualizado após cópia rclone bem-sucedida
+# M-06: upload_status/backup_status atualizados após Fase B verificada (lsjson)
 # ---------------------------------------------------------------------------
+def _fake_rclone_run(lsjson_entries, copy_rc=0):
+    """Simula ``rclone copy`` + ``rclone lsjson`` para a Fase B do pipeline."""
+    payload = json.dumps(lsjson_entries)
+
+    def fake_run(cmd, **kwargs):
+        if cmd[1] == "copy":
+            return SimpleNamespace(returncode=copy_rc, stderr="erro simulado", stdout="")
+        return SimpleNamespace(returncode=0, stderr="", stdout=payload)
+
+    return fake_run
+
+
 def test_rclone_success_marks_only_backed_up_images(app, tmp_path):
     user = _create_user("backup_ok")
     upload_dir = tmp_path / "gallery"
@@ -620,22 +649,39 @@ def test_rclone_success_marks_only_backed_up_images(app, tmp_path):
     inside_file.write_bytes(b"a")
     outside_file.write_bytes(b"b")
     inside = GalleryImage(
-        filename="dentro.jpg", filepath=str(inside_file), user_id=user.id, backup_status=False
+        filename="dentro.jpg",
+        filepath=str(inside_file),
+        user_id=user.id,
+        backup_status=False,
+        file_size=1,
+        upload_status="pending",
     )
     outside = GalleryImage(
-        filename="fora.jpg", filepath=str(outside_file), user_id=user.id, backup_status=False
+        filename="fora.jpg",
+        filepath=str(outside_file),
+        user_id=user.id,
+        backup_status=False,
+        file_size=1,
+        upload_status="pending",
     )
     db.session.add_all([inside, outside])
     db.session.commit()
 
-    result = SimpleNamespace(returncode=0, stderr="", stdout="")
-    with patch("app.backup.routes.subprocess.run", return_value=result):
-        run_rclone_task(app.app_context(), "remote:destino", str(upload_dir))
+    app.config["RCLONE_REMOTE"] = "onedrive:destino"
+    app.config["RCLONE_PATH"] = str(upload_dir)
+
+    fake_run = _fake_rclone_run([{"Name": "dentro.jpg", "Size": 1, "IsDir": False}])
+    with patch("app.backup.sync.subprocess.run", side_effect=fake_run):
+        run_rclone_task(app.app_context(), "ui", user.id)
 
     stored_inside = db.session.get(GalleryImage, inside.id)
     stored_outside = db.session.get(GalleryImage, outside.id)
     assert stored_inside is not None and stored_inside.backup_status is True
+    assert stored_inside.upload_status == "uploaded"
+    assert stored_inside.verified_at is not None
+    # O ficheiro fora de RCLONE_PATH nunca é marcado (só há verificação remota).
     assert stored_outside is not None and stored_outside.backup_status is False
+    assert stored_outside.upload_status == "pending"
     status = get_backup_status()
     assert status["running"] is False
     assert "Sucesso" in status["last_result"]
@@ -648,23 +694,32 @@ def test_rclone_failure_and_timeout_do_not_mark_backup(app, tmp_path):
     file_path = upload_dir / "a.jpg"
     file_path.write_bytes(b"a")
     image = GalleryImage(
-        filename="a.jpg", filepath=str(file_path), user_id=user.id, backup_status=False
+        filename="a.jpg",
+        filepath=str(file_path),
+        user_id=user.id,
+        backup_status=False,
+        file_size=1,
+        upload_status="pending",
     )
     db.session.add(image)
     db.session.commit()
 
+    app.config["RCLONE_REMOTE"] = "onedrive:destino"
+    app.config["RCLONE_PATH"] = str(upload_dir)
+
     failed = SimpleNamespace(returncode=1, stderr="erro de rede", stdout="")
-    with patch("app.backup.routes.subprocess.run", return_value=failed):
-        run_rclone_task(app.app_context(), "remote:destino", str(upload_dir))
+    with patch("app.backup.sync.subprocess.run", return_value=failed):
+        run_rclone_task(app.app_context(), "ui", user.id)
     stored_image = db.session.get(GalleryImage, image.id)
     assert stored_image is not None and stored_image.backup_status is False
+    assert stored_image.upload_status == "pending"
     assert "Erro" in get_backup_status()["last_result"]
 
     with patch(
-        "app.backup.routes.subprocess.run",
+        "app.backup.sync.subprocess.run",
         side_effect=subprocess.TimeoutExpired(["rclone"], 3600),
     ):
-        run_rclone_task(app.app_context(), "remote:destino", str(upload_dir))
+        run_rclone_task(app.app_context(), "ui", user.id)
     stored_image = db.session.get(GalleryImage, image.id)
     assert stored_image is not None and stored_image.backup_status is False
     assert "tempo limite" in get_backup_status()["last_result"]
