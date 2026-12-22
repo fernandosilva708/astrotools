@@ -6,6 +6,7 @@ from hashlib import sha256
 
 from cryptography.fernet import Fernet
 from flask_login import UserMixin
+from sqlalchemy import text as sa_text
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from app import db, login_manager
@@ -140,10 +141,59 @@ class User(UserMixin, db.Model):
         return f"<User {self.username}>"
 
 
+class BackupSession(db.Model):
+    """Regista cada execução da Fase B do pipeline de cópia (rclone) para auditoria.
+
+    Partilhado entre o botão da UI e o systemd timer (``scripts/backup-sync.py``),
+    que competem pelo mesmo lock atómico em ``background_jobs``.
+    """
+
+    __tablename__ = "backup_sessions"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="SET NULL"), nullable=True, index=True
+    )
+    started_at = db.Column(db.DateTime, default=utc_now, nullable=False, index=True)
+    finished_at = db.Column(db.DateTime, nullable=True)
+    # running | completed | partial | failed | timeout
+    status = db.Column(db.String(16), nullable=False, default="running", index=True)
+    # ui | timer | cli
+    triggered_by = db.Column(db.String(16), nullable=False, default="ui")
+    source_path = db.Column(db.String(512), nullable=True)
+    remote_dest = db.Column(db.String(512), nullable=True)
+    total_files = db.Column(db.Integer, nullable=False, default=0)
+    total_bytes = db.Column(db.BigInteger, nullable=False, default=0)
+    copied_files = db.Column(db.Integer, nullable=False, default=0)
+    copied_bytes = db.Column(db.BigInteger, nullable=False, default=0)
+    verified_files = db.Column(db.Integer, nullable=False, default=0)
+    rclone_exit_code = db.Column(db.Integer, nullable=True)
+    error_sample = db.Column(db.Text, nullable=True)
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    def __repr__(self):
+        return f"<BackupSession #{self.id} [{self.status}] {self.triggered_by}>"
+
+
 class GalleryImage(db.Model):
     """Regista astrofotografias guardadas no sistema."""
 
     __tablename__ = "gallery_images"
+
+    # Deduplicação por conteúdo: um mesmo ficheiro (sha256) nunca é importado
+    # duas vezes para o mesmo utilizador (I3). O índice é parcial para não
+    # bloquear linhas antigas sem hash calculado.
+    __table_args__ = (
+        db.Index(
+            "uq_gallery_images_user_sha256",
+            "user_id",
+            "sha256",
+            unique=True,
+            sqlite_where=sa_text("sha256 IS NOT NULL"),
+        ),
+    )
 
     id = db.Column(db.Integer, primary_key=True)
     filename = db.Column(db.String(256), nullable=False)
@@ -167,6 +217,25 @@ class GalleryImage(db.Model):
 
     # Estado de sincronização com o serviço externo rclone
     backup_status = db.Column(db.Boolean, default=False, index=True)
+
+    # Pipeline de cópia em duas fases (Seestar -> Pi -> OneDrive).
+    # ``upload_status`` é a fonte de verdade: pending -> uploaded -> purged.
+    # ``backup_status`` continua a ser escrito em simultâneo por compatibilidade
+    # com os filtros existentes (galeria/dashboard), mas é derivado destes estados.
+    sha256 = db.Column(db.String(64), nullable=True)
+    file_size = db.Column(db.BigInteger, nullable=True)
+    file_mtime = db.Column(db.DateTime, nullable=True)
+    upload_status = db.Column(db.String(16), nullable=False, default="pending", index=True)
+    upload_session_id = db.Column(
+        db.Integer,
+        db.ForeignKey("backup_sessions.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    remote_path = db.Column(db.String(512), nullable=True)
+    uploaded_at = db.Column(db.DateTime, nullable=True)
+    verified_at = db.Column(db.DateTime, nullable=True)
+    purged_at = db.Column(db.DateTime, nullable=True)
 
     # Relação opcional com um registo no diário de observações
     observation_id = db.Column(
