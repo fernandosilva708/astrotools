@@ -45,6 +45,9 @@ jobs:
           flask db heads
           test "$(flask db heads | wc -l)" -eq 1
 
+      - name: Pré-descarregar kernel de efemérides (de440.bsp)
+        run: python scripts/download_ephemeris.py
+
       - name: Executar suite de testes offline (Pytest)
         env:
           APP_ENV: testing
