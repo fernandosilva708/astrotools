@@ -346,7 +346,8 @@ def test_ephemeris_tle_and_mpc_cache_respect_ttl(tmp_path, monkeypatch):
 
 
 def test_seestar_endpoints_integrated_and_generic_error(app, client):
-    _create_user("seestar_user")
+    # As operações Seestar controlam hardware físico: exigem privilégios de admin.
+    _create_user("seestar_user", is_admin=True)
     _login(client, "seestar_user")
 
     with (
@@ -377,6 +378,22 @@ def test_seestar_endpoints_integrated_and_generic_error(app, client):
         )
     assert act.status_code == 200
     assert act.get_json()["ok"] is True
+
+
+def test_seestar_and_backup_endpoints_require_admin(app, client):
+    """Utilizadores não-admin não podem disparar backup nem controlar o telescópio."""
+    _create_user("plain_user", is_admin=False)
+    _login(client, "plain_user")
+
+    with patch(
+        "app.backup.routes.get_runtime_config",
+        side_effect=lambda k, d=None: "192.168.1.50" if k == "SEESTAR_HOST" else d,
+    ):
+        status = client.get("/backup/seestar/status")
+        action = client.post("/backup/seestar/action", json={"action": "park"})
+
+    assert status.status_code == 403
+    assert action.status_code == 403
 
 
 def test_generic_error_messages_do_not_leak_exceptions(app, client):

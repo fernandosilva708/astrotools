@@ -22,7 +22,7 @@ def index():
 def proxy():
     """Encaminha pedidos para o Telescopius com tratamento de erros centralizado."""
     base_url = get_runtime_config("TELESCOPIUS_BASE_URL", "https://telescopius.com")
-    if not _is_safe_url(base_url):
+    if not isinstance(base_url, str) or not _is_safe_url(base_url):
         logger.warning("Tentativa de SSRF via TELESCOPIUS_BASE_URL bloqueada.")
         return Response("Configuração TELESCOPIUS_BASE_URL não permitida.", status=502)
 

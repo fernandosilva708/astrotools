@@ -164,6 +164,12 @@ def create_app(config_name=None):
     app = Flask(__name__)
     app.config.from_object(config_class)
 
+    # Endurecimento dos cookies de sessão (Secure apenas quando relevante, para não
+    # quebrar desenvolvimento local sobre HTTP plano).
+    app.config.setdefault("SESSION_COOKIE_HTTPONLY", True)
+    app.config.setdefault("SESSION_COOKIE_SAMESITE", "Lax")
+    app.config.setdefault("SESSION_COOKIE_SECURE", os.getenv("SESSION_COOKIE_SECURE", "0") == "1")
+
     # Reavalia a SECRET_KEY no momento da criação da aplicação, garantindo que
     # alterações de ambiente (incluindo as carregadas do .env) são respeitadas.
     app.config["SECRET_KEY"] = os.getenv("SECRET_KEY", app.config.get("SECRET_KEY"))
@@ -254,5 +260,17 @@ def create_app(config_name=None):
 
     # Registo de páginas semânticas de erro
     register_error_handlers(app)
+
+    @app.after_request
+    def set_security_headers(response):
+        """Adiciona headers de segurança base a todas as respostas."""
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        if request.is_secure:
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
+            )
+        return response
 
     return app

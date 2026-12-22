@@ -20,6 +20,7 @@ from flask import (
 from flask_login import current_user, login_required
 
 from app import db, get_runtime_config
+from app.decorators import admin_required
 from app.gallery.ingest import (
     SEESTAR_EXTENSIONS,
     _remove_original_safely,
@@ -492,6 +493,7 @@ def index():
 
 @backup_bp.route("/run", methods=["POST"])
 @login_required
+@admin_required
 def run_backup():
     """Inicia a cópia de segurança em segundo plano com lock atómico persistente."""
     remote = get_runtime_config("RCLONE_REMOTE", "") or ""
@@ -534,6 +536,7 @@ def run_backup():
 
 @backup_bp.route("/seestar-usb/run", methods=["POST"])
 @login_required
+@admin_required
 def run_seestar_usb():
     """Inicia a ligação e transferência do Seestar USB com lock atómico persistente."""
     job = BackgroundJobService.acquire(
@@ -562,12 +565,10 @@ def run_seestar_usb():
 
 @backup_bp.route("/seestar/status")
 @login_required
+@admin_required
 def seestar_remote_status():
     """Consulta o estado Alpaca/REST do telescópio Seestar configurado."""
-    host = (
-        get_runtime_config("SEESTAR_HOST", "")
-        or current_app.config.get("SEESTAR_HOST", "")
-    )
+    host = get_runtime_config("SEESTAR_HOST", "") or current_app.config.get("SEESTAR_HOST", "")
     if not host:
         return jsonify({"connected": False, "error": "SEESTAR_HOST não configurado."}), 400
     try:
@@ -585,13 +586,11 @@ def seestar_remote_status():
 
 @backup_bp.route("/seestar/action", methods=["POST"])
 @login_required
+@admin_required
 def seestar_remote_action():
     """Executa uma acção remota Alpaca/REST (park/abort/slew/capture) no Seestar."""
     data = request.get_json(silent=True) or request.form or {}
-    host = (
-        get_runtime_config("SEESTAR_HOST", "")
-        or current_app.config.get("SEESTAR_HOST", "")
-    )
+    host = get_runtime_config("SEESTAR_HOST", "") or current_app.config.get("SEESTAR_HOST", "")
     action = str(data.get("action", "")).strip().lower()
     if not host:
         return jsonify({"ok": False, "error": "SEESTAR_HOST não configurado."}), 400

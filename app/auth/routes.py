@@ -53,6 +53,19 @@ def login():
 
         limit = int(current_app.config.get("AUTH_RATE_LIMIT_LOGIN", 10))
         window = int(current_app.config.get("AUTH_RATE_LIMIT_WINDOW_SECONDS", 300))
+        # Limite global por IP (todos os usernames) + limite por (IP, utilizador),
+        # para impedir que um atacante varie usernames desde a mesma origem.
+        allowed_ip, retry_ip = rate_limiter.check(
+            _client_rate_key("login_ip"), limit=limit * 3, window_seconds=window
+        )
+        if not allowed_ip:
+            flash(
+                f"Demasiadas tentativas de início de sessão. Aguarde {retry_ip} segundos.",
+                "danger",
+            )
+            response = make_response(render_template("auth/login.html"), 429)
+            response.headers["Retry-After"] = str(retry_ip)
+            return response
         allowed, retry_after = rate_limiter.check(
             _client_rate_key("login", username), limit=limit, window_seconds=window
         )

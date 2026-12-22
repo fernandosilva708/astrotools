@@ -2,6 +2,7 @@
 import ipaddress
 import logging
 import os
+import socket
 from pathlib import Path
 from urllib.parse import urlparse
 
@@ -33,6 +34,20 @@ _RESERVED_RANGES = (
 )
 
 
+def _is_public_ip(addr) -> bool:
+    """Indica se um endereço IP é público (não reservado/privado/loopback).
+
+    Normaliza IPv4-mapped IPv6 (``::ffff:127.0.0.1``) para IPv4 antes de avaliar,
+    evitando que representações mapeadas contornem o filtro de intervalos reservados.
+    """
+    if isinstance(addr, ipaddress.IPv6Address) and addr.ipv4_mapped:
+        addr = addr.ipv4_mapped
+    for network in _RESERVED_RANGES:
+        if addr in network:
+            return False
+    return True
+
+
 def _is_safe_url(url: str) -> bool:
     """Verifica se a URL é segura para pedidos HTTP internos.
 
@@ -58,22 +73,20 @@ def _is_safe_url(url: str) -> bool:
 
     try:
         addr = ipaddress.ip_address(hostname)
-        for network in _RESERVED_RANGES:
-            if addr in network:
-                return False
-        return True
+        return _is_public_ip(addr)
     except ValueError:
         pass
 
     # Para nomes de anfitrião, verificar se resolvem para IPs privados
     try:
-        infos = __import__("socket").getaddrinfo(hostname, None)
+        infos = socket.getaddrinfo(hostname, None)
+        if not infos:
+            return False
         for info in infos:
             try:
                 ip = ipaddress.ip_address(info[4][0])
-                for network in _RESERVED_RANGES:
-                    if ip in network:
-                        return False
+                if not _is_public_ip(ip):
+                    return False
             except (ValueError, IndexError):
                 continue
         return True

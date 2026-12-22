@@ -145,7 +145,7 @@ class SlidingWindowRateLimiter:
         # Garantir que o directório da base de dados existe
         Path(db_file).parent.mkdir(parents=True, exist_ok=True)
 
-        self._db_conn = sqlite3.connect(db_file, timeout=10)
+        self._db_conn = sqlite3.connect(db_file, timeout=10, check_same_thread=False)
         self._db_conn.execute("PRAGMA journal_mode=WAL")
         self._db_conn.execute("PRAGMA busy_timeout=5000")
         self._db_conn.executescript(self.RATE_LIMIT_TABLE)
@@ -156,41 +156,42 @@ class SlidingWindowRateLimiter:
         if self._db_conn is None:
             raise RuntimeError("init_app não foi chamado antes de usar o rate limiter.")
 
-        now = time.monotonic()
+        now = time.time()  # relógio de parede: consistente entre processos/workers
         cutoff = now - window_seconds
 
         try:
-            conn = self._db_conn
+            with self._lock:
+                conn = self._db_conn
 
-            # Remover eventos expirados
-            conn.execute(
-                "DELETE FROM rate_limit_events WHERE key = ? AND ts <= ?",
-                (key, cutoff),
-            )
+                # Remover eventos expirados
+                conn.execute(
+                    "DELETE FROM rate_limit_events WHERE key = ? AND ts <= ?",
+                    (key, cutoff),
+                )
 
-            # Contar eventos restantes e obter os mais antigos
-            cursor = conn.execute(
-                "SELECT ts FROM rate_limit_events WHERE key = ? ORDER BY ts ASC LIMIT ?",
-                (key, limit),
-            )
-            rows = cursor.fetchall()
+                # Contar eventos restantes e obter os mais antigos
+                cursor = conn.execute(
+                    "SELECT ts FROM rate_limit_events WHERE key = ? ORDER BY ts ASC LIMIT ?",
+                    (key, limit),
+                )
+                rows = cursor.fetchall()
 
-            if len(rows) >= limit:
-                oldest = rows[0][0]
-                retry_after = max(1, int(oldest + window_seconds - now) + 1)
-                return False, retry_after
+                if len(rows) >= limit:
+                    oldest = rows[0][0]
+                    retry_after = max(1, int(oldest + window_seconds - now) + 1)
+                    return False, retry_after
 
-            # Inserir o evento actual
-            conn.execute(
-                "INSERT INTO rate_limit_events (key, ts) VALUES (?, ?)",
-                (key, now),
-            )
-            conn.commit()
-            return True, 0
+                # Inserir o evento actual
+                conn.execute(
+                    "INSERT INTO rate_limit_events (key, ts) VALUES (?, ?)",
+                    (key, now),
+                )
+                conn.commit()
+                return True, 0
 
-        except sqlite3.OperationalError as exc:
-            logger.error("Erro de rate limiter SQLite: %s", exc)
-            return True, 0  # fallback: permitir em caso de erro de BD
+        except sqlite3.Error as exc:
+            logger.error("Rate limiter SQLite indisponível (%s); a usar memória.", exc)
+            return self._check_mem(key, limit=limit, window_seconds=window_seconds)
 
     def _reset_db(self, key: str | None = None) -> None:
         if self._db_conn is None:

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Testes do módulo de segurança: política de passwords e rate limiter."""
+"""Testes do módulo de segurança: política de passwords, rate limiter e SSRF."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pathlib import Path
 from flask import Flask
 
 from app.security import SlidingWindowRateLimiter, validate_password_policy
+from app.utils import _is_safe_url
 
 # ---------------------------------------------------------------------------
 # Política de passwords
@@ -165,3 +166,33 @@ def test_rate_limiter_sqlite_fallback_on_error():
     assert allowed is True  # fallback: permitir
 
     limiter.close()
+
+
+# ---------------------------------------------------------------------------
+# SSRF: filtro de URLs internas (_is_safe_url)
+# ---------------------------------------------------------------------------
+
+
+def test_is_safe_url_blocks_ipv4_mapped_loopback():
+    """SEC-02: representações IPv4-mapped IPv6 não podem contornar o filtro SSRF."""
+    assert _is_safe_url("http://[::ffff:127.0.0.1]/") is False
+    assert _is_safe_url("http://[::ffff:169.254.169.254]/") is False
+
+
+def test_is_safe_url_blocks_reserved_and_allows_public():
+    """IPs privados/reservados/loopback são bloqueados; públicos são permitidos."""
+    assert _is_safe_url("http://127.0.0.1/") is False
+    assert _is_safe_url("http://10.0.0.1/") is False
+    assert _is_safe_url("http://192.168.1.1/") is False
+    assert _is_safe_url("http://169.254.169.254/") is False
+    assert _is_safe_url("http://100.64.0.1/") is False
+    assert _is_safe_url("http://[::1]/") is False
+    assert _is_safe_url("http://1.1.1.1/") is True
+    assert _is_safe_url("http://[2606:4700::1]/") is True
+
+
+def test_is_safe_url_blocks_unsafe_schemes_and_localhost():
+    """Esquemas não HTTP(S) e o nome localhost são rejeitados."""
+    assert _is_safe_url("file:///etc/passwd") is False
+    assert _is_safe_url("ftp://1.1.1.1/") is False
+    assert _is_safe_url("http://localhost/") is False

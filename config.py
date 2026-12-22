@@ -146,6 +146,12 @@ class ProductionConfig(Config):
                 "ERRO DE SEGURANÇA: É obrigatório definir uma variável de ambiente SECRET_KEY "
                 "segura e não predefinida para executar em ambiente de produção."
             )
+        if not secret or len(secret) < 32:
+            raise ValueError(
+                "ERRO DE SEGURANÇA: SECRET_KEY em produção deve ter pelo menos 32 "
+                "caracteres aleatórios. Gere uma com: python -c "
+                '"import secrets; print(secrets.token_hex(32))"'
+            )
 
 
 # Dicionário mapeador de ambientes para seleção na Application Factory
