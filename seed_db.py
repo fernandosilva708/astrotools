@@ -194,6 +194,43 @@ def seed_catalog() -> None:
             print(f"Objeto {obj.name} atualizado.")
 
 
+def seed_messier_catalog() -> None:
+    """Carrega os 110 objetos Messier com magnitude e tamanho (idempotente).
+
+    Os dados vêm de ``app.catalog.messier_entries()`` e são usados pelo
+    painel "Esta Noite" para triar alvos por meio de observação e medir o
+    progresso do catálogo Messier.
+    """
+    from app.catalog import messier_entries
+
+    added = 0
+    updated = 0
+    for entry in messier_entries():
+        obj = CelestialObject.query.filter_by(name=entry["name"]).first()
+        if not obj:
+            obj = CelestialObject(
+                name=entry["name"],
+                ra=entry["ra"],
+                dec=entry["dec"],
+                category=entry["category"],
+                description=entry["description"],
+                magnitude=entry["magnitude"],
+                size_arcmin=entry["size_arcmin"],
+            )
+            db.session.add(obj)
+            added += 1
+        else:
+            obj.ra = entry["ra"]
+            obj.dec = entry["dec"]
+            obj.category = entry["category"]
+            obj.description = entry["description"]
+            obj.magnitude = entry["magnitude"]
+            obj.size_arcmin = entry["size_arcmin"]
+            updated += 1
+    db.session.commit()
+    print(f"Catálogo Messier: {added} adicionados, {updated} atualizados.")
+
+
 def seed_locations(user: User) -> None:
     """Cria ou atualiza as localizações predefinidas para um utilizador."""
     default_loc = None
@@ -302,6 +339,7 @@ def seed(create_admin: bool = False, update_admin: bool = False) -> None:
     app = create_app()
     with app.app_context():
         seed_catalog()
+        seed_messier_catalog()
         manifest_admin = bool(os.getenv("ADMIN_USERNAME") or os.getenv("ADMIN_PASSWORD"))
         if create_admin or manifest_admin:
             user = create_admin_from_env(required=create_admin, allow_update=update_admin)

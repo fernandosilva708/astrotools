@@ -229,6 +229,9 @@ class CelestialObject(db.Model):
     dec = db.Column(db.Float, nullable=False)  # Declinação em graus
     category = db.Column(db.String(64), default="DSO", index=True)
     description = db.Column(db.Text)
+    # Dados físicos para triagem de alvos (catálogo Messier e objetos DB)
+    magnitude = db.Column(db.Float)  # Magnitude aparente (None = desconhecida)
+    size_arcmin = db.Column(db.Float)  # Tamanho angular em minutos de arco
 
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
