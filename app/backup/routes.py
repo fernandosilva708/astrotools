@@ -20,11 +20,16 @@ from flask import (
 from flask_login import current_user, login_required
 
 from app import db, get_runtime_config
+from app.backup.sync import BACKUP_JOB_KEY, pipeline_status, run_phase_b
 from app.decorators import admin_required
 from app.gallery.ingest import (
     SEESTAR_EXTENSIONS,
+    _copy_and_fsync,
+    _hash_stream,
     _remove_original_safely,
+    cleanup_partials,
     extract_image_metadata,
+    free_space_gb,
     unique_destination_path,
 )
 from app.jobs import BackgroundJobService
@@ -32,35 +37,27 @@ from app.models import GalleryImage
 from app.seestar import SeestarController
 from app.utils import (
     get_gallery_upload_dir,
+    get_min_free_gb,
     resolve_project_path,
     validate_directory_setting,
     validate_path_text,
 )
 
+
+def _local_file_exists(filepath: str | None) -> bool:
+    """Indica se o ficheiro local de uma imagem ainda existe em disco."""
+    if not filepath:
+        return False
+    candidate = Path(filepath).expanduser()
+    if not candidate.is_absolute():
+        candidate = resolve_project_path(candidate)
+    return candidate.is_file()
+
+
 logger = logging.getLogger(__name__)
 
 backup_bp = Blueprint("backup", __name__)
 
-# Locks para controlo concorrente dos estados globais
-backup_lock = threading.Lock()
-seestar_usb_lock = threading.Lock()
-
-# Estado global para monitorizar o backup
-backup_status: dict[str, Any] = {
-    "running": False,
-    "last_result": "Nenhuma cópia efetuada.",
-    "last_run": None,
-}
-
-# Estado global para monitorizar a importação do Seestar via USB
-seestar_usb_status: dict[str, Any] = {
-    "running": False,
-    "last_result": "Nenhuma transferência efetuada.",
-    "last_run": None,
-}
-
-
-BACKUP_JOB_KEY = "rclone_backup"
 SEESTAR_USB_JOB_KEY = "seestar_usb"
 
 
@@ -76,73 +73,10 @@ def get_seestar_usb_status() -> dict[str, Any]:
     )
 
 
-def _mark_images_backed_up(backup_path: str) -> int:
-    """Marca como salvaguardadas as imagens cujo ficheiro está em ``backup_path``."""
-    try:
-        root = resolve_project_path(backup_path).resolve()
-        images = GalleryImage.query.filter_by(backup_status=False).all()
-        updated = 0
-        for image in images:
-            if not image.filepath:
-                continue
-            candidate_path = Path(image.filepath).expanduser()
-            if candidate_path.is_absolute():
-                candidate = candidate_path.resolve()
-            else:
-                candidate = resolve_project_path(candidate_path).resolve()
-            if candidate.is_relative_to(root):
-                image.backup_status = True
-                updated += 1
-        if updated:
-            db.session.commit()
-        return updated
-    except Exception as exc:
-        db.session.rollback()
-        logger.warning("Falha ao atualizar backup_status das imagens: %s", exc)
-        return 0
-
-
-def run_rclone_task(app_context, remote, path):
-    """Tarefa em segundo plano para executar o rclone com estado persistido em BD."""
+def run_rclone_task(app_context, triggered_by: str = "ui", user_id: int | None = None):
+    """Tarefa em segundo plano: Fase B do pipeline de cópia (lock partilhado)."""
     with app_context:
-        final_status = "completed"
-        final_result = "Sucesso: Cópia concluída com êxito."
-        record_run = True
-        try:
-            # rclone copy evita apagar dados no destino; --timeout limita cada transferência
-            result = subprocess.run(
-                ["rclone", "copy", path, remote, "--timeout", "10m"],
-                capture_output=True,
-                text=True,
-                timeout=3600,
-            )
-
-            if result.returncode == 0:
-                _mark_images_backed_up(path)
-            else:
-                final_status = "failed"
-                final_result = f"Erro: {result.stderr[:150]}"
-        except subprocess.TimeoutExpired:
-            final_status = "timeout"
-            final_result = "Erro: tempo limite da cópia excedido (3600s)."
-        except Exception:
-            logger.exception("Falha crítica na execução do backup rclone")
-            final_status = "failed"
-            final_result = "Falha interna: consulte os registos do sistema."
-            record_run = False
-        finally:
-            now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-            with backup_lock:
-                backup_status["running"] = False
-                backup_status["last_result"] = final_result
-                if record_run:
-                    backup_status["last_run"] = now_str
-            BackgroundJobService.finish(
-                BACKUP_JOB_KEY,
-                status=final_status,
-                last_result=final_result,
-                record_last_run=record_run,
-            )
+        run_phase_b(triggered_by=triggered_by, user_id=user_id)
 
 
 def _stderr_detail(result: Any) -> str:
@@ -341,6 +275,26 @@ def run_seestar_usb_task(app_context, user_id):
             dest_dir = get_gallery_upload_dir()
             mount_dir = Path(mount_path)
 
+            # I4: guardião de espaço livre antes de qualquer cópia do telescópio.
+            min_free_gb = get_min_free_gb()
+            free_gb = free_space_gb(dest_dir)
+            if free_gb < min_free_gb:
+                final_usb_status = "failed"
+                final_usb_result = (
+                    f"Erro: espaço livre insuficiente ({free_gb:.1f} GB livres, "
+                    f"mínimo {min_free_gb:.1f} GB). Importação abortada."
+                )
+                BackgroundJobService.finish(
+                    SEESTAR_USB_JOB_KEY,
+                    status="failed",
+                    last_result=final_usb_result,
+                    record_last_run=False,
+                )
+                return
+
+            # I2: limpar parciais órfãos de execuções anteriores.
+            cleanup_partials(dest_dir)
+
             # Procurar todos os ficheiros com extensões válidas no telescópio
             files_to_process = sorted(
                 filepath
@@ -349,10 +303,12 @@ def run_seestar_usb_task(app_context, user_id):
             )
 
             if not files_to_process:
+                final_usb_status = "completed"
+                final_usb_result = "Sucesso: Nenhum ficheiro para transferir."
                 BackgroundJobService.finish(
                     SEESTAR_USB_JOB_KEY,
                     status="completed",
-                    last_result="Sucesso: Nenhum ficheiro para transferir.",
+                    last_result=final_usb_result,
                 )
                 return
 
@@ -376,6 +332,33 @@ def run_seestar_usb_task(app_context, user_id):
                 for src_filepath in files_to_process:
                     filename = src_filepath.name
 
+                    # I4: rever o espaço livre antes de cada cópia.
+                    if free_space_gb(dest_dir) < min_free_gb:
+                        logger.error(
+                            "Espaço livre insuficiente; importação USB interrompida em %s.",
+                            src_filepath,
+                        )
+                        break
+
+                    # I3: deduplicação por conteúdo (sha256) antes de copiar.
+                    src_hash, src_size = _hash_stream(src_filepath)
+                    duplicate_row = (
+                        db.session.query(GalleryImage)
+                        .filter_by(user_id=user_id, sha256=src_hash)
+                        .first()
+                    )
+                    if duplicate_row is not None:
+                        # I1: o original do telescópio só pode ser eliminado se a
+                        # cópia existente estiver verificada no remoto ou no disco.
+                        if _local_file_exists(
+                            duplicate_row.filepath
+                        ) or duplicate_row.upload_status in {
+                            "uploaded",
+                            "purged",
+                        }:
+                            duplicates.append(src_filepath)
+                        continue
+
                     # Verificar se a imagem já foi registada na BD para o utilizador
                     exists = (
                         db.session.query(GalleryImage.id)
@@ -393,7 +376,17 @@ def run_seestar_usb_task(app_context, user_id):
                     dest_filepath = unique_destination_path(dest_dir, filename)
 
                     try:
-                        shutil.copy2(src_filepath, dest_filepath)
+                        # Escrita atómica (.part + fsync + rename) e verificação
+                        # de hash origem/destino antes de confirmar (I1).
+                        dest_hash, dest_size = _copy_and_fsync(src_filepath, dest_filepath)
+                        if dest_hash != src_hash or dest_size != src_size:
+                            dest_filepath.unlink(missing_ok=True)
+                            logger.error(
+                                "Cópia verificada divergente para %s — ficheiro ignorado.",
+                                src_filepath,
+                            )
+                            continue
+
                         # Extrair metadados técnicos (FITS ou EXIF conforme o tipo)
                         metadata = extract_image_metadata(str(dest_filepath))
 
@@ -416,6 +409,12 @@ def run_seestar_usb_task(app_context, user_id):
                             captured_at=captured_at,
                             plate_solved=False,
                             backup_status=False,
+                            sha256=src_hash,
+                            file_size=src_size,
+                            file_mtime=datetime.fromtimestamp(
+                                src_filepath.stat().st_mtime, tz=UTC
+                            ).replace(tzinfo=None),
+                            upload_status="pending",
                         )
                         db.session.add(img)
                         pending.append((src_filepath, dest_filepath))
@@ -430,7 +429,8 @@ def run_seestar_usb_task(app_context, user_id):
                         commit_pending()
 
                 commit_pending()
-                # Só depois de todos os commits bem-sucedidos se removem duplicados antigos
+                # Só depois de todos os commits bem-sucedidos se removem duplicados
+                # verificados (I1).
                 for duplicate_path in duplicates:
                     _remove_original_safely(duplicate_path, dest_dir)
                     deleted_count += 1
@@ -446,30 +446,20 @@ def run_seestar_usb_task(app_context, user_id):
 
             final_usb_status = "completed"
             final_usb_result = f"Sucesso: {copied_count} imagens transferidas, {deleted_count} apagadas do Seestar."
-            now_str = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
-            with seestar_usb_lock:
-                seestar_usb_status["last_result"] = final_usb_result
-                seestar_usb_status["last_run"] = now_str
 
         except Exception:
             logger.exception("Falha crítica na importação USB do Seestar")
             final_usb_status = "failed"
             final_usb_result = "Falha interna: consulte os registos do sistema."
-            with seestar_usb_lock:
-                seestar_usb_status["last_result"] = final_usb_result
         finally:
             cleanup_warning = None
             if mounted_by_us and mount_path:
                 cleanup_warning = sync_and_unmount_seestar(mount_path)
-            current_job = get_seestar_usb_status()
-            base_result = final_usb_result or current_job.get("last_result") or ""
-            job_status = final_usb_status or current_job.get("status") or "completed"
+            base_result = final_usb_result
+            job_status = final_usb_status or "completed"
             if cleanup_warning:
                 prefix = f"{base_result.strip()} Aviso: " if base_result.strip() else "Aviso: "
                 base_result = f"{prefix}{cleanup_warning}"[:512]
-            with seestar_usb_lock:
-                seestar_usb_status["last_result"] = base_result
-                seestar_usb_status["running"] = False
             BackgroundJobService.finish(
                 SEESTAR_USB_JOB_KEY,
                 status=job_status,
@@ -490,8 +480,17 @@ def index():
         "backup/index.html",
         status=get_backup_status(),
         seestar_status=get_seestar_usb_status(),
+        pipeline=pipeline_status(),
         config=runtime_config,
     )
+
+
+@backup_bp.route("/status.json")
+@login_required
+@admin_required
+def status_json():
+    """Endpoint de monitorização do pipeline de cópia (só administração)."""
+    return jsonify(pipeline_status())
 
 
 @backup_bp.route("/run", methods=["POST"])
@@ -513,22 +512,14 @@ def run_backup():
         flash(str(exc), "danger")
         return redirect(url_for("backup.index"))
 
-    job = BackgroundJobService.acquire(
-        job_type="backup",
-        resource_key=BACKUP_JOB_KEY,
-        user_id=current_user.id,
-        initial_result="Em curso...",
-    )
-    if job is None:
+    # Verificação otimista; o lock atómico definitivo é adquirido em run_phase_b.
+    if get_backup_status().get("running"):
         flash("Já existe uma cópia de segurança em curso.", "warning")
         return redirect(url_for("backup.index"))
 
-    with backup_lock:
-        backup_status["running"] = True
-        backup_status["last_result"] = "Em curso..."
-
     thread = threading.Thread(
-        target=run_rclone_task, args=(current_app.app_context(), remote, path)
+        target=run_rclone_task,
+        args=(current_app.app_context(), "ui", current_user.id),
     )
     thread.daemon = True
     thread.start()
@@ -551,10 +542,6 @@ def run_seestar_usb():
     if job is None:
         flash("Já existe uma transferência do Seestar em curso.", "warning")
         return redirect(url_for("backup.index"))
-
-    with seestar_usb_lock:
-        seestar_usb_status["running"] = True
-        seestar_usb_status["last_result"] = "A detetar telescópio..."
 
     thread = threading.Thread(
         target=run_seestar_usb_task, args=(current_app.app_context(), current_user.id)
