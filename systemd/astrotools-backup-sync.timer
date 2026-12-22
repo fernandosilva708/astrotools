@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Execução diária da Fase B do backup às 03:00 (Persistent recupera execuções
+# perdidas com o sistema desligado). O lock atómico em background_jobs impede
+# sobreposição com o botão da UI ou com outra execução.
+
+[Unit]
+Description=Timer diário do backup AstroTools (Fase B rclone)
+
+[Timer]
+OnCalendar=*-*-* 03:00:00
+Persistent=true
+RandomizedDelaySec=10min
+Unit=astrotools-backup-sync.service
+
+[Install]
+WantedBy=timers.target

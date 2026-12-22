@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-2.0-only
+"""CLI da Fase B/C do pipeline de cópia (Seestar -> Raspberry Pi -> OneDrive).
+
+Pensado para correr sob systemd timer (``systemd/astrotools-backup-sync.timer``
+e ``systemd/astrotools-retention.timer``), partilhando o MESMO lock atómico
+(``background_jobs``) que o botão da UI — duas execuções concorrentes são
+impossíveis por desenho.
+
+Modos:
+  sync          (predefinição) Fase B: ``rclone copy`` verificado via lsjson.
+  purge         Fase C: elimina localmente apenas ficheiros verificados no
+                remoto (``upload_status == 'uploaded'``).
+  retry-failed  alias de ``sync`` para re-tentar cópias falhadas (o ``rclone
+                copy`` é idempotente e a verificação lsjson cobre tudo).
+  status        imprime o resumo do pipeline em JSON e sai sem efeitos.
+
+Nunca corre ``rclone sync`` nem ``--fast-list``; ver ``app.backup.sync``.
+"""
+
+import argparse
+import json
+import os
+import sys
+from pathlib import Path
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+from app import create_app  # noqa: E402
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Pipeline de cópia AstroTools (Fase B/C).")
+    parser.add_argument(
+        "mode",
+        nargs="?",
+        default="sync",
+        choices=["sync", "purge", "retry-failed", "status"],
+        help="Modo de execução (predefinição: sync).",
+    )
+    args = parser.parse_args()
+
+    app = create_app(os.environ.get("APP_ENV", "production"))
+    with app.app_context():
+        from app.backup.sync import pipeline_status, purge_local_uploaded, run_phase_b
+
+        if args.mode == "status":
+            print(json.dumps(pipeline_status(), ensure_ascii=False, indent=2))
+            return 0
+
+        if args.mode == "purge":
+            removed = purge_local_uploaded()
+            print(f"retention: {removed} ficheiros locais eliminados (verificados no remoto).")
+            return 0
+
+        # sync / retry-failed
+        result = run_phase_b(triggered_by="cli")
+        print(f"{args.mode}: [{result['status']}] {result['result']}")
+        return 0 if result["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
