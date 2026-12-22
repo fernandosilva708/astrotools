@@ -24,7 +24,7 @@ from app.decorators import admin_required
 from app.gallery.ingest import (
     SEESTAR_EXTENSIONS,
     _remove_original_safely,
-    extract_fits_metadata,
+    extract_image_metadata,
     unique_destination_path,
 )
 from app.jobs import BackgroundJobService
@@ -394,14 +394,17 @@ def run_seestar_usb_task(app_context, user_id):
 
                     try:
                         shutil.copy2(src_filepath, dest_filepath)
-                        # Extrair metadados FITS se aplicável
-                        metadata = {}
-                        if dest_filepath.suffix.lower() in {".fits", ".fit"}:
-                            metadata = extract_fits_metadata(str(dest_filepath))
+                        # Extrair metadados técnicos (FITS ou EXIF conforme o tipo)
+                        metadata = extract_image_metadata(str(dest_filepath))
 
-                        captured_at = datetime.fromtimestamp(
-                            src_filepath.stat().st_mtime, tz=UTC
-                        ).replace(tzinfo=None)
+                        # A data de captura vem dos metadados quando disponível;
+                        # o mtime do ficheiro é apenas o recurso final.
+                        captured_at = metadata.get("captured_at")
+                        if captured_at is None:
+                            captured_at = datetime.fromtimestamp(
+                                src_filepath.stat().st_mtime, tz=UTC
+                            ).replace(tzinfo=None)
+
                         img = GalleryImage(
                             filename=dest_filepath.name,
                             title=dest_filepath.stem,

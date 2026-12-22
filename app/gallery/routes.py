@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import logging
 import threading
+from datetime import UTC, datetime
 from pathlib import Path
 
 from flask import (
@@ -18,7 +19,11 @@ from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 
 from app import db, get_runtime_config
-from app.gallery.ingest import ingest_seestar_folder, unique_destination_path
+from app.gallery.ingest import (
+    extract_image_metadata,
+    ingest_seestar_folder,
+    unique_destination_path,
+)
 from app.jobs import BackgroundJobService
 from app.models import GalleryImage, Observation, PlateSolveAttempt
 from app.utils import get_gallery_upload_dir, validate_directory_setting
@@ -71,6 +76,54 @@ def run_ingest_task(app_context, path, user_id):
                 last_result=final_result,
                 last_count=final_count,
             )
+
+
+def _backfill_image_metadata(image: GalleryImage) -> None:
+    """Preenche metadados técnicos em falta numa imagem já importada.
+
+    Imagens importadas antes da extração de EXIF (ou cujos metadados não
+    foram lidos) têm os campos técnicos a ``NULL``. Quando a página de
+    detalhes é aberta, extraímos os dados do ficheiro original — FITS ou
+    EXIF — e guardamos na base de dados para as visitas seguintes.
+    """
+    missing = (
+        image.target_name is None
+        or image.exposure_time is None
+        or image.gain is None
+        or image.captured_at is None
+    )
+    if not missing:
+        return
+
+    filepath = Path(image.filepath)
+    if not filepath.is_absolute():
+        filepath = get_gallery_upload_dir() / filepath.name
+    if not filepath.is_file():
+        return
+
+    try:
+        metadata = extract_image_metadata(str(filepath))
+    except Exception:
+        logger.warning("Falha ao extrair metadados de %s", filepath)
+        return
+
+    updated = False
+    if image.target_name is None and metadata.get("target_name"):
+        image.target_name = metadata["target_name"]
+        updated = True
+    if image.exposure_time is None and metadata.get("exposure_time") is not None:
+        image.exposure_time = metadata["exposure_time"]
+        updated = True
+    if image.gain is None and metadata.get("gain") is not None:
+        image.gain = metadata["gain"]
+        updated = True
+    if image.captured_at is None and metadata.get("captured_at") is not None:
+        image.captured_at = metadata["captured_at"]
+        updated = True
+
+    if updated:
+        db.session.commit()
+        logger.info("Metadados técnicos preenchidos para a imagem %s", image.id)
 
 
 def _remove_image_file(image: GalleryImage) -> None:
@@ -225,12 +278,23 @@ def upload():
             upload_dir = get_gallery_upload_dir()
             filepath = unique_destination_path(upload_dir, safe_name)
             file.save(filepath)
+
+            # Extrair metadados técnicos do ficheiro carregado (FITS ou EXIF)
+            metadata = extract_image_metadata(str(filepath))
+            captured_at = metadata.get("captured_at")
+            if captured_at is None:
+                captured_at = datetime.now(UTC).replace(tzinfo=None)
+
             image = GalleryImage(
                 filename=filepath.name,
                 title=request.form.get("title") or filepath.name,
                 description=request.form.get("description", ""),
                 filepath=str(filepath),
                 user_id=current_user.id,
+                target_name=metadata.get("target_name"),
+                exposure_time=metadata.get("exposure_time"),
+                gain=metadata.get("gain"),
+                captured_at=captured_at,
             )
             db.session.add(image)
             db.session.commit()
@@ -300,8 +364,15 @@ def details(image_id):
         flash("Detalhes atualizados com sucesso.", "success")
         return redirect(url_for("gallery.details", image_id=image.id))
 
+    # Preencher retroativamente metadados técnicos em falta (importações antigas)
+    _backfill_image_metadata(image)
+
     attempts = image.plate_solve_attempts.order_by(PlateSolveAttempt.started_at.desc()).all()
-    return render_template("gallery/details.html", image=image, attempts=attempts)
+    # Última resolução bem sucedida: fornece escala, orientação e campo
+    latest_success = next((att for att in attempts if att.status == "SUCESSO"), None)
+    return render_template(
+        "gallery/details.html", image=image, attempts=attempts, solve_info=latest_success
+    )
 
 
 @gallery_bp.route("/delete/<int:image_id>", methods=["POST"])

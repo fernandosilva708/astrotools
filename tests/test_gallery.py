@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import io
+from datetime import datetime
 
 from app import db
 from app.models import GalleryImage, User
@@ -43,6 +44,58 @@ def test_gallery_upload_valid_and_invalid_extensions(client, app):
         img = GalleryImage.query.filter_by(user_id=user_id).first()
         assert img is not None
         assert img.title == "Lua Cheia"
+
+
+def test_gallery_details_backfills_metadata(client, app, tmp_path, monkeypatch):
+    """A página de detalhes preenche retroativamente metadados técnicos em falta."""
+    from PIL import Image
+
+    import app.gallery.routes as gallery_routes
+
+    # Direção de uploads isolada para este teste
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", lambda: upload_dir)
+
+    # Criar um JPEG Seestar com EXIF (alvo, exposição, ganho, data)
+    img = Image.new("RGB", (16, 16))
+    exif = img.getexif()
+    exif[270] = "NGC 7000"
+    exif_ifd = exif.get_ifd(0x8769)
+    exif_ifd[33434] = (30, 1)  # ExposureTime = 30s
+    exif_ifd[34855] = 100  # ISOSpeedRatings -> ganho
+    exif_ifd[36867] = "2026:01:02 03:04:05"  # DateTimeOriginal
+    jpg = upload_dir / "ngc7000.jpg"
+    img.save(jpg, exif=exif.tobytes())
+
+    user_id = create_user(app, "backfill_user", "backfill@example.com")
+    client.post("/auth/login", data={"username": "backfill_user", "password": "password123"})
+
+    # Registo importado sem metadados técnicos
+    with app.app_context():
+        image = GalleryImage(
+            filename="ngc7000.jpg",
+            title="NGC7000",
+            filepath=str(jpg),
+            user_id=user_id,
+        )
+        db.session.add(image)
+        db.session.commit()
+        img_id = image.id
+
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+
+    with app.app_context():
+        image = db.session.get(GalleryImage, img_id)
+        assert image is not None
+        assert image.target_name == "NGC 7000"
+        assert image.exposure_time == 30.0
+        assert image.gain == 100
+        assert image.captured_at == datetime(2026, 1, 2, 3, 4, 5)
+
+    # A página apresenta os dados técnicos preenchidos
+    assert b"NGC 7000" in resp.data
 
 
 def test_gallery_idor_protection(client, app):

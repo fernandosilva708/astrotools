@@ -17,10 +17,21 @@
             <div style="padding: 1rem;">
                 <h2 data-i18n="gallery_tech_data">Dados Técnicos</h2>
                 <ul>
-                    <li><strong data-i18n="gallery_target">Alvo:</strong> {{ image.target_name or '—' }}</li>
+                    <li><strong data-i18n="gallery_target">Alvo:</strong> {{ image.target_name or image.title or '—' }}</li>
                     <li><strong data-i18n="gallery_exposure">Exposição:</strong> {{ image.exposure_time or '—' }}s</li>
                     <li><strong data-i18n="gallery_gain">Ganho:</strong> {{ image.gain or '—' }}</li>
                     <li><strong data-i18n="gallery_captured">Capturada em:</strong> {{ image.captured_at|localdt('%Y-%m-%d %H:%M:%S') if image.captured_at else '—' }}</li>
+                    {% if solve_info %}
+                        {% if solve_info.scale_arcsec_per_pixel %}
+                            <li><strong>Escala:</strong> {{ '%.2f'|format(solve_info.scale_arcsec_per_pixel) }} "/px</li>
+                        {% endif %}
+                        {% if solve_info.orientation_deg is not none %}
+                            <li><strong>Orientação:</strong> {{ '%.1f'|format(solve_info.orientation_deg) }}°</li>
+                        {% endif %}
+                        {% if solve_info.fov_width_deg and solve_info.fov_height_deg %}
+                            <li><strong>Campo:</strong> {{ '%.2f'|format(solve_info.fov_width_deg) }}° × {{ '%.2f'|format(solve_info.fov_height_deg) }}°</li>
+                        {% endif %}
+                    {% endif %}
                     <li><strong data-i18n="gallery_status">Estado:</strong> 
                         {% if image.plate_solved %}
                             <mark data-i18n="gallery_solved_badge">Resolvido</mark>

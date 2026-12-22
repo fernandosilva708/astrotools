@@ -14,26 +14,134 @@ logger = logging.getLogger(__name__)
 
 SEESTAR_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".fits", ".fit"}
 
+# Extensões EXIF úteis para astrofotografia (Seestar e similares)
+EXIF_TAG_IMAGE_DESCRIPTION = 270
+EXIF_IFD_EXIF = 0x8769
+EXIF_TAG_EXPOSURE_TIME = 33434
+EXIF_TAG_ISO = 34855
+EXIF_TAG_DATE_TIME_ORIGINAL = 36867
+
+_EXIF_DATETIME_FORMATS = (
+    "%Y:%m:%d %H:%M:%S",  # Formato EXIF estándar
+    "%Y.%m.%d %H:%M:%S",  # Variante usada por alguns firmwares Seestar
+)
+
+
+def _parse_fits_datetime(value) -> datetime | None:
+    """Converte um ``DATE-OBS``/``DATE-EXP`` FITS em datetime naive (UTC)."""
+    if not value:
+        return None
+    text = str(value).strip()
+    # normaliza separadores ISO (espaço em vez de 'T') e sufixos de milissegundos
+    text = text.replace(" ", "T", 1) if "T" not in text and " " in text else text
+    try:
+        parsed = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(UTC).replace(tzinfo=None)
+    return parsed
+
 
 def extract_fits_metadata(filepath: str) -> dict:
     """Extrai metadados relevantes de um ficheiro FITS.
 
     Esta função procede à abertura do cabeçalho FITS e à extração seletiva
-    de chaves pertinentes (alvo, tempo de exposição), minimizando o consumo
-    de recursos de memória no Raspberry Pi.
+    de chaves pertinentes (alvo, tempo de exposição, data de observação),
+    minimizando o consumo de recursos de memória no Raspberry Pi.
     """
-    metadata = {"target_name": None, "exposure_time": None, "gain": None}
+    metadata = {
+        "target_name": None,
+        "exposure_time": None,
+        "gain": None,
+        "captured_at": None,
+    }
     try:
         with fits.open(filepath, memmap=True) as hdul:
             hdu = hdul[0]
             header = getattr(hdu, "header", {})
             metadata["target_name"] = header.get("OBJECT", None)
-            metadata["exposure_time"] = header.get("EXPTIME", None)
+            metadata["exposure_time"] = header.get("EXPTIME", None) or header.get("EXPOSURE", None)
             metadata["gain"] = header.get("GAIN", None)
+            metadata["captured_at"] = _parse_fits_datetime(
+                header.get("DATE-OBS") or header.get("DATE-EXP")
+            )
     except Exception:
         # Em caso de falha na leitura, prosseguimos sem os metadados.
         pass
     return metadata
+
+
+def extract_exif_metadata(filepath: str) -> dict:
+    """Extrai metadados EXIF de fotografias JPEG/PNG (Seestar e similares).
+
+    O Seestar grava o alvo em ``ImageDescription``, a exposição em
+    ``ExposureTime``, o ganho em ``ISOSpeedRatings`` e a data original em
+    ``DateTimeOriginal``.
+    """
+    metadata = {
+        "target_name": None,
+        "exposure_time": None,
+        "gain": None,
+        "captured_at": None,
+    }
+    try:
+        from PIL import Image
+
+        with Image.open(filepath) as img:
+            exif = img.getexif()
+            if not exif:
+                return metadata
+
+            description = exif.get(EXIF_TAG_IMAGE_DESCRIPTION)
+            if description:
+                metadata["target_name"] = str(description).strip() or None
+
+            try:
+                exif_ifd = exif.get_ifd(EXIF_IFD_EXIF)
+            except (KeyError, IndexError, TypeError):
+                exif_ifd = {}
+
+            exposure = exif_ifd.get(EXIF_TAG_EXPOSURE_TIME)
+            if isinstance(exposure, tuple) and len(exposure) == 2 and exposure[1]:
+                metadata["exposure_time"] = float(exposure[0]) / float(exposure[1])
+            elif isinstance(exposure, (int, float)):
+                metadata["exposure_time"] = float(exposure)
+
+            iso = exif_ifd.get(EXIF_TAG_ISO)
+            if isinstance(iso, tuple) and iso:
+                iso = iso[0]
+            if isinstance(iso, (int, float)) and iso > 0:
+                metadata["gain"] = int(iso)
+
+            date_original = exif_ifd.get(EXIF_TAG_DATE_TIME_ORIGINAL) or exif.get(
+                EXIF_TAG_DATE_TIME_ORIGINAL
+            )
+            if date_original:
+                text = str(date_original).strip()
+                for fmt in _EXIF_DATETIME_FORMATS:
+                    try:
+                        metadata["captured_at"] = datetime.strptime(text, fmt)
+                        break
+                    except ValueError:
+                        continue
+    except Exception:
+        # Ficheiro sem EXIF ou ilegível: prosseguimos sem metadados.
+        pass
+    return metadata
+
+
+def extract_image_metadata(filepath: str) -> dict:
+    """Extrai metadados técnicos conforme o tipo de ficheiro (FITS ou EXIF).
+
+    Devolve sempre um dicionário com as chaves ``target_name``,
+    ``exposure_time``, ``gain`` e ``captured_at`` (valores ``None`` quando
+    indisponíveis), permitindo o uso uniforme na ingestão e no upload.
+    """
+    suffix = Path(filepath).suffix.lower()
+    if suffix in {".fits", ".fit"}:
+        return extract_fits_metadata(filepath)
+    return extract_exif_metadata(filepath)
 
 
 def unique_destination_path(dest_dir: Path, filename: str) -> Path:
@@ -89,7 +197,7 @@ def ingest_seestar_folder(
     Otimizado para Raspberry Pi 2:
     - Verifica duplicados um a um para poupar RAM.
     - Commits parciais a cada 10 imagens.
-    - Extração de metadados FITS.
+    - Extração de metadados técnicos (FITS e EXIF).
     """
     folder = Path(folder_path)
     if not folder.is_dir():
@@ -126,21 +234,26 @@ def ingest_seestar_folder(
             shutil.copy2(source_filepath, dest_filepath)
             pending.append((source_filepath, dest_filepath))
 
-            # Extração de metadados se o ficheiro for FITS
-            metadata = {}
-            if dest_filepath.suffix.lower() in {".fits", ".fit"}:
-                metadata = extract_fits_metadata(str(dest_filepath))
+            # Extração de metadados técnicos (FITS ou EXIF conforme o tipo)
+            metadata = extract_image_metadata(str(dest_filepath))
 
-            captured_at = datetime.fromtimestamp(source_filepath.stat().st_mtime, tz=UTC).replace(
-                tzinfo=None
-            )
+            # A data de captura preferencialmente vem dos metadados; o mtime
+            # do ficheiro é apenas o recurso final.
+            captured_at = metadata.get("captured_at")
+            if captured_at is None:
+                captured_at = datetime.fromtimestamp(
+                    source_filepath.stat().st_mtime, tz=UTC
+                ).replace(tzinfo=None)
+
             image = GalleryImage(
                 filename=dest_filepath.name,
                 title=source_filepath.stem,
                 filepath=str(dest_filepath),
                 user_id=user_id,
                 captured_at=captured_at,
-                **metadata,
+                target_name=metadata.get("target_name"),
+                exposure_time=metadata.get("exposure_time"),
+                gain=metadata.get("gain"),
             )
             db.session.add(image)
             count += 1

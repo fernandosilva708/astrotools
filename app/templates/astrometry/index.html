@@ -173,13 +173,10 @@
                             <small>{{ att.message or '—' }}</small>
                         {% endif %}
                         
-                        {% if att.error_detail or att.scale_arcsec_per_pixel or att.orientation_deg or att.fov_width_deg %}
+                        {% if att.error_detail or att.exit_code is not none or att.remote_id %}
                         <details style="margin-top: 0.25rem; font-size: 0.8rem;">
                             <summary style="cursor: pointer; color: var(--pico-primary);">Ver Diagnóstico</summary>
                             <div style="background: var(--pico-card-background-color); padding: 0.5rem; border-radius: 4px; margin-top: 0.25rem;">
-                                {% if att.scale_arcsec_per_pixel %}<div><strong>Escala:</strong> {{ att.scale_arcsec_per_pixel }} "/px</div>{% endif %}
-                                {% if att.orientation_deg is not none %}<div><strong>Orientação:</strong> {{ att.orientation_deg }}°</div>{% endif %}
-                                {% if att.fov_width_deg and att.fov_height_deg %}<div><strong>Campo:</strong> {{ att.fov_width_deg }}° × {{ att.fov_height_deg }}°</div>{% endif %}
                                 {% if att.exit_code is not none %}<div><strong>Código Saída:</strong> {{ att.exit_code }}</div>{% endif %}
                                 {% if att.remote_id %}<div><strong>ID Remoto:</strong> {{ att.remote_id }}</div>{% endif %}
                                 {% if att.error_detail %}
