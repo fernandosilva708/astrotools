@@ -28,6 +28,12 @@
 - [x] **M-12/M-15:** `setup.ps1` com HTTPS obrigatório e verificação SHA-256; `Type=notify`/`NotifyAccess=main` validados para Gunicorn (`sd_notify`); `udisksctl` (`udisks2`) com regras `udev`/Polkit em `systemd/` e `setup.sh`.
 - [x] **M-13/M-14:** Modelo de pipeline CI em `docs/ci.yml.example` (pronto a copiar para `.github/workflows/ci.yml`) (`ruff`, `ruff format`, `pyrefly`, `flask db heads`, `pytest`), testes estruturais/segurança/migração em `tests/test_etapa3.py` e remoção de código morto (`solve_online`, `GalleryImage.thumb_path`).
 
+## ✅ Segurança P0 & Pipeline de Backup — concluída em 22/12/2026
+- [x] **Headers de segurança HTTP:** `Content-Security-Policy` e `Permissions-Policy` configuráveis por ambiente (`CONTENT_SECURITY_POLICY`/`PERMISSIONS_POLICY` em `config.py`, lidas do `.env`) e aplicadas em `set_security_headers()` (`app/__init__.py`), para além de `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` e HSTS em HTTPS; 7 testes em `tests/test_security_headers.py` (commit `b3cb8f2`).
+- [x] **SEC-21:** `migrations/env.py` usa `db.engine` em vez de `get_engine()` descontinuado (avaliação deprecada no Flask-SQLAlchemy 3.2) (commit `6ce896d`).
+- [x] **Testes de thread-safety reescritos:** `tests/test_thread_safety.py` migrado do estado em memória antigo para a arquitetura atual (`BackgroundJobService` com lock atómico persistente): um único vencedor sob 8 threads concorrentes, escritas/leituras concorrentes de backup e Seestar USB em BD partilhada (WAL) e espelho em memória da galeria protegido por lock (commit `5c5967f`).
+- [x] **Pipeline de backup E1–E6 concluído:** modelo `BackupSession` e colunas de pipeline em `GalleryImage` (`4eef10b`), integridade da Fase A na ingestão USB do Seestar com escrita atómica `.part`+fsync e verificação SHA-256 (`49d8d12`), Fase B/C com `rclone copy` verificado via `lsjson` e purga local segura (`bc6c9ba`), CLI `scripts/backup-sync.py` com timers systemd (`d84672a`), cartão do pipeline na página `/backup` (`5a3a975`), testes do pipeline (`96249a4`) e documentação/guia (`e47fd75`, `6f753ea`). Suite completa: 182 testes.
+
 ## 🚀 Planeamento de Expansão (Features)
 ### 1. Efemérides & Catálogos
 - [ ] Finalizar o parser detalhado para elementos orbitais (formato Soft00) para suporte completo de Cometas e Asteroides.
@@ -52,6 +58,7 @@
 - [x] Implementar gestão de perfis de utilizador (avatar, alteração de password robusta).
 - [ ] Refatorar os cálculos de Seeing/Transparência para usar modelos meteorológicos mais precisos em vez de stubs baseados em nuvens/vento.
 - [ ] Verificar se os ficheiros em falta na galeria precisam de ser importados manualmente ou se a ingestão do Seestar precisa de ser revista para garantir que todos os ficheiros são lidos.
+- [ ] **Remover `'unsafe-inline'` da CSP:** migrar os handlers `onclick` e os blocos `<script>`/`<style>` internos dos templates para JS/CSS dedicado em `app/static/`, permitindo uma `script-src`/`style-src` restrita a `'self'`.
 - [x] **Localização Dinâmica no Planeador**: Alterar o planeador de sessões (`app/planner/routes.py`) para utilizar o `LocationService.get_current_location()` em vez de coordenadas de latitude/longitude hardcoded.
 
 ## 🔴 Correções Críticas & Stubs Pendentes
@@ -60,4 +67,4 @@
 - [x] **Controlo Remoto do Seestar S50**: Implementar o protocolo real REST/Alpaca em `app/seestar.py` (atualmente apenas um stub com `pass` no `capture_image` e endpoint hipotético no `get_status`) e integrá-lo com a UI.
 
 ---
-*Estado: Revisão Técnica — Etapas 1, 2 e 3 concluídas em 20/12/2026.*
+*Estado: Revisão Técnica — Etapas 1, 2 e 3 concluídas em 20/12/2026; Segurança P0 (headers CSP/Permissions-Policy, SEC-21, thread-safety) e pipeline de backup E1–E6 concluídos em 22/12/2026.*
