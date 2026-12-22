@@ -4,9 +4,9 @@ from flask_login import current_user, login_required
 from skyfield.api import Star, wgs84
 
 from app.backup.routes import get_backup_status
+from app.catalog import CATALOG
 from app.ephemeris.service import EphemerisDataUnavailable, earth, ts
 from app.models import GalleryImage, Observation
-from app.planner.routes import CATALOG
 from app.utils import LocationService
 
 dashboard_bp = Blueprint("dashboard", __name__)
@@ -20,7 +20,7 @@ def index():
     image_count = GalleryImage.query.filter_by(user_id=current_user.id).count()
     images_no_backup = GalleryImage.query.filter_by(
         user_id=current_user.id, backup_status=False
-    ).all()
+    ).count()
     obs_count = Observation.query.filter_by(user_id=current_user.id).count()
 
     # Itens recentes para acesso rápido

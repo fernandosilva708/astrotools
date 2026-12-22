@@ -30,10 +30,21 @@ login_manager.login_message_category = "info"
 
 @event.listens_for(Engine, "connect")
 def set_sqlite_pragma(dbapi_connection, connection_record):
-    """Garante a ativação da integridade referencial em todas as ligações SQLite."""
+    """Configura pragmas SQLite: integridade referencial, WAL e busy timeout.
+
+    O modo WAL permite leituras concorrentes enquanto escritas estão em curso,
+    e o ``busy_timeout`` evita erros "database is locked" em acessos paralelos
+    (gunicorn com múltiplos workers + tarefas em segundo plano).
+    """
     if isinstance(dbapi_connection, sqlite3.Connection):
         cursor = dbapi_connection.cursor()
         cursor.execute("PRAGMA foreign_keys=ON")
+        try:
+            cursor.execute("PRAGMA journal_mode=WAL")
+        except sqlite3.OperationalError:
+            # Bases em memória ou sistemas de ficheiros sem suporte a WAL.
+            pass
+        cursor.execute("PRAGMA busy_timeout=5000")
         cursor.close()
 
 

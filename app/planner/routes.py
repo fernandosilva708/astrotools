@@ -5,26 +5,13 @@ from flask import Blueprint, jsonify, render_template
 from flask_login import login_required
 from skyfield.api import Star, wgs84
 
+from app.catalog import CATALOG
 from app.ephemeris.service import EphemerisDataUnavailable, earth, ts
 from app.models import CelestialObject
 from app.timezone_utils import get_zoneinfo, to_local_time
 from app.utils import LocationService
 
 planner_bp = Blueprint("planner", __name__)
-
-# Lista simplificada de objetos Messier e estrelas brilhantes para reserva
-CATALOG = [
-    {"name": "M31 Andromeda Galaxy", "ra": 0.712, "dec": 41.269},
-    {"name": "M42 Orion Nebula", "ra": 5.588, "dec": -5.391},
-    {"name": "M45 Pleiades", "ra": 3.790, "dec": 24.117},
-    {"name": "M13 Hercules Cluster", "ra": 16.695, "dec": 36.460},
-    {"name": "M51 Whirlpool Galaxy", "ra": 13.498, "dec": 47.195},
-    {"name": "M81 Bode's Galaxy", "ra": 9.926, "dec": 69.065},
-    {"name": "M27 Dumbbell Nebula", "ra": 19.993, "dec": 22.721},
-    {"name": "M57 Ring Nebula", "ra": 18.885, "dec": 33.029},
-    {"name": "M44 Beehive Cluster", "ra": 8.667, "dec": 19.667},
-    {"name": "Polaris", "ra": 2.530, "dec": 89.264},
-]
 
 
 def _location_timezone(loc):

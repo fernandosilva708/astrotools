@@ -50,7 +50,7 @@ def utc_now():
 @login_manager.user_loader
 def load_user(user_id):
     """Carrega o utilizador para a sessão do Flask-Login."""
-    return User.query.get(int(user_id))
+    return db.session.get(User, int(user_id))
 
 
 class AppConfig(db.Model):
