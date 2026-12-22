@@ -6,7 +6,7 @@ import os
 import sqlite3
 
 from dotenv import load_dotenv
-from flask import Flask, has_app_context, jsonify, render_template, request
+from flask import Flask, current_app, has_app_context, jsonify, render_template, request
 from flask_login import LoginManager
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
@@ -278,6 +278,12 @@ def create_app(config_name=None):
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+        csp = current_app.config.get("CONTENT_SECURITY_POLICY")
+        if csp:
+            response.headers.setdefault("Content-Security-Policy", csp)
+        permissions_policy = current_app.config.get("PERMISSIONS_POLICY")
+        if permissions_policy:
+            response.headers.setdefault("Permissions-Policy", permissions_policy)
         if request.is_secure:
             response.headers.setdefault(
                 "Strict-Transport-Security", "max-age=31536000; includeSubDomains"
