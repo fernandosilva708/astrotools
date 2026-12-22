@@ -1,6 +1,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import hashlib
 import logging
+import os
 import shutil
+import time
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -13,6 +16,86 @@ from app.utils import get_gallery_upload_dir
 logger = logging.getLogger(__name__)
 
 SEESTAR_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".fits", ".fit"}
+
+# Sufixo de escrita atómica (I2): ficheiros ``*.part`` nunca são indexados
+# na galeria nem sincronizados; são limpos por ``cleanup_partials``.
+PART_SUFFIX = ".part"
+
+_HASH_CHUNK = 1024 * 1024
+
+
+class InsufficientSpaceError(RuntimeError):
+    """Espaço livre em disco inferior ao mínimo configurado (I4)."""
+
+
+def _hash_stream(filepath: str | Path) -> tuple[str, int]:
+    """Calcula o sha256 e o tamanho de um ficheiro em streaming (baixa RAM)."""
+    digest = hashlib.sha256()
+    size = 0
+    with open(filepath, "rb") as handle:
+        for chunk in iter(lambda: handle.read(_HASH_CHUNK), b""):
+            digest.update(chunk)
+            size += len(chunk)
+    return digest.hexdigest(), size
+
+
+def _fsync_dir(directory: str | Path) -> None:
+    """Faz fsync do directório para persistir criações/renomeações atómicas."""
+    fd = os.open(str(directory), os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+
+def _copy_and_fsync(source: str | Path, dest: str | Path) -> tuple[str, int]:
+    """Copia ``source`` para ``dest`` de forma atómica e verificada.
+
+    Escreve primeiro ``dest.part``, faz fsync do conteúdo, recalcula o sha256
+    do ficheiro escrito e só então renomeia atomicamente (``os.replace``).
+    Devolve ``(sha256, tamanho)`` verificados no destino — o chamador compara
+    com o hash de origem antes de confirmar a importação (I1).
+    """
+    source_path = Path(source)
+    dest_path = Path(dest)
+    part_path = dest_path.with_name(dest_path.name + PART_SUFFIX)
+    # Se algo falhar, o .part fica no disco para limpeza por cleanup_partials;
+    # nunca é renomeado para o nome final nem indexado na galeria.
+    with open(source_path, "rb") as fin, open(part_path, "wb") as fout:
+        shutil.copyfileobj(fin, fout, _HASH_CHUNK)
+        fout.flush()
+        os.fsync(fout.fileno())
+    dest_hash, dest_size = _hash_stream(part_path)
+    os.replace(part_path, dest_path)
+    shutil.copystat(source_path, dest_path)
+    _fsync_dir(dest_path.parent)
+    return dest_hash, dest_size
+
+
+def cleanup_partials(directory: str | Path, older_than_minutes: int = 10) -> int:
+    """Remove ``*.part`` órfãos (interruptos anteriores) com mais de X minutos.
+
+    O limiar de idade evita apagar escritas em curso de outra tarefa.
+    """
+    removed = 0
+    cutoff = time.time() - older_than_minutes * 60
+    directory_path = Path(directory)
+    if not directory_path.is_dir():
+        return 0
+    for part_path in directory_path.glob(f"*{PART_SUFFIX}"):
+        try:
+            if part_path.stat().st_mtime <= cutoff:
+                part_path.unlink()
+                removed += 1
+        except OSError:
+            logger.warning("Não foi possível remover o parcial %s", part_path)
+    return removed
+
+
+def free_space_gb(path: str | Path) -> float:
+    """Espaço livre em disco (GB) no sistema de ficheiros de ``path``."""
+    return shutil.disk_usage(str(path)).free / 1e9
+
 
 # Extensões EXIF úteis para astrofotografia (Seestar e similares)
 EXIF_TAG_IMAGE_DESCRIPTION = 270
@@ -218,6 +301,19 @@ def ingest_seestar_folder(
     destination_dir = Path(upload_dir) if upload_dir is not None else get_gallery_upload_dir()
     destination_dir.mkdir(parents=True, exist_ok=True)
 
+    # I4: nunca importar com o disco abaixo do mínimo configurado.
+    from app.utils import get_min_free_gb
+
+    min_free_gb = get_min_free_gb()
+    if free_space_gb(destination_dir) < min_free_gb:
+        raise InsufficientSpaceError(
+            f"Espaço livre insuficiente ({free_space_gb(destination_dir):.1f} GB livres, "
+            f"mínimo {min_free_gb:.1f} GB)."
+        )
+
+    # I2: limpar parciais órfãos de execuções anteriores antes de começar.
+    cleanup_partials(destination_dir)
+
     count = 0
     pending: list[tuple[Path, Path]] = []
 
@@ -232,6 +328,21 @@ def ingest_seestar_folder(
             if source_filepath.suffix.lower() not in SEESTAR_EXTENSIONS:
                 continue
 
+            # I4: rever o espaço antes de cada cópia (ficheiros podem ser grandes).
+            if free_space_gb(destination_dir) < min_free_gb:
+                raise InsufficientSpaceError("Espaço livre insuficiente durante a importação.")
+
+            # I3: deduplicação por conteúdo (sha256) antes do nome.
+            source_hash, source_size = _hash_stream(source_filepath)
+            duplicate = (
+                db.session.query(GalleryImage.id)
+                .filter_by(user_id=user_id, sha256=source_hash)
+                .first()
+                is not None
+            )
+            if duplicate:
+                continue
+
             exists = (
                 db.session.query(GalleryImage.id)
                 .filter_by(filename=source_filepath.name, user_id=user_id)
@@ -243,7 +354,16 @@ def ingest_seestar_folder(
                 continue
 
             dest_filepath = unique_destination_path(destination_dir, source_filepath.name)
-            shutil.copy2(source_filepath, dest_filepath)
+
+            # Escrita atómica + verificação de hash origem/destino (I1).
+            dest_hash, dest_size = _copy_and_fsync(source_filepath, dest_filepath)
+            if dest_hash != source_hash or dest_size != source_size:
+                dest_filepath.unlink(missing_ok=True)
+                logger.error(
+                    "Cópia verificada divergente para %s — importação abortada.",
+                    source_filepath,
+                )
+                continue
             pending.append((source_filepath, dest_filepath))
 
             # Extração de metadados técnicos (FITS ou EXIF conforme o tipo)
@@ -266,6 +386,12 @@ def ingest_seestar_folder(
                 target_name=metadata.get("target_name"),
                 exposure_time=metadata.get("exposure_time"),
                 gain=metadata.get("gain"),
+                sha256=source_hash,
+                file_size=source_size,
+                file_mtime=datetime.fromtimestamp(source_filepath.stat().st_mtime, tz=UTC).replace(
+                    tzinfo=None
+                ),
+                upload_status="pending",
             )
             db.session.add(image)
             count += 1

@@ -183,6 +183,13 @@ def get_gallery_upload_dir() -> Path:
     return path
 
 
+def get_min_free_gb() -> float:
+    """Mínimo de espaço livre em disco exigido antes de importar/copiar (I4)."""
+    if has_app_context():
+        return float(current_app.config.get("BACKUP_MIN_FREE_GB", 5.0))
+    return float(os.getenv("BACKUP_MIN_FREE_GB", "5.0"))
+
+
 def safe_get(url, params=None, timeout=10):
     """Executa um pedido GET de forma segura com tratamento de erros padronizado."""
     if not _is_safe_url(url):

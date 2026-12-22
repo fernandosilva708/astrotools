@@ -86,9 +86,35 @@ class Config:
     RCLONE_REMOTE = os.getenv("RCLONE_REMOTE", "")
     RCLONE_PATH = os.getenv("RCLONE_PATH", "")
 
+    # Guardião de espaço livre local (I4): a Fase A recusa importar com
+    # menos de BACKUP_MIN_FREE_GB disponíveis no disco da galeria.
+    BACKUP_MIN_FREE_GB = float(os.getenv("BACKUP_MIN_FREE_GB", "5.0"))
+
     # Resolução astrométrica local ASTAP
     ASTAP_CLI_PATH = os.getenv("ASTAP_CLI_PATH", "/usr/bin/astap_cli")
     ASTAP_CATALOG_PATH = os.getenv("ASTAP_CATALOG_PATH", "/opt/astap/d80")
+
+    # Endurecimento de headers de segurança HTTP (configurável por ambiente)
+    # Nota: 'unsafe-inline' em script/style é necessário enquanto os templates
+    # usarem handlers inline (onclick) e blocos <script>/<style> internos.
+    CONTENT_SECURITY_POLICY = os.getenv(
+        "CONTENT_SECURITY_POLICY",
+        "default-src 'self'; "
+        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "style-src 'self' 'unsafe-inline'; "
+        "img-src 'self' data:; "
+        "connect-src 'self'; "
+        "font-src 'self'; "
+        "object-src 'none'; "
+        "frame-ancestors 'none'; "
+        "base-uri 'self'; "
+        "form-action 'self'",
+    )
+    PERMISSIONS_POLICY = os.getenv(
+        "PERMISSIONS_POLICY",
+        "camera=(), microphone=(), geolocation=(), payment=(), usb=(), serial=(), "
+        "browsing-topics=(), interest-cohort=()",
+    )
 
     # Configurações de rede e registo (logging)
     HOST = os.getenv("HOST", "127.0.0.1")
