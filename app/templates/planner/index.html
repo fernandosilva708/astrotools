@@ -7,7 +7,26 @@
 
 <section>
     <h1 data-i18n="nav_planner">Planeador de Sessão</h1>
-    <p><span data-i18n="planner_subtitle">Objetos sugeridos para a sua localização atual em</span> <strong>{{ now }}</strong></p>
+    <p>
+        {% if is_search %}
+            🔍 A mostrar objetos visíveis em <strong>{{ now }}</strong> (hora local).
+        {% else %}
+            <span data-i18n="planner_subtitle">Objetos sugeridos para a sua localização atual em</span> <strong>{{ now }}</strong>
+        {% endif %}
+    </p>
+    <form method="get" action="{{ url_for('planner.index') }}"
+          style="display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: 1rem;">
+        <label style="margin-bottom: 0;">
+            📅 Data
+            <input type="date" name="data" value="{{ search_date }}" required>
+        </label>
+        <label style="margin-bottom: 0;">
+            🕐 Hora
+            <input type="time" name="hora" value="{{ search_hora }}" required>
+        </label>
+        <button type="submit">🔍 Pesquisar</button>
+        <a href="{{ url_for('planner.index') }}" role="button" class="secondary outline" style="margin-bottom: 0;">Agora</a>
+    </form>
 </section>
 
 <!-- Espaço para o Gráfico -->

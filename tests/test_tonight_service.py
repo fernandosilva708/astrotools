@@ -24,7 +24,10 @@ def test_compass_points():
 def test_iss_magnitude_scales_with_distance():
     # Mais perto => mais brilhante (magnitude menor).
     assert _iss_magnitude(400) == -3.0
-    assert _iss_magnitude(800) > _iss_magnitude(400)
+    near = _iss_magnitude(400)
+    far = _iss_magnitude(800)
+    assert near is not None and far is not None
+    assert far > near
     assert _iss_magnitude(None) is None
     assert _iss_magnitude(0) is None
 
@@ -46,25 +49,19 @@ def test_verdict_no_darkness_is_red():
 
 def test_verdict_clear_sky_is_green():
     dark = {"start": "a", "end": "b", "hours": 10.0}
-    verdict = _verdict(
-        dark, {"avg_clouds": 10}, {"illumination": 20, "up_during_dark": False}
-    )
+    verdict = _verdict(dark, {"avg_clouds": 10}, {"illumination": 20, "up_during_dark": False})
     assert verdict["level"] == "green"
 
 
 def test_verdict_cloudy_is_red():
     dark = {"start": "a", "end": "b", "hours": 10.0}
-    verdict = _verdict(
-        dark, {"avg_clouds": 90}, {"illumination": 20, "up_during_dark": False}
-    )
+    verdict = _verdict(dark, {"avg_clouds": 90}, {"illumination": 20, "up_during_dark": False})
     assert verdict["level"] == "red"
 
 
 def test_verdict_full_moon_up_demotes_green():
     dark = {"start": "a", "end": "b", "hours": 10.0}
-    verdict = _verdict(
-        dark, {"avg_clouds": 10}, {"illumination": 95, "up_during_dark": True}
-    )
+    verdict = _verdict(dark, {"avg_clouds": 10}, {"illumination": 95, "up_during_dark": True})
     assert verdict["level"] == "yellow"
 
 

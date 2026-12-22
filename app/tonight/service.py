@@ -43,6 +43,7 @@ CHART_STEP_MINUTES = 15
 _NEW_MOON_EPOCH_JD = 2451550.26
 _SYNODIC_MONTH_DAYS = 29.530588853
 
+
 class _MeteorShower(TypedDict):
     """Chuva de meteoros: período ativo ``(mês, dia)``, pico e ZHR."""
 
@@ -95,9 +96,7 @@ def _hours_between(t1, t2) -> float:
 
 def _observer(lat: float, lon: float, elev_m: float = 0.0):
     """Cria o observador Skyfield para as coordenadas dadas."""
-    return earth + wgs84.latlon(
-        latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev_m
-    )
+    return earth + wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev_m)
 
 
 def _altitude_of(body, observer, time_obj) -> float:
@@ -139,7 +138,9 @@ def _solar_dark_window(observer, t_now: datetime, local_tz) -> dict:
     quando não há escuridão astronómica no período (verões de alta latitude).
     """
     t_now_aware = t_now if t_now.tzinfo else t_now.replace(tzinfo=UTC)
-    t_start = ts.utc(t_now_aware.year, t_now_aware.month, t_now_aware.day, t_now_aware.hour, t_now_aware.minute)
+    t_start = ts.utc(
+        t_now_aware.year, t_now_aware.month, t_now_aware.day, t_now_aware.hour, t_now_aware.minute
+    )
     t_end = t_start + timedelta(hours=24)
 
     def sun_alt(t):
@@ -454,9 +455,7 @@ def _build_targets(observer, window_start, window_end, local_tz) -> list[dict]:
                 "alt_now": round(float(alt_now.degrees), 1),
                 "az_now": round(float(az_now.degrees), 1),
                 "max_alt": round(float(max_alt), 1),
-                "culmination": _fmt_hm(culmination, local_tz)
-                if culmination is not None
-                else "—",
+                "culmination": _fmt_hm(culmination, local_tz) if culmination is not None else "—",
                 "chart": chart,
                 "photographed": False,
             }
@@ -619,9 +618,7 @@ def _verdict(dark: dict, weather_summary: dict, moon: dict) -> dict:
             "reasons": ["Não há janela escura astronómica nas próximas 24 horas."],
         }
 
-    reasons.append(
-        f"{dark['hours']:.1f} horas de escuridão astronómica (Sol < −18°)."
-    )
+    reasons.append(f"{dark['hours']:.1f} horas de escuridão astronómica (Sol < −18°).")
     avg_clouds = weather_summary.get("avg_clouds")
     if avg_clouds is None:
         level = "yellow"
@@ -638,7 +635,9 @@ def _verdict(dark: dict, weather_summary: dict, moon: dict) -> dict:
 
     if moon.get("illumination") is not None and moon["illumination"] > 85:
         if moon.get("up_during_dark"):
-            reasons.append("Lua muito iluminada durante a noite — favorece planetares, penaliza galáxias.")
+            reasons.append(
+                "Lua muito iluminada durante a noite — favorece planetares, penaliza galáxias."
+            )
             if level == "green":
                 level = "yellow"
         else:
@@ -652,7 +651,9 @@ def _verdict_label(level: str) -> str:
     )
 
 
-def build_tonight(lat: float, lon: float, location_name: str, elev_m: float = 0.0, local_tz=None) -> dict:
+def build_tonight(
+    lat: float, lon: float, location_name: str, elev_m: float = 0.0, local_tz=None
+) -> dict:
     """Constrói (com cache) o agregado completo do painel "Esta Noite"."""
     from app.timezone_utils import get_zoneinfo
 

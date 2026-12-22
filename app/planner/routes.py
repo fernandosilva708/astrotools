@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from datetime import UTC, datetime, timedelta
 
-from flask import Blueprint, jsonify, render_template
+from flask import Blueprint, jsonify, render_template, request
 from flask_login import login_required
 from skyfield.api import Star, wgs84
 
@@ -22,7 +22,11 @@ def _location_timezone(loc):
 @planner_bp.route("/")
 @login_required
 def index():
-    """Planeia a sessão de observação sugerindo objetos visíveis no céu local."""
+    """Planeia a sessão de observação sugerindo objetos visíveis no céu local.
+
+    Aceita uma pesquisa opcional por data e hora (parâmetros GET ``data`` e
+    ``hora``); sem pesquisa, usa o instante atual.
+    """
     try:
         loc = LocationService.get_current_location()
         if loc is None:
@@ -34,6 +38,19 @@ def index():
         lat, lon = 38.7223, -9.1393
         local_tz = get_zoneinfo(None)
 
+    # Pesquisa por data/hora: interpreta os valores no fuso da localização.
+    search_date = request.args.get("data", "").strip()
+    search_hora = request.args.get("hora", "").strip()
+    search_dt: datetime | None = None
+    if search_date and search_hora:
+        try:
+            naive = datetime.strptime(f"{search_date} {search_hora}", "%Y-%m-%d %H:%M")
+            search_dt = naive.replace(tzinfo=local_tz).astimezone(UTC)
+        except ValueError:
+            search_dt = None
+
+    when_utc = search_dt or datetime.now(UTC)
+
     # Tenta carregar objetos celestes da base de dados
     catalog_objs = CelestialObject.query.all()
     if not catalog_objs:
@@ -44,11 +61,17 @@ def index():
     visible_objects = []
     try:
         observer = earth + wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon)
-        now = ts.now()
+        moment = ts.utc(
+            when_utc.year,
+            when_utc.month,
+            when_utc.day,
+            when_utc.hour,
+            when_utc.minute,
+        )
 
         for obj in db_catalog:
             star = Star(ra_hours=obj["ra"], dec_degrees=obj["dec"])
-            alt, az, _ = observer.at(now).observe(star).apparent().altaz()
+            alt, az, _ = observer.at(moment).observe(star).apparent().altaz()
 
             visible_objects.append(
                 {
@@ -63,11 +86,14 @@ def index():
         visible_objects = []
 
     visible_objects.sort(key=lambda x: x["alt_deg"], reverse=True)
-    now_local = to_local_time(datetime.now(UTC), local_tz)
+    when_local = to_local_time(when_utc, local_tz)
     return render_template(
         "planner/index.html",
         objects=visible_objects,
-        now=now_local.strftime("%Y-%m-%d %H:%M") if now_local else "—",
+        now=when_local.strftime("%Y-%m-%d %H:%M") if when_local else "—",
+        is_search=search_dt is not None,
+        search_date=search_date,
+        search_hora=search_hora,
     )
 
 
