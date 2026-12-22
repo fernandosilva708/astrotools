@@ -47,7 +47,6 @@
 - [ ] Implementar alertas automáticos (push/email) para condições de céu limpo (integrar com worker externo).
 
 ## 🛠 Dívida Técnica
-- [ ] **Setup Windows**: Investigar falha persistente na instalação de dependências e ativação do venv no Windows (módulos como `skyfield.orbits` e `cryptography` não são encontrados após setup).
 - [ ] Centralizar toda a configuração em uma única tabela `system_settings` em vez de múltiplos ficheiros `.env` e chaves individuais.
 - [ ] Melhorar a cobertura de testes unitários (atualmente muito baixa).
 - [x] Implementar gestão de perfis de utilizador (avatar, alteração de password robusta).
