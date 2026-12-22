@@ -103,16 +103,28 @@ def extract_exif_metadata(filepath: str) -> dict:
                 exif_ifd = {}
 
             exposure = exif_ifd.get(EXIF_TAG_EXPOSURE_TIME)
-            if isinstance(exposure, tuple) and len(exposure) == 2 and exposure[1]:
-                metadata["exposure_time"] = float(exposure[0]) / float(exposure[1])
-            elif isinstance(exposure, (int, float)):
-                metadata["exposure_time"] = float(exposure)
+            if exposure is not None:
+                try:
+                    if isinstance(exposure, (tuple, list)) and len(exposure) == 2:
+                        value = float(exposure[0]) / float(exposure[1]) if exposure[1] else 0.0
+                    else:
+                        # IFDRational (Seestar) e restantes tipos numéricos
+                        value = float(exposure)
+                    if value > 0:
+                        metadata["exposure_time"] = value
+                except (TypeError, ValueError, ZeroDivisionError):
+                    pass
 
             iso = exif_ifd.get(EXIF_TAG_ISO)
-            if isinstance(iso, tuple) and iso:
-                iso = iso[0]
-            if isinstance(iso, (int, float)) and iso > 0:
-                metadata["gain"] = int(iso)
+            if iso is not None:
+                try:
+                    if isinstance(iso, (tuple, list)) and iso:
+                        iso = iso[0]
+                    iso_value = float(iso)
+                    if iso_value > 0:
+                        metadata["gain"] = int(iso_value)
+                except (TypeError, ValueError):
+                    pass
 
             date_original = exif_ifd.get(EXIF_TAG_DATE_TIME_ORIGINAL) or exif.get(
                 EXIF_TAG_DATE_TIME_ORIGINAL

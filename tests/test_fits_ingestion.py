@@ -71,6 +71,27 @@ def test_extract_exif_metadata_mock(tmp_path):
     assert metadata["captured_at"].hour == 0
 
 
+def test_extract_exif_metadata_ifdrational(tmp_path):
+    """Exposição/ganho gravados como IFDRational (firmware Seestar)."""
+    from PIL import Image
+    from PIL.TiffImagePlugin import IFDRational
+
+    img = Image.new("RGB", (16, 16))
+    exif = img.getexif()
+    exif[270] = "Seestar"
+    exif_ifd = exif.get_ifd(0x8769)
+    exif_ifd[33434] = IFDRational(2)
+    exif_ifd[34855] = IFDRational(80)
+
+    jpg_file = tmp_path / "ifdrational.jpg"
+    img.save(jpg_file, exif=exif.tobytes())
+
+    metadata = extract_exif_metadata(str(jpg_file))
+
+    assert metadata["exposure_time"] == 2.0
+    assert metadata["gain"] == 80
+
+
 def test_extract_exif_metadata_missing_exif(tmp_path):
     """Ficheiros sem EXIF devolvem metadados vazios sem lançar exceções."""
     from PIL import Image
