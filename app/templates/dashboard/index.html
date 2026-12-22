@@ -243,6 +243,89 @@
 </section>
 {% endif %}
 
+{# ===== Cartão de saúde do servidor (admin) ===== #}
+{% if health %}
+<section aria-label="Saúde do Servidor">
+    <article>
+        <header style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+            <strong>🩺 Saúde do Servidor</strong>
+            {% set v = health.verdict %}
+            {% set cores = {'green': '#2e7d32', 'yellow': '#f9a825', 'red': '#c62828'} %}
+            <small>
+                <span role="img" aria-label="{{ v.label }}"
+                      style="display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 50%; background: {{ cores.get(v.level, '#888') }};"></span>
+                {% for razao in v.reasons %}{{ razao }}{% if not loop.last %} · {% endif %}{% endfor %}
+            </small>
+        </header>
+        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); font-size: 0.85rem;">
+            <div>
+                <small><strong>💾 Disco</strong></small><br>
+                {% if health.disk.percent is not none %}
+                    {{ health.disk.used_gb }}/{{ health.disk.total_gb }} GB
+                    ({{ health.disk.percent }}%) · livre {{ health.disk.free_gb }} GB
+                {% else %}
+                    Indisponível
+                {% endif %}
+            </div>
+            <div>
+                <small><strong>🪐 Kernel DE440</strong></small><br>
+                {% if health.kernel.exists %}
+                    {{ health.kernel.age_days }} dias
+                    {% if health.kernel.age_days > 30 %}<em>(considerar actualizar)</em>{% endif %}
+                {% else %}
+                    <strong style="color: #c62828;">Em falta</strong>
+                {% endif %}
+            </div>
+            <div>
+                <small><strong>🛰 TLE ISS</strong></small><br>
+                {% if health.tle.exists %}
+                    {{ health.tle.age_hours }} h
+                    {% if not health.tle.fresh %}<em>(desactualizado)</em>{% endif %}
+                {% else %}
+                    Sem cache local
+                {% endif %}
+            </div>
+            <div>
+                <small><strong>🗄 Base de dados</strong></small><br>
+                {% if health.database.size_mb is not none %}
+                    {{ health.database.size_mb }} MB
+                {% else %}
+                    Externa (não medida)
+                {% endif %}
+            </div>
+            <div>
+                <small><strong>📦 Último backup</strong></small><br>
+                {{ health.backup.last_run or 'Nunca' }}
+                <br><small>{{ health.backup.last_result }}</small>
+            </div>
+        </div>
+        {% if health.jobs.jobs %}
+        <details style="margin-top: 0.5rem;">
+            <summary>Tarefas em segundo plano ({{ health.jobs.jobs|length }})</summary>
+            <table role="grid" style="font-size: 0.8rem;">
+                <thead>
+                    <tr><th>Tarefa</th><th>Estado</th><th>Última execução</th><th>Resultado</th></tr>
+                </thead>
+                <tbody>
+                    {% for job in health.jobs.jobs %}
+                    <tr {% if job.stale %}style="color: #c62828;"{% endif %}>
+                        <td>{{ job.job_type }}:{{ job.resource_key }}</td>
+                        <td>
+                            {{ job.status }}
+                            {% if job.stale %}<strong>(heartbeat caducado)</strong>{% endif %}
+                        </td>
+                        <td>{{ job.last_run or '—' }}</td>
+                        <td>{{ (job.last_result or '')|truncate(60) }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </details>
+        {% endif %}
+    </article>
+</section>
+{% endif %}
+
 <div class="grid">
     <!-- Estatísticas Rápidas -->
     <article>

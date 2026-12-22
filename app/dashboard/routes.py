@@ -63,6 +63,16 @@ def index():
         logger.exception("Falha ao construir o painel 'Esta Noite' no dashboard.")
         tonight_error = "Não foi possível calcular o painel 'Esta Noite'."
 
+    # Cartão de saúde do servidor: visível apenas para administradores.
+    health = None
+    if current_user.is_admin:
+        try:
+            from app.health.service import build_health_report
+
+            health = build_health_report()
+        except Exception:
+            logger.exception("Falha ao construir o relatório de saúde no dashboard.")
+
     return render_template(
         "dashboard/index.html",
         image_count=image_count,
@@ -74,4 +84,5 @@ def index():
         tonight=tonight,
         tonight_error=tonight_error,
         location_name=loc.name,
+        health=health,
     )
