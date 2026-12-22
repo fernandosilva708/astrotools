@@ -364,22 +364,62 @@ class AstapPlateSolver:
             if isinstance(value, bool):
                 data[key] = "T" if value else "F"
             elif isinstance(value, int | float):
-                data[key] = float(value)
+                # Preserva o tipo original: chaves como NAXIS exigem int e
+                # a conversão forçada para float quebra o astropy.wcs.
+                data[key] = value
             else:
                 data[key] = str(value).strip()
         return data
 
     @classmethod
-    def extract_solution_from_wcs(cls, wcs_dict: dict[str, Any]) -> dict[str, Any]:
+    def get_image_dimensions(cls, image_path: str) -> tuple[int | None, int | None]:
+        """Obtém as dimensões em píxeis de um ficheiro de imagem (FITS ou comum).
+
+        Os ficheiros ``.wcs`` gerados pelo ASTAP não incluem as dimensões da
+        imagem (``NAXIS = 0``), sendo necessário recorrer ao ficheiro original
+        para calcular o campo (FOV).
+        """
+        try:
+            if Path(image_path).suffix.lower() in {".fits", ".fit"}:
+                with fits.open(image_path, memmap=True) as hdul:
+                    hdu = hdul[0]
+                    header = getattr(hdu, "header", {})
+                    width = header.get("NAXIS1")
+                    height = header.get("NAXIS2")
+                    if width and height:
+                        return int(width), int(height)
+                return None, None
+            from PIL import Image
+
+            with Image.open(image_path) as img:
+                width, height = img.size
+                return int(width), int(height)
+        except Exception:
+            return None, None
+
+    @classmethod
+    def extract_solution_from_wcs(
+        cls,
+        wcs_dict: dict[str, Any],
+        image_width: int | None = None,
+        image_height: int | None = None,
+    ) -> dict[str, Any]:
         """Calcula coordenadas, escala, orientação e FOV com ``astropy.wcs``.
 
         A orientação devolvida é a posição angular (position angle) do eixo +Y
         da imagem, em graus para leste do Norte Celeste, no intervalo [0, 360).
+
+        As dimensões ``image_width``/``image_height`` são usadas como fallback
+        quando o cabeçalho WCS não traz ``NAXIS1``/``NAXIS2``.
         """
         ra = wcs_dict.get("CRVAL1")
         dec = wcs_dict.get("CRVAL2")
         naxis1 = wcs_dict.get("NAXIS1") or 0
+        if not naxis1 and image_width:
+            naxis1 = int(image_width)
         naxis2 = wcs_dict.get("NAXIS2") or 0
+        if not naxis2 and image_height:
+            naxis2 = int(image_height)
         header = fits.Header()
         for key, value in wcs_dict.items():
             if not isinstance(key, str) or key.startswith("_") or value is None:
@@ -532,7 +572,10 @@ class AstapPlateSolver:
             # ASTAP produz o ficheiro .wcs em caso de sucesso
             if os.path.exists(wcs_path):
                 wcs_data = cls.parse_wcs_file(wcs_path)
-                sol = cls.extract_solution_from_wcs(wcs_data)
+                img_width, img_height = cls.get_image_dimensions(image_path)
+                sol = cls.extract_solution_from_wcs(
+                    wcs_data, image_width=img_width, image_height=img_height
+                )
                 ra = sol.get("ra")
                 dec = sol.get("dec")
 
