@@ -45,3 +45,6 @@ scratch/
 # OpenCode local settings
 opencode.json
 
+# Cobertura de testes (pytest-cov)
+.coverage
+htmlcov/
