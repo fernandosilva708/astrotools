@@ -26,7 +26,7 @@
 - [x] **M-04/M-05/M-19:** Política de palavras-passe e *rate limiting* em janela deslizante (`app/security.py`); validação de perfil, Telescopius URL e gestão completa de localizações; corrigidos IDORs na associação de imagens a observações e em `serve_avatar`.
 - [x] **M-02/M-09/M-10/M-11/M-17:** Paginação de imagens pendentes/resolvidas e subquery SQL em `astrometry`; cache persistente TTL em meteorologia (`ExternalCacheService`) e ficheiros TLE/MPC; logging estruturado (`LOG_FORMAT=text|json`) em `app` e `SeestarController`, com mensagens genéricas em erros 500/502.
 - [x] **M-12/M-15:** `setup.ps1` com HTTPS obrigatório e verificação SHA-256; `Type=notify`/`NotifyAccess=main` validados para Gunicorn (`sd_notify`); `udisksctl` (`udisks2`) com regras `udev`/Polkit em `systemd/` e `setup.sh`.
-- [x] **M-13/M-14:** Modelo de pipeline CI em `docs/ci.yml.example` (pronto a copiar para `.github/workflows/ci.yml`) (`ruff`, `ruff format`, `pyrefly`, `flask db heads`, `pytest`), testes estruturais/segurança/migração em `tests/test_etapa3.py` e remoção de código morto (`solve_online`, `GalleryImage.thumb_path`).
+- [x] **M-13/M-14:** Pipeline de CI ativo em `.github/workflows/ci.yml` (`ruff`, `ruff format`, `pyrefly`, `flask db heads`, `pytest`, pré-descarrega do kernel `de440.bsp`) com job de CD por SSH (rsync + `flask db upgrade` + restart do serviço, condicional aos secrets `SSH_DEPLOY_*`); modelo de referência mantido em `docs/ci.yml.example`; testes estruturais/segurança/migração em `tests/test_etapa3.py` e remoção de código morto (`solve_online`, `GalleryImage.thumb_path`).
 
 ## ✅ Segurança P0 & Pipeline de Backup — concluída em 22/12/2026
 - [x] **Headers de segurança HTTP:** `Content-Security-Policy` e `Permissions-Policy` configuráveis por ambiente (`CONTENT_SECURITY_POLICY`/`PERMISSIONS_POLICY` em `config.py`, lidas do `.env`) e aplicadas em `set_security_headers()` (`app/__init__.py`), para além de `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy` e HSTS em HTTPS; 7 testes em `tests/test_security_headers.py` (commit `b3cb8f2`).
@@ -41,7 +41,7 @@
 - [ ] Expandir o suporte a busca de satélites além da ISS.
 
 ### 2. Galeria e Imagens
-- [x] Implementar *background workers* (ex: Celery ou threads dedicadas) para Plate Solving automático após ingestão.
+- [ ] Implementar *background workers* para Plate Solving automático após ingestão/upload (a resolução actual é manual via `/astrometry/submit/<id>`; a infra `BackgroundJobService` já existe e é só ligar à ingestão).
 - [ ] Adicionar suporte a edição de metadados em lote.
 
 ### 3. Diário de Observações
@@ -54,7 +54,7 @@
 
 ## 🛠 Dívida Técnica
 - [ ] Centralizar toda a configuração em uma única tabela `system_settings` em vez de múltiplos ficheiros `.env` e chaves individuais.
-- [ ] Melhorar a cobertura de testes unitários (atualmente muito baixa).
+- [ ] Medir e melhorar a cobertura de testes: a suite actual tem 182 testes a passar (ruff limpo), mas o `pytest-cov` não está instalado — instalar, medir a baseline e definir meta (sugestão: 70%+ nos serviços `astrometry`, `backup`, `tonight` e `jobs`).
 - [x] Implementar gestão de perfis de utilizador (avatar, alteração de password robusta).
 - [ ] Refatorar os cálculos de Seeing/Transparência para usar modelos meteorológicos mais precisos em vez de stubs baseados em nuvens/vento.
 - [ ] Verificar se os ficheiros em falta na galeria precisam de ser importados manualmente ou se a ingestão do Seestar precisa de ser revista para garantir que todos os ficheiros são lidos.
@@ -67,4 +67,4 @@
 - [x] **Controlo Remoto do Seestar S50**: Implementar o protocolo real REST/Alpaca em `app/seestar.py` (atualmente apenas um stub com `pass` no `capture_image` e endpoint hipotético no `get_status`) e integrá-lo com a UI.
 
 ---
-*Estado: Revisão Técnica — Etapas 1, 2 e 3 concluídas em 20/12/2026; Segurança P0 (headers CSP/Permissions-Policy, SEC-21, thread-safety) e pipeline de backup E1–E6 concluídos em 22/12/2026.*
+*Estado: Revisão Técnica — Etapas 1, 2 e 3 concluídas em 20/12/2026; Segurança P0 (headers CSP/Permissions-Policy, SEC-21, thread-safety) e pipeline de backup E1–E6 concluídos em 22/12/2026. Documentação validada item a item contra o código em 22/12/2026 (correções: CI ativo, solve automático pós-ingestão reclassificado como pendente, estado da cobertura de testes).*

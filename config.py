@@ -122,6 +122,16 @@ class Config:
     LOG_LEVEL = os.getenv("LOG_LEVEL", "INFO")
     LOG_FORMAT = os.getenv("LOG_FORMAT", "text")
     MAX_CONTENT_LENGTH = int(os.getenv("MAX_CONTENT_LENGTH", str(32 * 1024 * 1024)))
+
+    # Limites de tentativas por janela deslizante no início de sessão e registo
+    # (aplicados em app/auth/routes.py; o limite global de login é 3× este valor).
+    AUTH_RATE_LIMIT_LOGIN = int(os.getenv("AUTH_RATE_LIMIT_LOGIN", "10"))
+    AUTH_RATE_LIMIT_REGISTER = int(os.getenv("AUTH_RATE_LIMIT_REGISTER", "10"))
+    AUTH_RATE_LIMIT_WINDOW_SECONDS = int(os.getenv("AUTH_RATE_LIMIT_WINDOW_SECONDS", "300"))
+
+    # Plate solving automático após ingestão/upload de imagens (predefinição: ligado).
+    AUTO_SOLVE_AFTER_INGEST = os.getenv("AUTO_SOLVE_AFTER_INGEST", "1") == "1"
+
     ENVIRONMENT = "development"
     DEBUG = False
     TESTING = False

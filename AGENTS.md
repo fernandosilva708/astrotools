@@ -1,0 +1,113 @@
+# GEMINI.md
+
+Este ficheiro fornece mandatos fundamentais e contexto do projeto para o Gemini CLI ao trabalhar neste repositório.
+
+## Visão Geral do Projeto
+**AstroTools** é uma aplicação web Python Flask que fornece um conjunto de ferramentas para astrónomos amadores, incluindo autenticação, uma galeria de imagens com importação do Seestar, resolução astrométrica (plate-solving), cálculos de efemérides, um proxy para o Telescopius, diário de observações, planeador de sessão e funcionalidade de backup via rclone.
+
+**Ambiente Alvo:** Este projeto foi especificamente desenhado para correr num **Raspberry Pi** com uma distribuição **Linux**. As considerações de desenvolvimento e implementação devem ter em conta as características de desempenho do Raspberry Pi (especialmente modelos com menos RAM) e a arquitetura ARM.
+
+## Estado Atual
+O projeto encontra-se na fase de **conclusão das funcionalidades core**. A interface está localizada (PT-PT/EN) e o dashboard fornece um resumo funcional do sistema. A **Revisão Técnica (Etapas 1–3)** foi concluída em 20/12/2026: carregamento correto do `.env` e validação efetiva da `SECRET_KEY`, migrações com um único head, administrador criado apenas por credenciais explícitas, API do Astrometry.net em HTTPS configurável, DOM seguro nos templates e dependências fixas em lockfiles. Em **22/12/2026** concluíram-se a **Segurança P0** — headers `Content-Security-Policy`/`Permissions-Policy` configuráveis e aplicados em todas as respostas (`tests/test_security_headers.py`), correção SEC-21 (`db.engine` em vez de `get_engine()` descontinuado em `migrations/env.py`) e reescrita dos testes de thread-safety para o `BackgroundJobService` com lock atómico persistente (`tests/test_thread_safety.py`) — e o **pipeline de backup em duas fases (E1–E6)**: Fase A de importação atómica com verificação SHA-256, Fase B com `rclone copy` verificado via `lsjson`, Fase C de purga local segura, CLI `scripts/backup-sync.py` com timers systemd e cartão de monitorização em `/backup`. A suite de testes conta com 182 testes.
+
+## Arquitetura e Stack Tecnológica
+- **Framework:** Flask (padrão Application Factory em `create_app()`).
+- **Base de Dados:** SQLAlchemy com Flask-Migrate. SQLite.
+- **Autenticação:** Flask-Login.
+- **Frontend:** Templates Jinja2, Pico.css, Vanilla JS para i18n.
+- **Integrações Externas:**
+  - **Astrometria:** ASTAP (local) e API do `nova.astrometry.net`.
+  - **Cálculos:** Biblioteca `skyfield`.
+  - **Backup:** `rclone`.
+  - **Telescopius:** Proxy para evitar CORS.
+
+## Mandatos e Convenções de Desenvolvimento
+- **Comentários:** Devem ser sempre em **Português Europeu (PT-PT)**.
+- **Configuração:** O `.env` é carregado antes de importar `config.py`; em produção a `SECRET_KEY` efetiva de `app.config` é validada em `ProductionConfig.init_app`. Não criar utilizadores ou palavras-passe predefinidas em scripts; o administrador inicial usa `ADMIN_USERNAME`/`ADMIN_PASSWORD`/`ADMIN_EMAIL` através de `scripts/init-db.py --create-admin` e só é atualizado com `--update-admin` explícito. Em produção, `ASTROMETRY_URL` tem de usar HTTPS.
+- **Base de Dados:** Aplicar sempre `flask db upgrade`; existe uma migração de convergência de heads (`9f4b2c7d1e0a`). `scripts/init-db.py` já não usa `db.create_all()` e falha se o esquema não estiver migrado.
+- **Gunicorn:** O valor predefinido é `WORKERS=1`, mas os locks de tarefas em segundo plano são agora persistidos em SQLite (`background_jobs` via `BackgroundJobService`), permitindo aumentar `WORKERS=2..4` quando necessário.
+- **Astrometria remota:** Usar sempre HTTPS e `ASTROMETRY_URL` configurável através de `get_astrometry_base_url()` em `app/astrometry/services.py`; nunca codificar URLs `http://` da API.
+- **Frontend seguro:** Evitar `innerHTML`/`insertAdjacentHTML` com dados externos; construir DOM com `textContent`/`createElement`.
+- **Headers de segurança:** `set_security_headers()` em `app/__init__.py` aplica `X-Content-Type-Options`, `X-Frame-Options`, `Referrer-Policy`, HSTS (em HTTPS) e, quando definidas, `Content-Security-Policy` e `Permissions-Policy` (configuráveis via `CONTENT_SECURITY_POLICY`/`PERMISSIONS_POLICY` no `.env`). A CSP atual inclui `'unsafe-inline'` em `script-src`/`style-src` apenas por compatibilidade com handlers inline dos templates; novos código deve usar JS dedicado em `app/static/` (backlog: remover `'unsafe-inline'`).
+- **Traduções:** Novas funcionalidades devem incluir chaves em `app/static/js/translations.js` para PT e EN.
+- **UI:** Usar componentes semânticos do Pico.css. Botões que executam ações lentas devem ter `onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')"`.
+- **Modelos:** Relações devem ser explícitas (ex: Imagens ligadas a Observações).
+- **Cálculos Skyfield:** Quando utilizar o ficheiro de efemérides local `de440.bsp` para obter a posição de planetas, mapear os alvos para os seus respetivos baricentros (ex: `'mars barycenter'`, `'jupiter barycenter'`, `'venus barycenter'`), uma vez que os nomes simples dos planetas não constam desse kernel.
+
+## Estrutura da Base de Dados
+A base de dados utiliza **SQLite** gerido pelo **SQLAlchemy**. Abaixo descreve-se a estrutura das tabelas principais:
+
+### 1. `users` (Utilizadores)
+Armazena as informações de autenticação e preferências.
+- `id`: Identificador único (Primary Key).
+- `username`: Nome de utilizador único.
+- `email`: Endereço de correio eletrónico.
+- `password_hash`: Palavra-passe encriptada.
+- `astrometry_api_key`: Chave API encriptada para serviços de resolução astrométrica.
+- `telescopius_base_url`: URL base personalizada para o proxy.
+
+### 2. `gallery_images` (Imagens da Galeria)
+Regista todas as astrofotografias importadas ou carregadas.
+- `id`: Identificador único.
+- `filename`: Nome original do ficheiro.
+- `title`: Título atribuído pelo utilizador.
+- `description`: Notas sobre a captura.
+- `filepath`: Caminho no sistema de ficheiros (Raspberry Pi).
+- `ra` / `dec`: Coordenadas celestes após resolução astrométrica.
+- `plate_solved`: Booleano, indica se a imagem foi resolvida.
+- `observation_id`: Foreign Key para a tabela `observations`.
+- `backup_status`: Booleano, indica sucesso da sincronização via rclone.
+
+### 3. `observations` (Diário de Observações)
+Regista sessões de observação no diário.
+- `id`: Identificador único.
+- `target`: Nome do objeto alvo.
+- `notes`: Observações detalhadas da sessão.
+- `observed_at`: Data e hora da observação.
+- `ra` / `dec`: Coordenadas do alvo.
+- `user_id`: Foreign Key para o `users` (autor).
+- `images`: Relação (One-to-Many) com `gallery_images`.
+
+### 4. `plate_solve_attempts` (Histórico e Auditoria de Plate Solving)
+Regista todas as tentativas de resolução astrométrica (ASTAP e Astrometry.net) para auditoria e diagnóstico.
+- `id`: Identificador único (Primary Key).
+- `image_id`: Foreign Key opcional para `gallery_images` (ON DELETE SET NULL).
+- `observation_id`: Foreign Key opcional para `observations` (ON DELETE SET NULL).
+- `user_id`: Foreign Key opcional para `users` (ON DELETE SET NULL).
+- `image_path` / `filename`: Metadados do ficheiro de imagem.
+- `method`: `ASTAP` ou `ASTROMETRY_NET`.
+- `attempt_order`: Ordem sequencial (1 = ASTAP, 2 = Astrometry.net).
+- `status`: Estado semântico (`SUCESSO`, `FALHOU`, `TIMEOUT`, `SEM_INTERNET`, `ASTAP_INDISPONIVEL`, `API_NAO_CONFIGURADA`, `FALHA_AUTENTICACAO`, etc.).
+- `message` / `error_detail`: Mensagem de utilizador e detalhe técnico (sem segredos).
+- `started_at` / `finished_at` / `duration_ms`: Métricas temporais.
+- `ra` / `dec`: Coordenadas celestes normalizadas em graus decimais.
+- `scale_arcsec_per_pixel` / `orientation_deg` / `fov_width_deg` / `fov_height_deg`: Metadados astronómicos extraídos.
+- `wcs_file` / `result_metadata`: Ficheiro WCS e dados estruturados adicionais em JSON.
+
+---
+## Plano de Implementação (Estado do Projeto)
+
+### 2. Frontend e Localização
+- [x] Sistema de i18n funcional no lado do cliente.
+- [x] Estilização de alertas (Flash Messages) integrada com Pico.css.
+- [x] Refatoração do Dashboard para estado "5 Estrelas" (Resumo funcional).
+- [x] Termos de sessão: "Iniciar Sessão" e "Terminar Sessão".
+
+### 3. Módulos e Integrações
+- [x] Proxy Telescopius funcional.
+- [x] Diário de Observações (Módulo 1).
+- [x] Planeador de Sessão (Módulo 2).
+- [x] Página de detalhes da imagem com edição e eliminação.
+- [x] **Sistema Avançado de Plate Solving:** ASTAP prioritário, fallback Astrometry.net sob conectividade e chave cifrada, auditoria completa (`plate_solve_attempts`), mascaramento de chave e documentação em PT-PT.
+
+### 4. Próximos Passos
+- [x] **Módulo de Meteorologia:** Previsões específicas para astronomia via Open-Meteo.
+- [x] **Gráficos de visibilidade no Planeador:** Gráfico de altitude dinâmica via Chart.js.
+- [x] **Módulo de Efemérides:** Implementar o blueprint e rotas em `app/ephemeris/routes.py` que estão em falta e impedem o arranque da aplicação.
+- [x] **Integração de Coordenadas ASTAP:** Extrair dados do ficheiro `.wcs` para atualizar `image.ra` e `image.dec` na base de dados após o solve.
+- [x] **Controlo Remoto do Seestar S50:** Substituir os stubs em `app/seestar.py` por lógica real do protocolo REST/Alpaca e integrar com a interface.
+- [x] **Localização Dinâmica no Planeador:** Corrigir as coordenadas de latitude/longitude hardcoded no planeador de sessões para utilizar o `LocationService`.
+- [x] Melhorar a UI da Galeria (filtros, paginação) — Filtros avançados e paginação unificada implementados.
+- [x] Integração avançada entre Observações e Imagens.
+
+Trabalho de equipa. 🚀
