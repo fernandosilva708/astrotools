@@ -143,3 +143,59 @@ def test_gallery_idor_protection(client, app):
     assert resp.status_code == 200
     with app.app_context():
         assert db.session.get(GalleryImage, img_id) is None
+
+
+def test_upload_triggers_auto_solve(client, app, tmp_path, monkeypatch):
+    """O upload manual enfileira plate solving automático quando configurado."""
+    import io
+
+    import app.gallery.routes as gallery_routes
+
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", lambda: upload_dir)
+
+    queued: list[list[int]] = []
+    monkeypatch.setattr(
+        gallery_routes,
+        "schedule_auto_solve",
+        lambda app_obj, image_ids: queued.append(list(image_ids)),
+    )
+
+    create_user(app, "solve_user", "solve@example.com")
+    client.post("/auth/login", data={"username": "solve_user", "password": "password123"})
+
+    valid_file = (io.BytesIO(b"\xff\xd8\xff\xe0..."), "lua.jpg")
+    resp = client.post(
+        "/gallery/upload", data={"image": valid_file, "title": "Lua"}, follow_redirects=True
+    )
+    assert resp.status_code == 200
+    assert len(queued) == 1
+    assert len(queued[0]) == 1
+
+
+def test_upload_auto_solve_disabled(client, app, tmp_path, monkeypatch):
+    """Com AUTO_SOLVE_AFTER_INGEST=0 o upload não enfileira resolução."""
+    import io
+
+    import app.gallery.routes as gallery_routes
+
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", lambda: upload_dir)
+
+    called = []
+    monkeypatch.setattr(
+        gallery_routes, "schedule_auto_solve", lambda app_obj, ids: called.append(ids)
+    )
+    app.config["AUTO_SOLVE_AFTER_INGEST"] = False
+
+    create_user(app, "nosolve_user", "nosolve@example.com")
+    client.post("/auth/login", data={"username": "nosolve_user", "password": "password123"})
+
+    valid_file = (io.BytesIO(b"\xff\xd8\xff\xe0..."), "marte.jpg")
+    resp = client.post(
+        "/gallery/upload", data={"image": valid_file, "title": "Marte"}, follow_redirects=True
+    )
+    assert resp.status_code == 200
+    assert called == []

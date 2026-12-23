@@ -19,6 +19,7 @@ from flask_login import current_user, login_required
 from werkzeug.utils import secure_filename
 
 from app import db, get_runtime_config
+from app.astrometry.solver import schedule_auto_solve
 from app.gallery.ingest import (
     extract_image_metadata,
     ingest_seestar_folder,
@@ -56,10 +57,14 @@ def run_ingest_task(app_context, path, user_id):
         final_count = 0
         final_result = "Importação concluída."
         try:
-            final_count = ingest_seestar_folder(path, user_id, limit=50)
+            imported_ids: list[int] = []
+            final_count = ingest_seestar_folder(path, user_id, limit=50, collect_ids=imported_ids)
             final_result = f"Sucesso: {final_count} imagens importadas."
             with ingest_lock:
                 ingest_status["last_count"] = final_count
+            # Plate solving automático (não reverte a importação em caso de falha).
+            if current_app.config.get("AUTO_SOLVE_AFTER_INGEST", True):
+                schedule_auto_solve(current_app, imported_ids)
         except Exception as exc:
             logger.exception("Erro na importação da galeria")
             final_status = "failed"
@@ -303,6 +308,10 @@ def upload():
             if filepath is not None:
                 filepath.unlink(missing_ok=True)
             raise
+
+        # Plate solving automático (não bloqueia nem reverte o upload em caso de falha).
+        if current_app.config.get("AUTO_SOLVE_AFTER_INGEST", True):
+            schedule_auto_solve(current_app, [image.id])
 
         flash("Imagem carregada com sucesso.", "success")
         return redirect(url_for("gallery.index"))

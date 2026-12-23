@@ -1,8 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import csv
+import io
 import logging
 from datetime import UTC, datetime
 
-from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from app import db
@@ -99,6 +101,44 @@ def add():
     now_local = to_local_time(datetime.now(UTC), user_tz)
     now_str = now_local.strftime("%Y-%m-%dT%H:%M") if now_local else ""
     return render_template("observations/add.html", now=now_str, available_images=available_images)
+
+
+@observations_bp.route("/export.csv")
+@login_required
+def export_csv():
+    """Exporta o diário de observações do utilizador em formato CSV.
+
+    As datas são convertidas para o fuso horário local do utilizador; os
+    valores de RA/Dec são incluídos em graus decimais quando existem.
+    """
+    user_tz = get_user_timezone(current_user)
+    observations = (
+        Observation.query.filter_by(user_id=current_user.id)
+        .order_by(Observation.observed_at.desc())
+        .all()
+    )
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(["Data", "Alvo", "RA", "Dec", "Notas", "Imagens"])
+    for obs in observations:
+        local_dt = to_local_time(obs.observed_at, user_tz) if obs.observed_at else None
+        writer.writerow(
+            [
+                local_dt.strftime("%Y-%m-%d %H:%M") if local_dt else "",
+                obs.target,
+                obs.ra if obs.ra is not None else "",
+                obs.dec if obs.dec is not None else "",
+                obs.notes or "",
+                obs.images.count(),
+            ]
+        )
+
+    response = Response(buffer.getvalue(), mimetype="text/csv; charset=utf-8")
+    response.headers["Content-Disposition"] = (
+        f"attachment; filename=observacoes_{datetime.now(UTC).strftime('%Y%m%d')}.csv"
+    )
+    return response
 
 
 @observations_bp.route("/delete/<int:obs_id>", methods=["POST"])

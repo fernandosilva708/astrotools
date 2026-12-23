@@ -282,12 +282,17 @@ def ingest_seestar_folder(
     user_id: int,
     limit: int = 50,
     upload_dir: str | Path | None = None,
+    collect_ids: list[int] | None = None,
 ) -> int:
     """Analisa uma pasta do Seestar, copia imagens para a galeria e importa-as.
 
     Os ficheiros originais só são removidos depois de o respectivo lote ser
     confirmado (commit) na base de dados. Em caso de falha, as cópias não
     confirmadas são eliminadas e os originais permanecem intactos.
+
+    Se ``collect_ids`` for fornecido, os IDs das imagens importadas são
+    acrescentados a essa lista (útil para enfileirar o plate solving
+    automático após a importação).
 
     Otimizado para Raspberry Pi 2:
     - Verifica duplicados um a um para poupar RAM.
@@ -394,6 +399,9 @@ def ingest_seestar_folder(
                 upload_status="pending",
             )
             db.session.add(image)
+            db.session.flush()  # atribui image.id sem fechar o lote
+            if collect_ids is not None:
+                collect_ids.append(image.id)
             count += 1
 
             if len(pending) >= 10:

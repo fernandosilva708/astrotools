@@ -65,3 +65,40 @@ def test_observation_delete_security(client, app):
 
     with app.app_context():
         assert db.session.get(Observation, obs_id) is None
+
+
+def test_observation_export_csv(client, app):
+    """A exportação CSV devolve apenas as observações do utilizador autenticado."""
+    u1_id = create_user(app, "autor_csv", "autor_csv@example.com")
+    u2_id = create_user(app, "outro_csv", "outro_csv@example.com")
+
+    with app.app_context():
+        obs = Observation(
+            target="M42 Névoa de Órion",
+            notes="Boa transparencia.",
+            ra=5.588,
+            dec=-5.391,
+            user_id=u1_id,
+        )
+        db.session.add(obs)
+        # Observação de outro utilizador não deve aparecer no CSV
+        obs_other = Observation(target="Saturno", notes="Outro utilizador.", user_id=u2_id)
+        db.session.add(obs_other)
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "autor_csv", "password": "pass123"})
+    resp = client.get("/observations/export.csv")
+    assert resp.status_code == 200
+    assert resp.mimetype == "text/csv"
+    assert "attachment" in resp.headers.get("Content-Disposition", "")
+
+    content = resp.data.decode("utf-8")
+    assert "M42" in content
+    assert "Saturno" not in content
+    assert "5.588" in content
+
+
+def test_observation_export_csv_requires_login(client, app):
+    """Sem sessão, a exportação redirecciona para o início de sessão."""
+    resp = client.get("/observations/export.csv", follow_redirects=False)
+    assert resp.status_code in (302, 401)

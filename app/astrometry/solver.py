@@ -112,6 +112,30 @@ def solve_pipeline_background(
             )
 
 
+def schedule_auto_solve(app: Any, image_ids: list[int]) -> int:
+    """Enfileira plate solving automático para imagens recém-importadas.
+
+    Reutiliza ``start_solving_thread`` (lock atómico persistente em
+    ``background_jobs``), portanto é seguro com ``WORKERS>1`` e nunca duplica
+    uma resolução já em curso. Falhas são apenas registadas no log — a
+    importação nunca é revertida por causa do solve automático.
+
+    Devolve o número de resoluções enfileiradas.
+    """
+    if not image_ids:
+        return 0
+    queued = 0
+    for image_id in image_ids:
+        try:
+            if start_solving_thread(app, image_id, mode="auto"):
+                queued += 1
+        except Exception:
+            logger.exception("Falha ao enfileirar solve automático para imagem %s", image_id)
+    if queued:
+        logger.info("Solve automático enfileirado para %s imagem(ns).", queued)
+    return queued
+
+
 def start_solving_thread(
     app: Any,
     image_id: int,
