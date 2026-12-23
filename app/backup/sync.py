@@ -9,8 +9,9 @@ remoto via ``rclone lsjson`` antes de o marcar como ``uploaded`` (I1).
 Fase C: ``purge_local_uploaded`` elimina apenas ficheiros já verificados no
 remoto (``upload_status == 'uploaded'``), nunca originais por confirmar.
 
-O módulo é usado tanto pelo worker Flask como pelo CLI ``scripts/backup-sync.py``
-(systemd timer), partilhando o mesmo lock e o mesmo registo ``BackupSession``.
+O módulo é usado tanto pelos botões da UI (``/backup``) como pelo CLI manual
+``scripts/backup-sync.py``, partilhando o mesmo lock atómico e o mesmo registo
+``BackupSession``. O acionamento é sempre manual — não há agendador.
 """
 
 from __future__ import annotations
@@ -32,7 +33,7 @@ from app.utils import resolve_project_path
 
 logger = logging.getLogger(__name__)
 
-# Lock partilhado entre UI, timer e CLI (mesma resource_key do BackgroundJob).
+# Lock partilhado entre os botões da UI e o CLI manual (mesma resource_key).
 BACKUP_JOB_KEY = "rclone_backup"
 
 # Limite duro da subprocesso rclone (a cópia completa pode demorar horas).
@@ -179,7 +180,7 @@ def run_phase_b(*, triggered_by: str = "ui", user_id: int | None = None) -> dict
     """Executa a Fase B completa sob o lock partilhado.
 
     Devolve um resumo ``{ok, status, result, session_id}``. Se o lock já estiver
-    tomado (UI ou outra execução do timer), devolve ``ok=False`` sem effectos.
+    tomado (outro botão ou execução do CLI), devolve ``ok=False`` sem effectos.
     """
     remote = (get_runtime_config("RCLONE_REMOTE", "") or "").strip()
     source = (get_runtime_config("RCLONE_PATH", "") or "").strip()

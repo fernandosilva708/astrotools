@@ -207,7 +207,7 @@ def test_phase_b_marks_uploaded_only_after_lsjson(tmp_path, monkeypatch):
         db.session.add(image)
         db.session.commit()
 
-        result = run_phase_b(triggered_by="timer")
+        result = run_phase_b(triggered_by="ui")
         assert result["ok"] is True
         db.session.refresh(image)
         assert image.upload_status == "uploaded"
@@ -258,7 +258,7 @@ def test_phase_b_lock_contention(tmp_path, monkeypatch):
             job_type="backup", resource_key=BACKUP_JOB_KEY, user_id=None
         )
         assert job is not None
-        result = run_phase_b(triggered_by="timer")
+        result = run_phase_b(triggered_by="ui")
         assert result["ok"] is False
         assert result["status"] == "running"
         BackgroundJobService.finish(BACKUP_JOB_KEY, status="completed")

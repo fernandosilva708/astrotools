@@ -33,6 +33,7 @@
 - [x] **SEC-21:** `migrations/env.py` usa `db.engine` em vez de `get_engine()` descontinuado (avaliação deprecada no Flask-SQLAlchemy 3.2) (commit `6ce896d`).
 - [x] **Testes de thread-safety reescritos:** `tests/test_thread_safety.py` migrado do estado em memória antigo para a arquitetura atual (`BackgroundJobService` com lock atómico persistente): um único vencedor sob 8 threads concorrentes, escritas/leituras concorrentes de backup e Seestar USB em BD partilhada (WAL) e espelho em memória da galeria protegido por lock (commit `5c5967f`).
 - [x] **Pipeline de backup E1–E6 concluído:** modelo `BackupSession` e colunas de pipeline em `GalleryImage` (`4eef10b`), integridade da Fase A na ingestão USB do Seestar com escrita atómica `.part`+fsync e verificação SHA-256 (`49d8d12`), Fase B/C com `rclone copy` verificado via `lsjson` e purga local segura (`bc6c9ba`), CLI `scripts/backup-sync.py` com timers systemd (`d84672a`), cartão do pipeline na página `/backup` (`5a3a975`), testes do pipeline (`96249a4`) e documentação/guia (`e47fd75`, `6f753ea`). Suite completa: 182 testes.
+  - **Nota 23/12/2026:** os timers systemd de agendamento foram removidos a pedido do utilizador — os backups (Seestar→Pi e Pi→Cloud) são despachados manualmente pelos botões da página `/backup`; o CLI `scripts/backup-sync.py` mantém-se para diagnóstico/recuperação manual.
 
 ## 🚀 Planeamento de Expansão (Features)
 ### 1. Efemérides & Catálogos

@@ -18,7 +18,7 @@
 - **Efemérides Astronómicas:** Cálculos de mecânica celeste de alta precisão baseados na biblioteca `skyfield` e kernels JPL (`de440.bsp`), incluindo acompanhamento em tempo real da Estação Espacial Internacional (ISS).
 - **Controlo Remoto Seestar S50:** Comunicação bidirecional e controlo de telescópio inteligente através do protocolo ASCOM/Alpaca REST (verificação de ligação, estado, rotação para coordenadas celestes, disparo de exposições, aborto e estacionamento).
 - **Meteorologia para Astronomia:** Previsões horárias de nebulosidade, estabilidade atmosférica (*seeing*) e transparência através da API Open-Meteo.
-- **Cópias de Segurança (Backup):** Pipeline de cópia em duas fases com verificação — importação USB do Seestar com integridade SHA-256 (Fase A) e sincronização automatizada para a cloud através do utilitário `rclone` com verificação remota `lsjson` (Fase B) e retenção local segura (Fase C), agendáveis por timers systemd.
+- **Cópias de Segurança (Backup):** Pipeline de cópia em duas fases com verificação — importação USB do Seestar com integridade SHA-256 (Fase A) e sincronização para a cloud através do utilitário `rclone` com verificação remota `lsjson` (Fase B) e retenção local segura (Fase C), acionadas manualmente por botões na página `/backup`.
 - **Internacionalização (i18n):** Interface localizada para **Português Europeu (PT-PT)** e **Inglês (EN)**, com suporte preparatório para Francês, Italiano e Alemão.
 - **Interface Moderna e Acessível:** Layout responsivo mobile-first baseado no framework semântico leve **Pico.css**, com menu móvel colapsável e respeito pelas preferências de acessibilidade e redução de movimento (`prefers-reduced-motion`).
 
@@ -289,7 +289,7 @@ sqlite3 instance/astrotools.db ".backup 'instance/astrotools_backup_$(date +%Y%m
 Em alternativa, através do utilitário `rclone` (configurado na interface web em `/backup`):
 - Os backups são copiados para o armazenamento remoto configurado (Google Drive, S3, Nextcloud, etc.) com `rclone copy`, sem apagar ficheiros existentes no destino.
 - Pipeline completo em duas fases (Seestar → Raspberry Pi → OneDrive): a Fase A importa do Seestar com escrita atómica e verificação SHA-256; a Fase B copia com `rclone copy` e só marca como enviadas as imagens confirmadas no remoto via `rclone lsjson`; a Fase C elimina localmente apenas ficheiros já verificados.
-- Agendamento na Raspberry Pi com timers systemd (`astrotools-backup-sync.timer` às 03:00 e `astrotools-retention.timer` às 04:30), partilhando o mesmo lock atómico da interface web. Guia completo em [`docs/BACKUP_GUIDE.md`](docs/BACKUP_GUIDE.md).
+- Acionamento exclusivamente manual: cada fase tem o seu botão na página `/backup` ("Transferir do Seestar" para a Fase A e "Backup para a Cloud" para a Fase B/C), partilhando o mesmo lock atómico. Guia completo em [`docs/BACKUP_GUIDE.md`](docs/BACKUP_GUIDE.md).
 
 ### 2. Restaurar Base de Dados a partir de um Backup
 ```bash

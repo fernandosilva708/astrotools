@@ -2,10 +2,9 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """CLI da Fase B/C do pipeline de cópia (Seestar -> Raspberry Pi -> OneDrive).
 
-Pensado para correr sob systemd timer (``systemd/astrotools-backup-sync.timer``
-e ``systemd/astrotools-retention.timer``), partilhando o MESMO lock atómico
-(``background_jobs``) que o botão da UI — duas execuções concorrentes são
-impossíveis por desenho.
+CLI manual de diagnóstico/recuperação: os backups são acionados pelos botões
+da página ``/backup``. Partilha o MESMO lock atómico (``background_jobs``)
+que a UI — duas execuções concorrentes são impossíveis por desenho.
 
 Modos:
   sync          (predefinição) Fase B: ``rclone copy`` verificado via lsjson.

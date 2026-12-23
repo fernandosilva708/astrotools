@@ -29,7 +29,7 @@ A partir de agora, o botão "Executar Backup" em `/backup` utiliza estas defini�
 As definições `RCLONE_REMOTE` e `RCLONE_PATH` também podem ser configuradas na página **Configurações** por um utilizador com papel de administrador (`is_admin`), sendo lidas dinamicamente da base de dados em todos os workers.
 
 > [!IMPORTANT]
-> O AstroTools executa `rclone copy` (e não `sync`): os ficheiros são copiados para o destino sem apagar remotamente ficheiros que já lá existam. Cada execução tem um limite de 3600 segundos no processo local e um `--timeout 10m` por transferência do rclone. Após uma cópia bem-sucedida **e verificação remota** (`rclone lsjson`: nome e tamanho), as imagens concerned são marcadas com `backup_status=True` e `upload_status='uploaded'`. O estado da tarefa é persistido na tabela `background_jobs`, pelo que o botão da UI e o agendador systemd partilham o mesmo lock atómico e nunca correm em simultâneo. Na importação USB do Seestar, as imagens são copiadas para a pasta da galeria e os originais só são removidos depois de confirmados na base de dados; a sincronização e a desmontagem (`sync` + `umount`) são executadas num bloco de limpeza garantido, mesmo que o `sync` exceda o tempo limite.
+> O AstroTools executa `rclone copy` (e não `sync`): os ficheiros são copiados para o destino sem apagar remotamente ficheiros que já lá existam. Cada execução tem um limite de 3600 segundos no processo local e um `--timeout 10m` por transferência do rclone. Após uma cópia bem-sucedida **e verificação remota** (`rclone lsjson`: nome e tamanho), as imagens concerned são marcadas com `backup_status=True` e `upload_status='uploaded'`. O estado da tarefa é persistido na tabela `background_jobs`, pelo que os botões da UI e o CLI manual partilham o mesmo lock atómico e nunca correm em simultâneo. Na importação USB do Seestar, as imagens são copiadas para a pasta da galeria e os originais só são removidos depois de confirmados na base de dados; a sincronização e a desmontagem (`sync` + `umount`) são executadas num bloco de limpeza garantido, mesmo que o `sync` exceda o tempo limite.
 
 ## 5. Pipeline de cópia em duas fases (Seestar → Raspberry Pi → OneDrive)
 
@@ -39,23 +39,21 @@ O pipeline completo tem três fases:
 2. **Fase B — Sincronização (rclone)**: `scripts/backup-sync.py sync` corre `rclone copy` (nunca `sync`, nunca `--fast-list`, com `--exclude *.part`) e marca como enviadas apenas as imagens cujo nome e tamanho são confirmados no remoto via `rclone lsjson`. Cada execução cria um registo em `backup_sessions` com resultado e contagens.
 3. **Fase C — Retenção local**: `scripts/backup-sync.py purge` elimina localmente apenas ficheiros com `upload_status='uploaded'` (já verificados no remoto). Nunca toca em pendentes nem em originais por confirmar.
 
-### Agendamento na Raspberry Pi
+### Acionamento manual (sem agendador)
+
+Os backups são despachados pelo utilizador através da página `/backup`:
+
+- **"Transferir do Seestar"** (Fase A): deteta o telescópio USB, transfere as fotos para o Raspberry Pi com verificação SHA-256 e desmonta o dispositivo.
+- **"Backup para a Cloud"** (Fase B): copia com `rclone copy` verificado via `lsjson` e marca as imagens como enviadas.
+- A **Fase C** (retenção local) só elimina ficheiros já verificados no remoto; é acionada pelo CLI manual abaixo.
+
+Diagnóstico e recuperação por CLI (partilham o mesmo lock atómico da UI):
 
 ```bash
-sudo cp systemd/astrotools-backup-sync.* systemd/astrotools-retention.* /etc/systemd/system/
-sudo systemctl daemon-reload
-sudo systemctl enable --now astrotools-backup-sync.timer astrotools-retention.timer
-```
-
-- `astrotools-backup-sync.timer`: Fase B diária às 03:00 (recupera execuções perdidas com `Persistent=true`, atraso aleatório de até 10 minutos).
-- `astrotools-retention.timer`: Fase C diária às 04:30 (só elimina ficheiros já verificados).
-
-Correções manuais e diagnóstico:
-
-```bash
-sudo systemctl start astrotools-backup-sync.service   # força a Fase B
 .venv/bin/python scripts/backup-sync.py status       # estado do pipeline
+.venv/bin/python scripts/backup-sync.py sync        # força a Fase B
 .venv/bin/python scripts/backup-sync.py retry-failed # nova Fase B para falhas
+.venv/bin/python scripts/backup-sync.py purge        # Fase C (retenção local)
 ```
 
 O estado em tempo real (incluindo o número de imagens pendentes, enviadas e a última sessão) está disponível em `/backup/status.json` para utilizadores administradores, e no cartão **Pipeline de cópia** da página `/backup`.

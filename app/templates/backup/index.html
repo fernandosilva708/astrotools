@@ -17,7 +17,7 @@
         </p>
         <form method="post" action="{{ url_for('backup.run_backup') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" {% if status.running %}disabled{% endif %} data-i18n="backup_run">Executar Backup</button>
+            <button type="submit" {% if status.running %}disabled{% endif %} data-i18n="backup_run">Backup para a Cloud</button>
         </form>
     </article>
 
@@ -33,7 +33,7 @@
         </p>
         <form method="post" action="{{ url_for('backup.run_seestar_usb') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" {% if seestar_status.running %}disabled{% endif %} data-i18n="backup_seestar_usb_btn">Ligar e Transferir</button>
+            <button type="submit" {% if seestar_status.running %}disabled{% endif %} data-i18n="backup_seestar_usb_btn">Transferir do Seestar</button>
         </form>
     </article>
 
