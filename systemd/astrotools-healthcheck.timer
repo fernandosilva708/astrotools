@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Timer do monitor de saúde AstroTools: corre de 2 em 2 minutos.
+# Com este intervalo, uma falha do serviço é detetada em menos de 5 minutos
+# (critério R3-3). A deduplicação de notificações (1 h) evita spam.
+
+[Unit]
+Description=Timer do monitor de saúde AstroTools (de 2 em 2 minutos)
+
+[Timer]
+OnCalendar=*:0/2
+AccuracySec=30s
+
+[Install]
+WantedBy=timers.target

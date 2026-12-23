@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Unidade systemd do monitor de saúde do AstroTools (R3-3) na Raspberry Pi.
+# Executa scripts/healthcheck.py uma vez (Type=oneshot); o agendamento é feito
+# pelo timer astrotools-healthcheck.timer (de 2 em 2 minutos).
+#
+# Instruções de instalação:
+# 1. sudo cp systemd/astrotools-healthcheck.service /etc/systemd/system/
+# 2. sudo cp systemd/astrotools-healthcheck.timer /etc/systemd/system/
+# 3. sudo systemctl daemon-reload
+# 4. sudo systemctl enable --now astrotools-healthcheck.timer
+# 5. Testar manualmente: sudo systemctl start astrotools-healthcheck.service
+#
+# Notificação (opcional): define NTFY_TOPIC ou ALERT_EMAIL_TO/SMTP_HOST no .env.
+
+[Unit]
+Description=AstroTools - Monitor de saúde mínima (healthcheck do serviço)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=fsilva
+Group=fsilva
+WorkingDirectory=/home/fsilva/astrotools
+EnvironmentFile=/home/fsilva/astrotools/.env
+ExecStart=/home/fsilva/astrotools/venv/bin/python scripts/healthcheck.py
+PrivateTmp=true
