@@ -132,6 +132,20 @@ class Config:
     # Plate solving automático após ingestão/upload de imagens (predefinição: ligado).
     AUTO_SOLVE_AFTER_INGEST = os.getenv("AUTO_SOLVE_AFTER_INGEST", "1") == "1"
 
+    # Alerta de céu limpo (R1-7): script scripts/clean-sky-alert.py via timer systemd.
+    # Desactivado por defeito; exige um canal de notificação (ntfy.sh ou SMTP).
+    CLEAN_SKY_ALERT_ENABLED = os.getenv("CLEAN_SKY_ALERT_ENABLED", "0") == "1"
+    CLEAN_SKY_CLOUD_THRESHOLD = int(os.getenv("CLEAN_SKY_CLOUD_THRESHOLD", "25"))
+    NTFY_TOPIC = os.getenv("NTFY_TOPIC", "")
+    NTFY_BASE_URL = os.getenv("NTFY_BASE_URL", "https://ntfy.sh")
+    SMTP_HOST = os.getenv("SMTP_HOST", "")
+    SMTP_PORT = int(os.getenv("SMTP_PORT", "587"))
+    SMTP_USER = os.getenv("SMTP_USER", "")
+    SMTP_PASSWORD = os.getenv("SMTP_PASSWORD", "")
+    SMTP_START_TLS = os.getenv("SMTP_START_TLS", "1")
+    ALERT_EMAIL_FROM = os.getenv("ALERT_EMAIL_FROM", "")
+    ALERT_EMAIL_TO = os.getenv("ALERT_EMAIL_TO", "")
+
     ENVIRONMENT = "development"
     DEBUG = False
     TESTING = False

@@ -51,7 +51,7 @@
 
 ### 4. Integrações
 - [x] Concluir implementação do proxy Telescopius (frontend) (R1-2, 23/12/2026: página `/telescopius` com campo de caminho/URL e JS dedicado `telescopius.js` — apresentação segura via DOM, URL base do utilizador tem prioridade sobre a global, ligação no menu; 5 testes em `tests/test_telescopius_ui.py`).
-- [ ] Implementar alertas automáticos (push/email) para condições de céu limpo (integrar com worker externo).
+- [x] Implementar alertas automáticos (push/email) para condições de céu limpo (R1-7, 23/12/2026: `app/tonight/alerts.py` + CLI `scripts/clean-sky-alert.py` com lock atómico e dedup por dia; notificação ntfy.sh ou SMTP; timer systemd `astrotools-clean-sky-alert.timer` às 18:00; 10 testes em `tests/test_clean_sky_alert.py`).
 
 ## 🛠 Dívida Técnica
 - [ ] Centralizar toda a configuração em uma única tabela `system_settings` em vez de múltiplos ficheiros `.env` e chaves individuais.

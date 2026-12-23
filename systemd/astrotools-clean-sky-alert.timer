@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Timer do alerta de céu limpo: corre diariamente às 18:00 (hora local da RPi).
+# Persistent=true garante execução imediata após arranque se o horário foi
+# perdido; o lock atómico e o dedup por dia em app/tonight/alerts.py evitam
+# notificações duplicadas.
+
+[Unit]
+Description=Timer do alerta de céu limpo AstroTools (diário às 18:00)
+
+[Timer]
+OnCalendar=*-*-* 18:00:00
+Persistent=true
+Unit=astrotools-clean-sky-alert.service
+
+[Install]
+WantedBy=timers.target

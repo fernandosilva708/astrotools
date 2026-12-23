@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Unidade systemd do alerta de céu limpo (R1-7) na Raspberry Pi.
+# Executa scripts/clean-sky-alert.py uma vez (Type=oneshot); o agendamento é
+# feito pelo timer astrotools-clean-sky-alert.timer.
+#
+# Instruções de instalação:
+# 1. sudo cp systemd/astrotools-clean-sky-alert.service /etc/systemd/system/
+# 2. sudo cp systemd/astrotools-clean-sky-alert.timer /etc/systemd/system/
+# 3. sudo systemctl daemon-reload
+# 4. sudo systemctl enable --now astrotools-clean-sky-alert.timer
+# 5. Verificar: systemctl list-timers astrotools-clean-sky-alert.timer
+#
+# Requisito: CLEAN_SKY_ALERT_ENABLED=1 no .env (mais um canal: NTFY_TOPIC ou SMTP).
+
+[Unit]
+Description=AstroTools - Alerta de céu limpo (avaliação do painel "Esta Noite")
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=fsilva
+Group=fsilva
+WorkingDirectory=/home/fsilva/astrotools
+EnvironmentFile=/home/fsilva/astrotools/.env
+ExecStart=/home/fsilva/astrotools/venv/bin/python scripts/clean-sky-alert.py
+PrivateTmp=true
