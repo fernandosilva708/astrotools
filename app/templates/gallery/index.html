@@ -72,6 +72,17 @@
         </select>
     </div>
 
+    <details style="margin-bottom: 1rem;">
+        <summary data-i18n="gallery_batch_edit_summary">Edição de metadados em lote</summary>
+        <div style="display: flex; gap: 0.5rem; align-items: flex-end; flex-wrap: wrap; margin-top: 0.5rem;">
+            <input type="text" name="title" placeholder="Novo título" style="margin-bottom: 0;" data-i18n="gallery_batch_title" aria-label="Novo título">
+            <input type="text" name="target_name" placeholder="Novo alvo" style="margin-bottom: 0;" data-i18n="gallery_batch_target" aria-label="Novo alvo">
+            <input type="text" name="description" placeholder="Nova descrição" style="margin-bottom: 0;" data-i18n="gallery_batch_description" aria-label="Nova descrição">
+            <button type="submit" name="action" value="update" style="margin-bottom: 0;" data-i18n="gallery_batch_apply">Aplicar</button>
+        </div>
+        <small data-i18n="gallery_batch_hint">Só os campos preenchidos são aplicados às imagens seleccionadas.</small>
+    </details>
+
 <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));">
     {% for img in images %}
     <article style="border: {% if not img.backup_status %}2px solid var(--pico-del-color){% else %}none{% endif %}; padding: 0; position: relative;">

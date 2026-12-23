@@ -181,6 +181,29 @@ def index():
                 db.session.commit()
                 flash("Imagens associadas à observação.", "success")
 
+        elif action == "update":
+            # Edição de metadados em lote: apenas os campos preenchidos no
+            # formulário são aplicados às imagens seleccionadas do utilizador.
+            title = request.form.get("title", "").strip()
+            target = request.form.get("target_name", "").strip()
+            description = request.form.get("description", "").strip()
+            if not (title or target or description):
+                flash("Nenhum campo de edição preenchido.", "warning")
+                return redirect(url_for("gallery.index"))
+
+            images = GalleryImage.query.filter(
+                GalleryImage.id.in_(image_ids), GalleryImage.user_id == current_user.id
+            ).all()
+            for img in images:
+                if title:
+                    img.title = title
+                if target:
+                    img.target_name = target
+                if description:
+                    img.description = description
+            db.session.commit()
+            flash(f"Metadados actualizados em {len(images)} imagem(ns).", "success")
+
         return redirect(url_for("gallery.index"))
 
     page = request.args.get("page", 1, type=int)

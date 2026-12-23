@@ -346,13 +346,30 @@ info "━━━━━━━━━━━━━━━━━━━━━━━━�
 info "FASE 7 — Kernel de efemérides (Opcional)"
 info "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
 
-read -rp "Deseja descarregar o kernel de efemérides DE440 (~64 MB)? [s/N]: " download_kernel
+# Em modo não interativo (--production/--dev) ou sem terminal, não há prompt:
+# o kernel é descarregado por defeito (com falha tolerada, sem abortar o setup).
+# Nota: a aplicação NÃO faz download implícito do kernel; se ficar em falta as
+# rotas de efemérides devolvem HTTP 503 até o instalar manualmente.
+if [[ -z "$MODE" && -t 0 ]]; then
+    read -rp "Deseja descarregar o kernel de efemérides DE440 (~64 MB)? [S/n]: " download_kernel
+    download_kernel="${download_kernel:-s}"
+else
+    info "Modo não interativo: a descarregar o kernel DE440 por defeito..."
+    download_kernel="s"
+fi
+
 if [[ "${download_kernel,,}" == "s" || "${download_kernel,,}" == "sim" || "${download_kernel,,}" == "y" ]]; then
     info "A descarregar o kernel de efemérides JPL DE440..."
-    python scripts/download_ephemeris.py
-    success "Kernel descarregado em instance/ephem_data/de440.bsp"
+    if python scripts/download_ephemeris.py; then
+        success "Kernel descarregado em instance/ephem_data/de440.bsp"
+    else
+        warn "Falha ao descarregar o kernel DE440 (sem rede?)."
+        warn "As efemérides ficarão indisponíveis até executar:"
+        warn "  python scripts/download_ephemeris.py"
+    fi
 else
-    warn "O kernel será descarregado na primeira utilização das rotas de efemérides."
+    warn "Kernel DE440 não instalado. As rotas de efemérides devolvem HTTP 503"
+    warn "até executar manualmente: python scripts/download_ephemeris.py"
 fi
 
 # ═══════════════════════════════════════════════════════════════

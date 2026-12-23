@@ -115,6 +115,12 @@ jobs:
             source venv/bin/activate
             export FLASK_APP=wsgi.py
             flask db upgrade
+            # O rsync exclui 'instance/', por isso o kernel DE440 persiste entre
+            # deploys; numa instalação nova é descarregado e validado aqui.
+            if [ ! -f instance/ephem_data/de440.bsp ]; then
+              echo "Kernel DE440 em falta — a descarregar..."
+              python scripts/download_ephemeris.py || echo "AVISO: falha ao instalar o kernel DE440 (efemérides ficarão indisponíveis)."
+            fi
             sudo systemctl restart astrotools.service
             systemctl is-active astrotools.service
           EOF

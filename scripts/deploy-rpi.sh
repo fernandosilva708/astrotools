@@ -59,6 +59,26 @@ rsync -avz --progress \
 
 echo ""
 echo "🚀 Código sincronizado com sucesso!"
+
+# Verificar o kernel de efemérides DE440 no destino remoto. O rsync exclui
+# 'instance/', por isso o kernel persiste entre deploys; se não existir (instalação
+# nova), é descarregado e validado no destino antes de reiniciar o serviço.
+echo ""
+echo "🪐 A verificar o kernel DE440 em $RPI_TARGET:$REMOTE_PATH/instance/ephem_data/..."
+if ssh "$RPI_TARGET" "test -f '$REMOTE_PATH/instance/ephem_data/de440.bsp'"; then
+    echo "✅ Kernel DE440 já disponível no destino."
+else
+    echo "⚠️  Kernel DE440 em falta no destino. A descarregar..."
+    if ssh "$RPI_TARGET" "cd '$REMOTE_PATH' && ./venv/bin/python scripts/download_ephemeris.py"; then
+        echo "✅ Kernel DE440 instalado no destino."
+    else
+        echo "❌ Falha ao instalar o kernel DE440 no destino."
+        echo "   As efemérides ficarão indisponíveis até executar manualmente:"
+        echo "     ssh $RPI_TARGET 'cd $REMOTE_PATH && ./venv/bin/python scripts/download_ephemeris.py'"
+    fi
+fi
+
+echo ""
 echo "Para reiniciar o serviço na Raspberry Pi 5 via SSH:"
 echo "  ssh $RPI_TARGET 'sudo systemctl restart astrotools.service'"
 echo "Para verificar os registos:"

@@ -10,7 +10,7 @@ echo "🔭 AstroTools: Preparação de Ambiente (Linux / RPi 5)"
 echo "========================================================"
 
 # 1. Instalar dependências do sistema operativo (Debian / Raspberry Pi OS)
-echo "📦 [1/5] A verificar e instalar dependências do sistema via APT..."
+echo "📦 [1/6] A verificar e instalar dependências do sistema via APT..."
 sudo apt-get update
 sudo apt-get install -y \
     python3-venv \
@@ -43,7 +43,7 @@ if [ -d "D80" ]; then
 fi
 
 # 2. Configurar ficheiro de ambiente .env
-echo "⚙️ [2/5] A configurar variáveis de ambiente..."
+echo "⚙️ [2/6] A configurar variáveis de ambiente..."
 if [ ! -f .env ]; then
     cp .env.example .env
     echo "✅ Ficheiro .env criado com sucesso a partir de .env.example."
@@ -53,7 +53,7 @@ else
 fi
 
 # 3. Criar ou ativar o ambiente virtual Python (sem apagar dados existentes)
-echo "🐍 [3/5] A preparar ambiente virtual Python (venv)..."
+echo "🐍 [3/6] A preparar ambiente virtual Python (venv)..."
 if [ ! -d "venv" ]; then
     python3 -m venv venv
     echo "✅ Ambiente virtual venv criado com sucesso."
@@ -65,7 +65,7 @@ fi
 source venv/bin/activate
 
 # 4. Instalar dependências Python
-echo "📥 [4/5] A instalar dependências Python de produção e desenvolvimento..."
+echo "📥 [4/6] A instalar dependências Python de produção e desenvolvimento..."
 python3 -m pip install --upgrade pip
 if [ -f "requirements.lock" ]; then
     python3 -m pip install -r requirements.lock
@@ -79,7 +79,7 @@ elif [ -f "requirements-dev.txt" ]; then
 fi
 
 # 5. Criar directórios persistentes e inicializar base de dados
-echo "💾 [5/5] A inicializar pastas e base de dados SQLite..."
+echo "💾 [5/6] A inicializar pastas e base de dados SQLite..."
 mkdir -p uploads/gallery uploads/avatars instance
 
 # Aplica as migrações Alembic (sem fallback silencioso para create_all)
@@ -89,6 +89,19 @@ flask db upgrade
 # Carrega o catálogo base; se ADMIN_USERNAME/ADMIN_PASSWORD estiverem definidos
 # no ambiente ou no .env, cria também o administrador inicial e as localizações.
 python3 scripts/init-db.py --seed
+
+# 6. Pré-descarregar e validar o kernel de efemérides JPL DE440
+# O ficheiro é guardado em instance/ephem_data/de440.bsp. Se não houver rede,
+# o aviso é apresentado e o kernel pode ser instalado depois com:
+#   python3 scripts/download_ephemeris.py
+echo "🪐 [6/6] A preparar o kernel de efemérides DE440..."
+if python3 scripts/download_ephemeris.py; then
+    echo "✅ Kernel DE440 disponível em instance/ephem_data/de440.bsp."
+else
+    echo "⚠️  Aviso: não foi possível descarregar o kernel DE440 (sem rede?)."
+    echo "   As efemérides ficarão indisponíveis até executar:"
+    echo "     python3 scripts/download_ephemeris.py"
+fi
 
 echo "========================================================"
 echo "🎉 Configuração concluída com sucesso!"

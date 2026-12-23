@@ -199,3 +199,67 @@ def test_upload_auto_solve_disabled(client, app, tmp_path, monkeypatch):
     )
     assert resp.status_code == 200
     assert called == []
+
+
+def test_gallery_batch_update_metadata(client, app):
+    """A acção 'update' aplica apenas os campos preenchidos às imagens seleccionadas."""
+    create_user(app, "batch_user", "batch@example.com")
+    create_user(app, "batch_outro", "batch_outro@example.com")
+    client.post("/auth/login", data={"username": "batch_user", "password": "password123"})
+
+    with app.app_context():
+        img1 = GalleryImage(filename="a.jpg", title="Antigo 1", filepath="uploads/a.jpg", user_id=1)
+        img2 = GalleryImage(filename="b.jpg", title="Antigo 2", filepath="uploads/b.jpg", user_id=1)
+        # Imagem de outro utilizador não deve ser tocada
+        img3 = GalleryImage(filename="c.jpg", title="De outro", filepath="uploads/c.jpg", user_id=2)
+        db.session.add_all([img1, img2, img3])
+        db.session.commit()
+        ids = [img1.id, img2.id, img3.id]
+
+    resp = client.post(
+        "/gallery/",
+        data={
+            "action": "update",
+            "image_ids": [str(ids[0]), str(ids[1])],
+            "title": "NGC 7000",
+            "target_name": "NGC 7000",
+        },
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert b"Metadados actualizados em 2 imagem" in resp.data
+
+    with app.app_context():
+        i1 = db.session.get(GalleryImage, ids[0])
+        i2 = db.session.get(GalleryImage, ids[1])
+        i3 = db.session.get(GalleryImage, ids[2])
+        # Campos preenchidos aplicados; description (em branco) intocada
+        assert i1.title == "NGC 7000"
+        assert i1.target_name == "NGC 7000"
+        assert i1.description is None
+        assert i2.title == "NGC 7000"
+        # A imagem de outro utilizador não foi seleccionada nem alterada
+        assert i3.title == "De outro"
+
+
+def test_gallery_batch_update_requires_fields(client, app):
+    """Sem nenhum campo preenchido, a acção 'update' não altera nada."""
+    create_user(app, "batch_novazio", "batch_novazio@example.com")
+    client.post("/auth/login", data={"username": "batch_novazio", "password": "password123"})
+
+    with app.app_context():
+        img = GalleryImage(filename="x.jpg", title="Original", filepath="uploads/x.jpg", user_id=1)
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.post(
+        "/gallery/",
+        data={"action": "update", "image_ids": [str(img_id)], "title": ""},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert b"Nenhum campo de edi" in resp.data
+
+    with app.app_context():
+        assert db.session.get(GalleryImage, img_id).title == "Original"
