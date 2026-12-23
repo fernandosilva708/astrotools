@@ -18,7 +18,7 @@
                 <option value="saturn" data-i18n="eph_saturn">Saturno</option>
             </select>
         </label>
-        <button onclick="calcISS()" data-i18n="eph_calculate">Calcular Distância</button>
+        <button type="button" id="btn-calc-iss" data-calc-url="{{ url_for('ephemeris.calculate_iss') }}" data-i18n="eph_calculate">Calcular Distância</button>
     </div>
     <div id="results" data-i18n="eph_waiting">
         Aguardando cálculo...
@@ -27,19 +27,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
-async function calcISS() {
-    const target = document.getElementById('target').value;
-    const res = await fetch('{{ url_for("ephemeris.calculate_iss") }}', {
-        method: 'POST',
-        headers: {'Content-Type': 'application/json', 'X-CSRFToken': '{{ csrf_token() }}'},
-        body: JSON.stringify({ target })
-    });
-    const data = await res.json();
-    const results = document.getElementById('results');
-    results.textContent = data.status === 'success'
-        ? `Distância: ${data.distance_au} AU`
-        : `Erro: ${data.message || 'Erro desconhecido'}`;
-}
-</script>
+<script src="{{ url_for('static', filename='js/iss.js') }}"></script>
 {% endblock %}

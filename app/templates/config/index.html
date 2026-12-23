@@ -3,7 +3,7 @@
 {% block content %}
 <h1 data-i18n="nav_config">Configurações</h1>
 <article>
-    <form method="post" enctype="multipart/form-data" onsubmit="this.querySelector('button[type=submit]').setAttribute('aria-busy', 'true')">
+    <form method="post" enctype="multipart/form-data"">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="location_id" value="">
         
@@ -63,9 +63,9 @@
             </label>
             
             <div style="display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap;">
-                <button type="button" id="btn-test-astrometry" class="outline secondary" style="margin-bottom: 0; padding: 0.3rem 0.8rem; font-size: 0.85rem;" onclick="testAstrometryKey()">Testar Ligação</button>
+                <button type="button" id="btn-test-astrometry" class="outline secondary" style="margin-bottom: 0; padding: 0.3rem 0.8rem; font-size: 0.85rem;" data-test-url="{{ url_for('config.test_astrometry') }}">Testar Ligação</button>
                 {% if is_astrometry_configured %}
-                <button type="submit" name="action" value="remove_astrometry_key" class="outline secondary" style="margin-bottom: 0; padding: 0.3rem 0.8rem; font-size: 0.85rem; color: var(--pico-del-color);" onclick="return confirm('Tem a certeza que deseja remover a chave da API do Astrometry.net?');">Remover Chave</button>
+                <button type="submit" name="action" value="remove_astrometry_key" class="outline secondary" style="margin-bottom: 0; padding: 0.3rem 0.8rem; font-size: 0.85rem; color: var(--pico-del-color);" data-confirm="Tem a certeza que deseja remover a chave da API do Astrometry.net?">Remover Chave</button>
                 {% endif %}
             </div>
             <div id="astrometry-test-result" style="margin-top: 0.5rem; font-size: 0.85rem; display: none;"></div>
@@ -108,9 +108,9 @@
                 {% if current_user.default_location_id == loc.id %}
                     <mark>Predefinida</mark>
                 {% else %}
-                    <button type="submit" name="action" value="set_default_location" formaction="{{ url_for('config.index') }}" onclick="this.form.location_id.value='{{ loc.id }}'" class="outline secondary" style="padding: 0.15rem 0.5rem; font-size: 0.75rem; margin-left: 0.5rem;">Definir Predefinida</button>
+                    <button type="submit" name="action" value="set_default_location" formaction="{{ url_for('config.index') }}" data-form-field="location_id" data-form-value="{{ loc.id }}" class="outline secondary" style="padding: 0.15rem 0.5rem; font-size: 0.75rem; margin-left: 0.5rem;">Definir Predefinida</button>
                 {% endif %}
-                <button type="submit" name="action" value="delete_location" formaction="{{ url_for('config.index') }}" onclick="this.form.location_id.value='{{ loc.id }}'; return confirm('Eliminar esta localização?');" class="outline secondary" style="padding: 0.15rem 0.5rem; font-size: 0.75rem; color: var(--pico-del-color);">Eliminar</button>
+                <button type="submit" name="action" value="delete_location" formaction="{{ url_for('config.index') }}" data-form-field="location_id" data-form-value="{{ loc.id }}" data-confirm="Eliminar esta localização?" class="outline secondary" style="padding: 0.15rem 0.5rem; font-size: 0.75rem; color: var(--pico-del-color);">Eliminar</button>
             </li>
             {% endfor %}
         </ul>
@@ -141,38 +141,7 @@
     </form>
 </article>
 
-<script>
-function testAstrometryKey() {
-    const btn = document.getElementById('btn-test-astrometry');
-    const resultDiv = document.getElementById('astrometry-test-result');
-    btn.setAttribute('aria-busy', 'true');
-    resultDiv.style.display = 'none';
-
-    fetch('{{ url_for("config.test_astrometry") }}', {
-        method: 'POST',
-        headers: {
-            'X-CSRFToken': '{{ csrf_token() }}',
-            'Content-Type': 'application/json'
-        }
-    })
-    .then(response => response.json())
-    .then(data => {
-        btn.removeAttribute('aria-busy');
-        resultDiv.style.display = 'block';
-        if (data.success) {
-            resultDiv.style.color = 'var(--pico-ins-color, #2e7d32)';
-            resultDiv.textContent = '✔ ' + (data.message || '');
-        } else {
-            resultDiv.style.color = 'var(--pico-del-color, #c62828)';
-            resultDiv.textContent = '✖ ' + (data.message || 'Erro desconhecido.');
-        }
-    })
-    .catch(err => {
-        btn.removeAttribute('aria-busy');
-        resultDiv.style.display = 'block';
-        resultDiv.style.color = 'var(--pico-del-color, #c62828)';
-        resultDiv.textContent = '✖ Erro de comunicação com o servidor local.';
-    });
-}
-</script>
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/config-page.js') }}"></script>
+{% endblock %}
 {% endblock %}

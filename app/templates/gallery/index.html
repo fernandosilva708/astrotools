@@ -7,7 +7,7 @@
     <div class="grid">
         <h1 data-i18n="gallery_title_page">Galeria</h1>
         <div style="text-align: right;">
-            <form method="post" action="{{ url_for('gallery.ingest') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')" style="display:inline;">
+            <form method="post" action="{{ url_for('gallery.ingest') }}" style="display:inline;">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="secondary" data-i18n="gallery_import_seestar">Importar</button>
             </form>
@@ -142,12 +142,5 @@
 </nav>
 {% endif %}
 
-<style>
-@keyframes pulse {
-  0% { opacity: 0.6; }
-  50% { opacity: 1; }
-  100% { opacity: 0.6; }
-}
-</style>
 {% endblock %}
 

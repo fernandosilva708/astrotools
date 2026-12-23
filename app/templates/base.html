@@ -48,11 +48,11 @@
                     <details class="dropdown">
                       <summary aria-haspopup="listbox" role="link" class="secondary" style="padding: 0.35rem 0.65rem;" aria-label="Selecionar Idioma">🌐</summary>
                       <ul role="listbox">
-                        <li><a href="#" onclick="setLanguage('pt'); return false;">Português</a></li>
-                        <li><a href="#" onclick="setLanguage('en'); return false;">English</a></li>
-                        <li><a href="#" onclick="setLanguage('fr'); return false;">Français</a></li>
-                        <li><a href="#" onclick="setLanguage('it'); return false;">Italiano</a></li>
-                        <li><a href="#" onclick="setLanguage('de'); return false;">Deutsch</a></li>
+                        <li><a href="#" data-lang="pt">Português</a></li>
+                        <li><a href="#" data-lang="en">English</a></li>
+                        <li><a href="#" data-lang="fr">Français</a></li>
+                        <li><a href="#" data-lang="it">Italiano</a></li>
+                        <li><a href="#" data-lang="de">Deutsch</a></li>
                       </ul>
                     </details>
                 </li>
@@ -73,32 +73,8 @@
         </section>
     </main>
 
-    <script>
-        // Gestão semântica e acessível do menu móvel
-        document.addEventListener('DOMContentLoaded', function() {
-            var toggleBtn = document.getElementById('mobileNavToggle');
-            var navMenu = document.getElementById('mainNavMenu');
-
-            if (toggleBtn && navMenu) {
-                toggleBtn.addEventListener('click', function() {
-                    var isOpen = navMenu.classList.toggle('is-open');
-                    toggleBtn.setAttribute('aria-expanded', isOpen ? 'true' : 'false');
-                    toggleBtn.querySelector('span').textContent = isOpen ? '✕' : '☰';
-                });
-
-                // Fecha o menu ao pressionar a tecla Escape
-                document.addEventListener('keydown', function(event) {
-                    if (event.key === 'Escape' && navMenu.classList.contains('is-open')) {
-                        navMenu.classList.remove('is-open');
-                        toggleBtn.setAttribute('aria-expanded', 'false');
-                        toggleBtn.querySelector('span').textContent = '☰';
-                        toggleBtn.focus();
-                    }
-                });
-            }
-        });
-    </script>
-
+    <script src="{{ url_for('static', filename='js/layout.js') }}"></script>
+    <script src="{{ url_for('static', filename='js/forms.js') }}"></script>
     {% block scripts %}{% endblock %}
 </body>
 </html>

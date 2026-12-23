@@ -8,7 +8,7 @@
 <div class="grid">
     <article>
         <h2 data-i18n="eph_search">Pesquisa de Objeto</h2>
-        <form id="ephemerisForm">
+        <form id="ephemerisForm" data-calculate-url="{{ url_for('ephemeris.calculate') }}">
             <label>
                 <span data-i18n="eph_target">Objeto Alvo</span>
                 <input type="text" id="target" placeholder="e.g. Mars, M42" required>
@@ -36,7 +36,7 @@
             <button type="submit" data-i18n="eph_calculate">Calcular</button>
         </form>
         {% if current_user.is_admin %}
-        <button type="button" class="secondary outline" onclick="updateEphemeris()" data-i18n="eph_update_bsp">Atualizar Dados (.bsp)</button>
+        <button type="button" id="btn-update-bsp" class="secondary outline" data-update-url="{{ url_for('ephemeris.update_ephemeris') }}" data-i18n="eph_update_bsp">Atualizar Dados (.bsp)</button>
         {% endif %}
     </article>
 
@@ -50,87 +50,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script>
-document.getElementById('date').valueAsDate = new Date();
-
-async function updateEphemeris() {
-    const btn = event.target;
-    btn.disabled = true;
-    try {
-        const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-        const res = await fetch('{{ url_for("ephemeris.update_ephemeris") }}', {
-            method: 'POST',
-            headers: { 'X-CSRFToken': csrfToken }
-        });
-        const data = await res.json();
-        alert(data.message);
-    } catch (e) {
-        alert('Erro ao atualizar efemérides.');
-    } finally {
-        btn.disabled = false;
-    }
-}
-
-document.getElementById('ephemerisForm').addEventListener('submit', async (e) => {
-  e.preventDefault();
-  const csrfToken = document.querySelector('meta[name="csrf-token"]').getAttribute('content');
-  const body = {
-    target: document.getElementById('target').value,
-    lat: parseFloat(document.getElementById('lat').value) || 0,
-    lon: parseFloat(document.getElementById('lon').value) || 0,
-    elevation: parseFloat(document.getElementById('elevation').value) || 0,
-    date: document.getElementById('date').value,
-  };
-  
-  const resultsDiv = document.getElementById('results');
-  const showNoEphemeris = () => {
-      const p = document.createElement('p');
-      p.className = 'alert alert-warning';
-      p.setAttribute('data-i18n', 'eph_no_ephemeris');
-      p.textContent = t('eph_no_ephemeris');
-      resultsDiv.replaceChildren(p);
-  };
-
-  const appendRow = (tbody, label, value) => {
-      const tr = document.createElement('tr');
-      const labelCell = document.createElement('td');
-      const strong = document.createElement('strong');
-      strong.textContent = label;
-      labelCell.appendChild(strong);
-      const valueCell = document.createElement('td');
-      valueCell.textContent = value == null ? '—' : String(value);
-      tr.append(labelCell, valueCell);
-      tbody.appendChild(tr);
-  };
-
-  try {
-      const res = await fetch('{{ url_for("ephemeris.calculate") }}', {
-        method: 'POST',
-        headers: {
-            'Content-Type': 'application/json',
-            'X-CSRFToken': csrfToken
-        },
-        body: JSON.stringify(body),
-      });
-      const data = await res.json();
-      if (res.status === 200 && data.status === 'success') {
-          const table = document.createElement('table');
-          table.className = 'striped';
-          const tbody = document.createElement('tbody');
-          appendRow(tbody, t('eph_target'), data.target ? String(data.target).toUpperCase() : '—');
-          appendRow(tbody, t('obs_ra'), data.ra);
-          appendRow(tbody, t('obs_dec'), data.dec);
-          appendRow(tbody, t('eph_elevation'), data.alt);
-          appendRow(tbody, t('eph_azimuth'), data.az);
-          appendRow(tbody, t('eph_distance'), data.distance);
-          table.appendChild(tbody);
-          resultsDiv.replaceChildren(table);
-      } else {
-          showNoEphemeris();
-      }
-  } catch (err) {
-      showNoEphemeris();
-  }
-});
-</script>
+<script src="{{ url_for('static', filename='js/ephemeris.js') }}"></script>
 {% endblock %}

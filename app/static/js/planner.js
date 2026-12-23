@@ -1,0 +1,72 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Planeador de sessão (R2-2: movido do <script> interno).
+// Gráfico de altitude por objeto (Chart.js via CDN) e fecho do modal.
+(function () {
+    "use strict";
+
+    const modal = document.getElementById("chartModal");
+    if (!modal) {
+        return;
+    }
+
+    let myChart = null;
+
+    async function showChart(objName) {
+        const title = document.getElementById("chartTitle");
+        title.innerText = `${typeof t === "function" ? t("planner_altitude_chart") : "Altitude"}: ${objName}`;
+        modal.showModal();
+
+        const response = await fetch(`/planner/chart/${encodeURIComponent(objName)}`);
+        const data = await response.json();
+
+        const ctx = document.getElementById("altitudeChart").getContext("2d");
+
+        if (myChart) {
+            myChart.destroy();
+        }
+
+        myChart = new Chart(ctx, {
+            type: "line",
+            data: {
+                labels: data.labels,
+                datasets: [
+                    {
+                        label: "Altitude (°)",
+                        data: data.altitudes,
+                        borderColor: "#007bff",
+                        backgroundColor: "rgba(0, 123, 255, 0.1)",
+                        fill: true,
+                        tension: 0.4,
+                    },
+                ],
+            },
+            options: {
+                scales: {
+                    y: {
+                        beginAtZero: true,
+                        max: 90,
+                        title: { display: true, text: "Graus (°)" },
+                    },
+                },
+            },
+        });
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+        document.querySelectorAll(".btn-chart").forEach((btn) => {
+            btn.addEventListener("click", function (e) {
+                e.preventDefault();
+                showChart(this.getAttribute("data-object"));
+            });
+        });
+
+        // Fecho do modal de forma acessível (substitui onclick inline).
+        const closeBtn = modal.querySelector("a.close");
+        if (closeBtn) {
+            closeBtn.addEventListener("click", function (e) {
+                e.preventDefault();
+                modal.close();
+            });
+        }
+    });
+})();

@@ -26,18 +26,18 @@
                     <td>
                         <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
                             <!-- Botão Principal: Resolver Automático (ASTAP -> Fallback) -->
-                            <form method="post" action="{{ url_for('astrometry.submit', image_id=img.id, mode='auto') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
+                            <form method="post" action="{{ url_for('astrometry.submit', image_id=img.id, mode='auto') }}"">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="outline" data-i18n="astrometry_solve_auto">Resolver (Auto)</button>
                             </form>
                             <!-- Botão Secundário: Forçar Apenas ASTAP Local -->
-                            <form method="post" action="{{ url_for('astrometry.submit', image_id=img.id, mode='offline') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
+                            <form method="post" action="{{ url_for('astrometry.submit', image_id=img.id, mode='offline') }}"">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="outline secondary" data-i18n="astrometry_solve_astap">Apenas ASTAP</button>
                             </form>
                             <!-- Botão Secundário: Forçar Online se chave configurada -->
                             {% if has_astrometry_key %}
-                            <form method="post" action="{{ url_for('astrometry.submit', image_id=img.id, mode='online') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
+                            <form method="post" action="{{ url_for('astrometry.submit', image_id=img.id, mode='online') }}"">
                                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                                 <button type="submit" class="outline secondary" data-i18n="astrometry_solve_online">Apenas Online</button>
                             </form>

@@ -47,7 +47,7 @@
 
                 <hr>
                 <!-- Ação Rápida de Plate Solve -->
-                <form method="post" action="{{ url_for('astrometry.submit', image_id=image.id, mode='auto') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
+                <form method="post" action="{{ url_for('astrometry.submit', image_id=image.id, mode='auto') }}"">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                     <button type="submit" class="outline" style="width: 100%;">
                         {% if image.plate_solved %}Re-executar Plate Solve{% else %}Executar Plate Solve (Auto){% endif %}
@@ -106,7 +106,7 @@
     <section>
         <article>
             <h2 data-i18n="gallery_edit_title">Editar Detalhes</h2>
-            <form method="post" onsubmit="this.querySelector('button[type=submit]').setAttribute('aria-busy', 'true')">
+            <form method="post"">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <label>
                     <span data-i18n="gallery_title">Título</span>
@@ -126,7 +126,7 @@
             <hr>
 
             <h2 data-i18n="gallery_danger_zone" style="color: var(--pico-del-color);">Zona de Perigo</h2>
-            <form action="{{ url_for('gallery.delete', image_id=image.id) }}" method="post" onsubmit="if(confirm(t('gallery_delete_confirm'))) { this.querySelector('button').setAttribute('aria-busy', 'true'); return true; } return false;">
+            <form action="{{ url_for('gallery.delete', image_id=image.id) }}" method="post" data-confirm-i18n="gallery_delete_confirm">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="secondary outline" data-i18n="delete">Eliminar Imagem</button>
             </form>

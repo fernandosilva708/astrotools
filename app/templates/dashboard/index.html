@@ -403,7 +403,7 @@
         
         <article>
             <header data-i18n="nav_backup">Cópia de Segurança</header>
-            <form action="{{ url_for('backup.run_backup') }}" method="post" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
+            <form action="{{ url_for('backup.run_backup') }}" method="post"">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" style="width: 100%;" {% if backup_status.running %}disabled{% endif %} data-i18n="backup_run">Sincronizar Agora</button>
             </form>

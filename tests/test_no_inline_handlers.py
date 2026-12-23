@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Testes de guarda do requisito R2-2: zero JavaScript/CSS inline nos templates.
+
+Garante que não voltam a entrar handlers inline (onclick/onsubmit/onchange/
+oninput), blocos ``<script>`` sem ``src`` (excepto CDNs) nem blocos ``<style>``
+em ``app/templates/``. Novos comportamentos devem usar ficheiros dedicados em
+``app/static/js`` e ``app/static/css``.
+"""
+
+import re
+from pathlib import Path
+
+TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "app" / "templates"
+
+# Handlers inline proibidos em atributos HTML.
+INLINE_HANDLERS = re.compile(r"\bon(click|submit|change|input|load|error|focus|blur)\s*=", re.IGNORECASE)
+
+# Blocos <script> sem atributo src (CDNs também usam src, portanto só apanhamos
+# blocos <script>...</script> com conteúdo interno).
+INLINE_SCRIPT = re.compile(r"<script(?![^>]*\bsrc\s*=)[^>]*>", re.IGNORECASE)
+
+INLINE_STYLE = re.compile(r"<style[\s>]", re.IGNORECASE)
+
+
+def _template_files():
+    return sorted(TEMPLATES_DIR.rglob("*.html"))
+
+
+def test_no_templates_with_inline_handlers():
+    offenders = []
+    for path in _template_files():
+        text = path.read_text(encoding="utf-8")
+        if INLINE_HANDLERS.search(text):
+            offenders.append(str(path.relative_to(TEMPLATES_DIR.parent.parent)))
+    assert not offenders, f"Handlers inline encontrados: {offenders}"
+
+
+def test_no_templates_with_inline_script_blocks():
+    offenders = []
+    for path in _template_files():
+        text = path.read_text(encoding="utf-8")
+        if INLINE_SCRIPT.search(text):
+            offenders.append(str(path.relative_to(TEMPLATES_DIR.parent.parent)))
+    assert not offenders, f"Blocos <script> sem src encontrados: {offenders}"
+
+
+def test_no_templates_with_inline_style_blocks():
+    offenders = []
+    for path in _template_files():
+        text = path.read_text(encoding="utf-8")
+        if INLINE_STYLE.search(text):
+            offenders.append(str(path.relative_to(TEMPLATES_DIR.parent.parent)))
+    assert not offenders, f"Blocos <style> encontrados: {offenders}"
+
+
+def test_base_template_loads_shared_scripts():
+    """base.html tem de carregar os scripts partilhados (layout, formulários, i18n)."""
+    base = (TEMPLATES_DIR / "base.html").read_text(encoding="utf-8")
+    for js in ("js/translations.js", "js/i18n.js", "js/layout.js", "js/forms.js"):
+        assert js in base, f"base.html não referencia {js}"

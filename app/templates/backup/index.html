@@ -15,7 +15,7 @@
             <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
             {% if status.last_run %}{{ status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
         </p>
-        <form method="post" action="{{ url_for('backup.run_backup') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
+        <form method="post" action="{{ url_for('backup.run_backup') }}"">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" {% if status.running %}disabled{% endif %} data-i18n="backup_run">Backup para a Cloud</button>
         </form>
@@ -31,7 +31,7 @@
             <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
             {% if seestar_status.last_run %}{{ seestar_status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
         </p>
-        <form method="post" action="{{ url_for('backup.run_seestar_usb') }}" onsubmit="this.querySelector('button').setAttribute('aria-busy', 'true')">
+        <form method="post" action="{{ url_for('backup.run_seestar_usb') }}"">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" {% if seestar_status.running %}disabled{% endif %} data-i18n="backup_seestar_usb_btn">Transferir do Seestar</button>
         </form>

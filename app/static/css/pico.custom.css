@@ -193,3 +193,10 @@ summary:focus-visible {
         transition-duration: 0.001ms !important;
     }
 }
+
+/* Badge "A resolver..." na galeria (R2-2: movido do <style> interno do template). */
+@keyframes pulse {
+  0% { opacity: 0.6; }
+  50% { opacity: 1; }
+  100% { opacity: 0.6; }
+}

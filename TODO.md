@@ -59,7 +59,7 @@
 - [x] Implementar gestão de perfis de utilizador (avatar, alteração de password robusta).
 - [ ] Refatorar os cálculos de Seeing/Transparência para usar modelos meteorológicos mais precisos em vez de stubs baseados em nuvens/vento.
 - [ ] Verificar se os ficheiros em falta na galeria precisam de ser importados manualmente ou se a ingestão do Seestar precisa de ser revista para garantir que todos os ficheiros são lidos.
-- [ ] **Remover `'unsafe-inline'` da CSP:** migrar os handlers `onclick` e os blocos `<script>`/`<style>` internos dos templates para JS/CSS dedicado em `app/static/`, permitindo uma `script-src`/`style-src` restrita a `'self'`.
+- [ ] **Remover `'unsafe-inline'` da CSP:** ~~migrar os handlers `onclick` e os blocos `<script>`/`<style>` internos dos templates para JS/CSS dedicado~~ (R2-2 concluído em 23/12/2026: zero handlers/scripts/styles inline em `app/templates/`, JS dedicado em `app/static/js/` com delegação de eventos, guarda de regressão em `tests/test_no_inline_handlers.py`). Falta a R2-3: remover `'unsafe-inline'` de `script-src` na CSP (`config.py`) e avaliar `style-src` (~151 atributos `style=` nos templates).
 - [x] **Localização Dinâmica no Planeador**: Alterar o planeador de sessões (`app/planner/routes.py`) para utilizar o `LocationService.get_current_location()` em vez de coordenadas de latitude/longitude hardcoded.
 
 ## 🔴 Correções Críticas & Stubs Pendentes

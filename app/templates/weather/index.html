@@ -15,7 +15,7 @@
 
     <label>
         <span data-i18n="config_location_name">Localidade</span>
-        <select id="location-select" onchange="loadWeather()">
+        <select id="location-select" data-api-url="{{ url_for('weather.api_data') }}">
             <option value="default" data-i18n="weather_lisbon_fallback">Lisboa (Fallback)</option>
             {% for loc in locations %}
             <option value="{{ loc.id }}">{{ loc.name }}</option>
@@ -53,61 +53,5 @@
     </figure>
 </section>
 
-<script>
-function loadWeather() {
-    const locId = document.getElementById('location-select').value;
-    const loading = document.getElementById('weather-loading');
-    const tbody = document.getElementById('weather-tbody');
-    loading.style.display = 'block';
-    document.getElementById('weather-content').style.display = 'none';
-    tbody.replaceChildren();
-
-    fetch(`{{ url_for('weather.api_data') }}?location_id=${locId}`)
-        .then(response => response.json())
-        .then(data => {
-            if (data.error) {
-                loading.textContent = "Erro: " + data.error;
-                return;
-            }
-            loading.style.display = 'none';
-            document.getElementById('weather-content').style.display = 'block';
-            document.getElementById('weather-source').textContent = data.source;
-            document.getElementById('weather-last-update').textContent = data.last_update_local || new Date(data.last_update).toLocaleString();
-
-            const createCell = (text) => {
-                const td = document.createElement('td');
-                td.textContent = text == null ? '' : String(text);
-                return td;
-            };
-
-            data.forecast.forEach(f => {
-                const tr = document.createElement('tr');
-                const cloudsCell = document.createElement('td');
-                const progress = document.createElement('progress');
-                progress.value = f.clouds;
-                progress.max = 100;
-                cloudsCell.append(progress, document.createTextNode(` ${f.clouds}%`));
-                tr.append(
-                    createCell(f.time),
-                    cloudsCell,
-                    createCell(f.temp),
-                    createCell(f.dew_point),
-                    createCell(f.humidity),
-                    createCell(f.pressure),
-                    createCell(f.wind),
-                    createCell(f.seeing),
-                    createCell(f.transparency)
-                );
-                tbody.appendChild(tr);
-                
-                // Lógica de Alerta Simples
-                if (f.clouds < 20 && f.seeing === "Bom") {
-                    document.getElementById('weather-alerts').style.display = 'block';
-                    document.getElementById('alert-text').textContent = `Alerta: Céu limpo e seeing bom às ${f.time}!`;
-                }
-            });
-        });
-}
-document.addEventListener('DOMContentLoaded', loadWeather);
-</script>
+<script src="{{ url_for('static', filename='js/weather.js') }}"></script>
 {% endblock %}

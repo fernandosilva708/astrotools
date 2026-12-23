@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: GPL-2.0-only
+// Página de efemérides (R2-2: movido do <script> interno).
+// Os endpoints são lidos de data-calculate-url/data-update-url (evita
+// blocos <script> inline com interpolação Jinja).
+(function () {
+    "use strict";
+
+    const form = document.getElementById("ephemerisForm");
+    if (!form) {
+        return;
+    }
+
+    const dateInput = document.getElementById("date");
+    if (dateInput) {
+        dateInput.valueAsDate = new Date();
+    }
+
+    function getCsrfToken() {
+        const meta = document.querySelector('meta[name="csrf-token"]');
+        return meta ? meta.getAttribute("content") : "";
+    }
+
+    // Atualização dos dados .bsp (apenas administradores; botão opcional).
+    const updateBtn = document.getElementById("btn-update-bsp");
+    if (updateBtn) {
+        updateBtn.addEventListener("click", async function () {
+            updateBtn.disabled = true;
+            try {
+                const res = await fetch(updateBtn.getAttribute("data-update-url"), {
+                    method: "POST",
+                    headers: { "X-CSRFToken": getCsrfToken() },
+                });
+                const data = await res.json();
+                alert(data.message);
+            } catch (e) {
+                alert("Erro ao atualizar efemérides.");
+            } finally {
+                updateBtn.disabled = false;
+            }
+        });
+    }
+
+    form.addEventListener("submit", async (e) => {
+        e.preventDefault();
+        const body = {
+            target: document.getElementById("target").value,
+            lat: parseFloat(document.getElementById("lat").value) || 0,
+            lon: parseFloat(document.getElementById("lon").value) || 0,
+            elevation: parseFloat(document.getElementById("elevation").value) || 0,
+            date: document.getElementById("date").value,
+        };
+
+        const resultsDiv = document.getElementById("results");
+        const showNoEphemeris = () => {
+            const p = document.createElement("p");
+            p.className = "alert alert-warning";
+            p.setAttribute("data-i18n", "eph_no_ephemeris");
+            p.textContent = typeof t === "function" ? t("eph_no_ephemeris") : "Sem efemérides.";
+            resultsDiv.replaceChildren(p);
+        };
+
+        const appendRow = (tbody, label, value) => {
+            const tr = document.createElement("tr");
+            const labelCell = document.createElement("td");
+            const strong = document.createElement("strong");
+            strong.textContent = label;
+            labelCell.appendChild(strong);
+            const valueCell = document.createElement("td");
+            valueCell.textContent = value == null ? "—" : String(value);
+            tr.append(labelCell, valueCell);
+            tbody.appendChild(tr);
+        };
+
+        try {
+            const res = await fetch(form.getAttribute("data-calculate-url"), {
+                method: "POST",
+                headers: {
+                    "Content-Type": "application/json",
+                    "X-CSRFToken": getCsrfToken(),
+                },
+                body: JSON.stringify(body),
+            });
+            const data = await res.json();
+            if (res.status === 200 && data.status === "success") {
+                const table = document.createElement("table");
+                table.className = "striped";
+                const tbody = document.createElement("tbody");
+                appendRow(tbody, t("eph_target"), data.target ? String(data.target).toUpperCase() : "—");
+                appendRow(tbody, t("obs_ra"), data.ra);
+                appendRow(tbody, t("obs_dec"), data.dec);
+                appendRow(tbody, t("eph_elevation"), data.alt);
+                appendRow(tbody, t("eph_azimuth"), data.az);
+                appendRow(tbody, t("eph_distance"), data.distance);
+                table.appendChild(tbody);
+                resultsDiv.replaceChildren(table);
+            } else {
+                showNoEphemeris();
+            }
+        } catch (err) {
+            showNoEphemeris();
+        }
+    });
+})();

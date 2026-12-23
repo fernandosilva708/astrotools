@@ -46,6 +46,16 @@ function applyTranslations() {
     });
 }
 
+// Troca de idioma por delegação de eventos (R2-2: substitui onclick inline).
+// Os links do seletor de idioma usam data-lang="xx" em vez de onclick.
+document.addEventListener('click', (event) => {
+    const link = event.target.closest('a[data-lang]');
+    if (link) {
+        event.preventDefault();
+        setLanguage(link.getAttribute('data-lang'));
+    }
+});
+
 // Initial application
 document.addEventListener('DOMContentLoaded', () => {
     applyTranslations();
