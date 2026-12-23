@@ -41,8 +41,8 @@ jobs:
           flask db heads
           test "$(flask db heads | wc -l)" -eq 1
 
-      - name: Executar suite de testes offline (Pytest)
+      - name: Executar suite de testes offline (Pytest) com cobertura (R2-1)
         env:
           APP_ENV: testing
           SECRET_KEY: ci-testing-secret
-        run: pytest -q
+        run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70

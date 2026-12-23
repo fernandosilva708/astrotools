@@ -256,9 +256,11 @@ ruff format --check .
 # 3. Verificação estática de tipos
 pyrefly check
 
-# 4. Execução da suite completa de testes unitários e de integração
-pytest -q
+# 4. Execução da suite completa de testes unitários e de integração (com meta de cobertura de 70%)
+pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
 ```
+
+> A meta de cobertura e o histórico por módulo estão documentados em [`docs/COBERTURA.md`](docs/COBERTURA.md).
 
 ---
 

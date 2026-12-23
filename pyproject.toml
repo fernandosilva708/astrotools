@@ -45,5 +45,18 @@ filterwarnings = [
     "ignore::sqlalchemy.exc.LegacyAPIWarning",
 ]
 
+[tool.coverage.run]
+# Cobertura medida apenas sobre o código da aplicação (R2-1 do roadmap).
+source = ["app"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = false
+exclude_lines = [
+    "pragma: no cover",
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+]
+
 [tool.pyrefly]
 # Configuração base do verificador de tipos Pyrefly

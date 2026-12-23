@@ -42,12 +42,12 @@
 - [ ] Expandir o suporte a busca de satélites além da ISS.
 
 ### 2. Galeria e Imagens
-- [ ] Implementar *background workers* para Plate Solving automático após ingestão/upload (a resolução actual é manual via `/astrometry/submit/<id>`; a infra `BackgroundJobService` já existe e é só ligar à ingestão).
-- [ ] Adicionar suporte a edição de metadados em lote.
+- [x] Implementar *background workers* para Plate Solving automático após ingestão/upload (R1-4, 23/12/2026: `schedule_auto_solve()` em `app/astrometry/solver.py`, ligado à ingestão USB e ao upload manual; flag `AUTO_SOLVE_AFTER_INGEST`).
+- [x] Adicionar suporte a edição de metadados em lote (R1-5, 23/12/2026: acção `update` no POST de lote da galeria — título/alvo/descrição apenas aos campos preenchidos).
 
 ### 3. Diário de Observações
 - [ ] Automatizar a criação de logs de observação a partir de metadados FITS/EXIF extraídos da Galeria.
-- [ ] Adicionar exportação de observações (ex: formato CSV ou PDF).
+- [x] Adicionar exportação de observações (R1-1, 23/12/2026: `GET /observations/export.csv` — PDF descartado por ser pesado para o Raspberry Pi).
 
 ### 4. Integrações
 - [ ] Concluir implementação do proxy Telescopius (frontend).
@@ -55,7 +55,7 @@
 
 ## 🛠 Dívida Técnica
 - [ ] Centralizar toda a configuração em uma única tabela `system_settings` em vez de múltiplos ficheiros `.env` e chaves individuais.
-- [ ] Medir e melhorar a cobertura de testes: a suite actual tem 182 testes a passar (ruff limpo), mas o `pytest-cov` não está instalado — instalar, medir a baseline e definir meta (sugestão: 70%+ nos serviços `astrometry`, `backup`, `tonight` e `jobs`).
+- [x] Medir e melhorar a cobertura de testes (R2-1, 23/12/2026): `pytest-cov` 7.1.0 instalado (lockfile com hash), baseline de 74,6% medida e meta de 70% aplicada no CI e no `deploy-rpi.sh`; relatório por módulo em `docs/COBERTURA.md`. Melhoria contínua dos módulos abaixo de 70% (`astrometry`, `backup`, `config`, `health`) fica como tarefa futura.
 - [x] Implementar gestão de perfis de utilizador (avatar, alteração de password robusta).
 - [ ] Refatorar os cálculos de Seeing/Transparência para usar modelos meteorológicos mais precisos em vez de stubs baseados em nuvens/vento.
 - [ ] Verificar se os ficheiros em falta na galeria precisam de ser importados manualmente ou se a ingestão do Seestar precisa de ser revista para garantir que todos os ficheiros são lidos.
@@ -68,4 +68,4 @@
 - [x] **Controlo Remoto do Seestar S50**: Implementar o protocolo real REST/Alpaca em `app/seestar.py` (atualmente apenas um stub com `pass` no `capture_image` e endpoint hipotético no `get_status`) e integrá-lo com a UI.
 
 ---
-*Estado: Revisão Técnica — Etapas 1, 2 e 3 concluídas em 20/12/2026; Segurança P0 (headers CSP/Permissions-Policy, SEC-21, thread-safety) e pipeline de backup E1–E6 concluídos em 22/12/2026. Documentação validada item a item contra o código em 22/12/2026 (correções: CI ativo, solve automático pós-ingestão reclassificado como pendente, estado da cobertura de testes).*
+*Estado: Revisão Técnica — Etapas 1, 2 e 3 concluídas em 20/12/2026; Segurança P0 (headers CSP/Permissions-Policy, SEC-21, thread-safety) e pipeline de backup E1–E6 concluídos em 22/12/2026. 23/12/2026: roadmap R0/R1/R3 concluído (exportação CSV, solve automático pós-ingestão, edição em lote, CD via self-hosted runner, backups manuais) e R2-1 concluído (pytest-cov com meta de 70% — ver `docs/COBERTURA.md`).*

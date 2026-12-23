@@ -48,11 +48,11 @@ jobs:
       - name: Pré-descarregar kernel de efemérides (de440.bsp)
         run: python scripts/download_ephemeris.py
 
-      - name: Executar suite de testes offline (Pytest)
+      - name: Executar suite de testes offline (Pytest) com cobertura (R2-1)
         env:
           APP_ENV: testing
           SECRET_KEY: ci-testing-secret
-        run: pytest -q
+        run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
 
   # CD: deploy via SSH para o destino (Raspberry Pi ou outro host Linux).
   # Só corre no push para master/main e apenas se os secrets estiverem

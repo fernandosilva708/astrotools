@@ -23,8 +23,8 @@ ruff format --check .
 echo "🏷️  [3/4] A validar integridade de tipos estáticos (pyrefly)..."
 pyrefly check
 
-echo "🧪 [4/4] A executar suite de testes de regressão (pytest)..."
-pytest -q
+echo "🧪 [4/4] A executar suite de testes de regressão (pytest) com cobertura..."
+pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
 
 echo "✅ Todas as validações locais foram superadas com sucesso!"
 
