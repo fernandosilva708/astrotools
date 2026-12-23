@@ -233,6 +233,7 @@ def test_gallery_batch_update_metadata(client, app):
         i1 = db.session.get(GalleryImage, ids[0])
         i2 = db.session.get(GalleryImage, ids[1])
         i3 = db.session.get(GalleryImage, ids[2])
+        assert i1 is not None and i2 is not None and i3 is not None
         # Campos preenchidos aplicados; description (em branco) intocada
         assert i1.title == "NGC 7000"
         assert i1.target_name == "NGC 7000"
@@ -262,4 +263,6 @@ def test_gallery_batch_update_requires_fields(client, app):
     assert b"Nenhum campo de edi" in resp.data
 
     with app.app_context():
-        assert db.session.get(GalleryImage, img_id).title == "Original"
+        img_stored = db.session.get(GalleryImage, img_id)
+        assert img_stored is not None
+        assert img_stored.title == "Original"
