@@ -42,3 +42,6 @@ Thumbs.db
 .gemini/
 scratch/
 
+# OpenCode local settings
+opencode.json
+
