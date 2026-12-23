@@ -3,13 +3,32 @@
 {% block title %}Telescopius — AstroTools{% endblock %}
 
 {% block content %}
-<h1>Telescopius</h1>
+<h1 data-i18n="nav_telescopius">Telescopius</h1>
 
 <article>
-    <p>O proxy do Telescopius ainda não está implementado. Configure <code>TELESCOPIUS_BASE_URL</code> no ficheiro <code>.env</code> e implemente a lógica do proxy em <code>app/telescopius/routes.py</code>.</p>
+    <p data-i18n="telescopius_intro">
+        Carregue páginas do Telescopius através do proxy local, sem exposição direta do seu navegador ao serviço externo.
+    </p>
+    <form id="telescopius-form">
+        <label for="telescopius-path">
+            <span data-i18n="telescopius_path_label">Caminho ou URL do Telescopius</span>
+            <input type="text" id="telescopius-path" name="path" placeholder="/" required>
+        </label>
+        <button type="submit" data-i18n="telescopius_load">Carregar</button>
+    </form>
+    <p id="telescopius-status" role="status" aria-live="polite"></p>
+    <div id="telescopius-result" hidden></div>
 </article>
 
-<section>
-    <p>Integração com o Telescopius em breve.</p>
-</section>
+<p>
+    <small>
+        <span data-i18n="telescopius_base_label">Servidor de origem:</span>
+        <code id="telescopius-base">{{ base_url }}</code>
+        <span data-i18n="telescopius_base_hint">(configurável em Configurações)</span>
+    </small>
+</p>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/telescopius.js') }}"></script>
 {% endblock %}

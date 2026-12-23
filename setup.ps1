@@ -113,5 +113,23 @@ Assert-LastExitCode "Aplicação das migrações Alembic"
 python scripts/init-db.py --seed
 Assert-LastExitCode "Inicialização da base de dados"
 
+# 7. Pré-descarregar e validar o kernel de efemérides JPL DE440
+# O ficheiro é guardado em instance\ephem_data\de440.bsp. Se não houver rede,
+# o aviso é apresentado e o kernel pode ser instalado depois com:
+#   .\venv\Scripts\python.exe scripts\download_ephemeris.py
+Write-Host "A preparar o kernel de efemérides DE440..." -ForegroundColor Cyan
+$pythonExe = ".\venv\Scripts\python.exe"
+if (-not (Test-Path $pythonExe)) {
+    $pythonExe = "python"
+}
+& $pythonExe scripts/download_ephemeris.py
+if ($LASTEXITCODE -eq 0) {
+    Write-Host "Kernel DE440 disponível em instance\ephem_data\de440.bsp." -ForegroundColor Green
+} else {
+    Write-Host "Aviso: não foi possível descarregar o kernel DE440 (sem rede?)." -ForegroundColor Yellow
+    Write-Host "As efemérides ficarão indisponíveis até executar:" -ForegroundColor Yellow
+    Write-Host "  .\venv\Scripts\python.exe scripts\download_ephemeris.py" -ForegroundColor Yellow
+}
+
 Write-Host "--- Configuração concluída com sucesso! ---" -ForegroundColor Green
 Write-Host "Para iniciar, execute: .\venv\Scripts\Activate.ps1; python run.py" -ForegroundColor White

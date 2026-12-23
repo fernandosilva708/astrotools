@@ -50,7 +50,7 @@
 - [x] Adicionar exportação de observações (R1-1, 23/12/2026: `GET /observations/export.csv` — PDF descartado por ser pesado para o Raspberry Pi).
 
 ### 4. Integrações
-- [ ] Concluir implementação do proxy Telescopius (frontend).
+- [x] Concluir implementação do proxy Telescopius (frontend) (R1-2, 23/12/2026: página `/telescopius` com campo de caminho/URL e JS dedicado `telescopius.js` — apresentação segura via DOM, URL base do utilizador tem prioridade sobre a global, ligação no menu; 5 testes em `tests/test_telescopius_ui.py`).
 - [ ] Implementar alertas automáticos (push/email) para condições de céu limpo (integrar com worker externo).
 
 ## 🛠 Dívida Técnica
