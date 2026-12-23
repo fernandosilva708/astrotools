@@ -17,30 +17,33 @@
         
         <label>
             <span data-i18n="eph_target">Alvo</span>
-            <input type="text" name="target" placeholder="M31, Jupiter, etc." required>
+            <input type="text" name="target" value="{{ prefill_target }}" placeholder="M31, Jupiter, etc." required>
         </label>
         
         <div class="grid">
             <label>
                 <span data-i18n="eph_date">Data e Hora</span>
-                <input type="datetime-local" name="observed_at" value="{{ now }}">
+                <input type="datetime-local" name="observed_at" value="{{ observed_value }}">
             </label>
             <label>
                 <span>RA (deg)</span> <small data-i18n="optional">(opcional)</small>
-                <input type="number" step="0.0001" name="ra" placeholder="0.0000">
+                <input type="number" step="0.0001" name="ra" value="{{ prefill_ra }}" placeholder="0.0000">
             </label>
             <label>
                 <span>Dec (deg)</span> <small data-i18n="optional">(opcional)</small>
-                <input type="number" step="0.0001" name="dec" placeholder="0.0000">
+                <input type="number" step="0.0001" name="dec" value="{{ prefill_dec }}" placeholder="0.0000">
             </label>
         </div>
         
         <label>
             <span data-i18n="gallery_title_page">Imagens da Galeria</span>
+            {% if from_image_id %}
+            <small data-i18n="obs_from_image_hint">A imagem abaixo foi pré-seleccionada a partir da galeria.</small>
+            {% endif %}
             <div class="grid">
                 {% for img in available_images %}
                 <label>
-                    <input type="checkbox" name="image_ids" value="{{ img.id }}">
+                    <input type="checkbox" name="image_ids" value="{{ img.id }}"{% if from_image_id == img.id %} checked{% endif %}>
                     {{ img.title or img.filename }}
                 </label>
                 {% else %}

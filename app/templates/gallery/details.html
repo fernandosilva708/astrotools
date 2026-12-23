@@ -53,6 +53,15 @@
                         {% if image.plate_solved %}Re-executar Plate Solve{% else %}Executar Plate Solve (Auto){% endif %}
                     </button>
                 </form>
+
+                <!-- R1-6: criar observação no diário a partir desta imagem -->
+                {% if image.observation_id is none %}
+                <a href="{{ url_for('observations.add', from_image=image.id) }}" role="button" class="secondary" style="width: 100%; margin-top: 0.5rem;" data-i18n="obs_create_from_image">Criar Observação</a>
+                {% else %}
+                <p style="margin-top: 0.5rem; margin-bottom: 0;">
+                    <small data-i18n="obs_already_linked">Esta imagem já está associada a uma observação no diário.</small>
+                </p>
+                {% endif %}
             </div>
         </article>
 

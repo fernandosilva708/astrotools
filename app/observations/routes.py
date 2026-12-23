@@ -100,7 +100,41 @@ def add():
     user_tz = get_user_timezone(current_user)
     now_local = to_local_time(datetime.now(UTC), user_tz)
     now_str = now_local.strftime("%Y-%m-%dT%H:%M") if now_local else ""
-    return render_template("observations/add.html", now=now_str, available_images=available_images)
+
+    # R1-6: pré-preenchimento a partir de uma imagem da galeria (?from_image=<id>).
+    from_image_id = request.args.get("from_image", type=int)
+    from_image = None
+    prefill_target = ""
+    prefill_ra = ""
+    prefill_dec = ""
+    observed_value = now_str
+    if from_image_id:
+        from_image = GalleryImage.query.get(from_image_id)
+        if from_image is None or from_image.user_id != current_user.id:
+            abort(404)
+        if from_image.observation_id is not None:
+            flash("Esta imagem já está associada a uma observação no diário.", "warning")
+            return redirect(url_for("gallery.details", image_id=from_image.id))
+        prefill_target = from_image.target_name or from_image.title or ""
+        if from_image.ra is not None:
+            prefill_ra = f"{from_image.ra:.4f}"
+        if from_image.dec is not None:
+            prefill_dec = f"{from_image.dec:.4f}"
+        if from_image.captured_at is not None:
+            captured_local = to_local_time(from_image.captured_at, user_tz)
+            if captured_local is not None:
+                observed_value = captured_local.strftime("%Y-%m-%dT%H:%M")
+
+    return render_template(
+        "observations/add.html",
+        now=now_str,
+        available_images=available_images,
+        prefill_target=prefill_target,
+        prefill_ra=prefill_ra,
+        prefill_dec=prefill_dec,
+        observed_value=observed_value,
+        from_image_id=from_image_id if from_image else None,
+    )
 
 
 @observations_bp.route("/export.csv")

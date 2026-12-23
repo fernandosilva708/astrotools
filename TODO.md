@@ -46,7 +46,7 @@
 - [x] Adicionar suporte a edição de metadados em lote (R1-5, 23/12/2026: acção `update` no POST de lote da galeria — título/alvo/descrição apenas aos campos preenchidos).
 
 ### 3. Diário de Observações
-- [ ] Automatizar a criação de logs de observação a partir de metadados FITS/EXIF extraídos da Galeria.
+- [~] Automatizar a criação de logs de observação a partir de metadados FITS/EXIF extraídos da Galeria (semi-automático concluído: R1-6, 23/12/2026 — botão "Criar Observação" na página de detalhes pré-preenche alvo/data/coordenadas e associa a imagem via `/observations/add?from_image=<id>`; automação total com dedup fica para R4-3).
 - [x] Adicionar exportação de observações (R1-1, 23/12/2026: `GET /observations/export.csv` — PDF descartado por ser pesado para o Raspberry Pi).
 
 ### 4. Integrações
@@ -68,4 +68,4 @@
 - [x] **Controlo Remoto do Seestar S50**: Implementar o protocolo real REST/Alpaca em `app/seestar.py` (atualmente apenas um stub com `pass` no `capture_image` e endpoint hipotético no `get_status`) e integrá-lo com a UI.
 
 ---
-*Estado: Revisão Técnica — Etapas 1, 2 e 3 concluídas em 20/12/2026; Segurança P0 (headers CSP/Permissions-Policy, SEC-21, thread-safety) e pipeline de backup E1–E6 concluídos em 22/12/2026. 23/12/2026: roadmap R0/R1/R3 concluído (exportação CSV, solve automático pós-ingestão, edição em lote, CD via self-hosted runner, backups manuais) e R2-1 concluído (pytest-cov com meta de 70% — ver `docs/COBERTURA.md`).*
+*Estado: Revisão Técnica — Etapas 1, 2 e 3 concluídas em 20/12/2026; Segurança P0 (headers CSP/Permissions-Policy, SEC-21, thread-safety) e pipeline de backup E1–E6 concluídos em 22/12/2026. 23/12/2026: roadmap R0/R1/R3 concluído (exportação CSV, solve automático pós-ingestão, edição em lote, catálogo celestial admin, observação a partir de imagem, CD via self-hosted runner, backups manuais) e R2-1 concluído (pytest-cov com meta de 70% — ver `docs/COBERTURA.md`).*

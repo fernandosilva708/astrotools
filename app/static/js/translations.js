@@ -147,6 +147,10 @@ const TRANSLATIONS = {
     catalog_delete: 'Eliminar',
     catalog_empty: 'Nenhum alvo encontrado. Use o formulário acima para criar o primeiro.',
 
+    obs_create_from_image: 'Criar Observação',
+    obs_already_linked: 'Esta imagem já está associada a uma observação no diário.',
+    obs_from_image_hint: 'A imagem abaixo foi pré-seleccionada a partir da galeria.',
+
     nav_ephemeris_iss: 'ISS', eph_iss_desc: 'Posição da ISS em tempo real.',
     eph_celestial_body: 'Corpo Celeste', eph_sun: 'Sol', eph_moon: 'Lua', eph_mars: 'Marte',
     eph_jupiter: 'Júpiter', eph_saturn: 'Saturno', eph_waiting: 'Aguardando cálculo...',
@@ -312,6 +316,10 @@ const TRANSLATIONS = {
     catalog_delete: 'Delete',
     catalog_empty: 'No targets found. Use the form above to create the first one.',
 
+    obs_create_from_image: 'Create Observation',
+    obs_already_linked: 'This image is already linked to an observation in the journal.',
+    obs_from_image_hint: 'The image below was pre-selected from the gallery.',
+
     nav_ephemeris_iss: 'ISS', eph_iss_desc: 'ISS real-time position.',
     eph_celestial_body: 'Celestial Body', eph_sun: 'Sun', eph_moon: 'Moon', eph_mars: 'Mars',
     eph_jupiter: 'Jupiter', eph_saturn: 'Saturn', eph_waiting: 'Waiting for calculation...',
@@ -466,6 +474,10 @@ const TRANSLATIONS = {
     catalog_edit: 'Modifier',
     catalog_delete: 'Supprimer',
     catalog_empty: 'Aucune cible trouvée. Utilisez le formulaire ci-dessus pour créer la première.',
+
+    obs_create_from_image: 'Créer une Observation',
+    obs_already_linked: 'Cette image est déjà associée à une observation dans le journal.',
+    obs_from_image_hint: "L'image ci-dessous a été présélectionnée depuis la galerie.",
 
     nav_ephemeris_iss: 'ISS', eph_iss_desc: 'Position de l\'ISS en temps réel.',
     eph_celestial_body: 'Corps Céleste', eph_sun: 'Soleil', eph_moon: 'Lune', eph_mars: 'Mars',
@@ -622,6 +634,10 @@ const TRANSLATIONS = {
     catalog_delete: 'Elimina',
     catalog_empty: 'Nessun oggetto trovato. Usa il modulo sopra per creare il primo.',
 
+    obs_create_from_image: 'Crea Osservazione',
+    obs_already_linked: "Questa immagine è già associata a un'osservazione nel diario.",
+    obs_from_image_hint: "L'immagine qui sotto è stata preselezionata dalla galleria.",
+
     nav_ephemeris_iss: 'ISS', eph_iss_desc: 'Posizione ISS in tempo reale.',
     eph_celestial_body: 'Corpo Celeste', eph_sun: 'Sole', eph_moon: 'Luna', eph_mars: 'Marte',
     eph_jupiter: 'Giove', eph_saturn: 'Saturno', eph_waiting: 'In attesa di calcolo...',
@@ -776,6 +792,10 @@ const TRANSLATIONS = {
     catalog_edit: 'Bearbeiten',
     catalog_delete: 'Löschen',
     catalog_empty: 'Keine Ziele gefunden. Verwenden Sie das Formular oben, um das erste zu erstellen.',
+
+    obs_create_from_image: 'Beobachtung Erstellen',
+    obs_already_linked: 'Dieses Bild ist bereits mit einer Beobachtung im Tagebuch verknüpft.',
+    obs_from_image_hint: 'Das folgende Bild wurde aus der Galerie vorausgewählt.',
 
     nav_ephemeris_iss: 'ISS', eph_iss_desc: 'Echtzeit-Position der ISS.',
     eph_celestial_body: 'Himmelskörper', eph_sun: 'Sonne', eph_moon: 'Mond', eph_mars: 'Mars',
