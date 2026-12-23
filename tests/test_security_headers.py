@@ -25,6 +25,20 @@ def test_content_security_policy_present(client):
     assert "https://cdn.jsdelivr.net" in csp
 
 
+def test_csp_script_src_has_no_unsafe_inline(client):
+    """R2-3: script-src não permite mais JavaScript inline (templates limpos)."""
+    response = client.get("/auth/login")
+    csp = response.headers.get("Content-Security-Policy")
+    script_src = next(
+        (part for part in csp.split(";") if part.strip().startswith("script-src")), ""
+    )
+    assert "'unsafe-inline'" not in script_src
+    # style-src mantém 'unsafe-inline' por causa dos atributos style="..."
+    # existentes nos templates (dívida documentada em TODO.md).
+    style_src = next((part for part in csp.split(";") if part.strip().startswith("style-src")), "")
+    assert "'unsafe-inline'" in style_src
+
+
 def test_permissions_policy_present(client):
     """O Permissions-Policy desativa APIs do navegador não utilizadas pela app."""
     response = client.get("/auth/login")

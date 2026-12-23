@@ -13,7 +13,9 @@ from pathlib import Path
 TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "app" / "templates"
 
 # Handlers inline proibidos em atributos HTML.
-INLINE_HANDLERS = re.compile(r"\bon(click|submit|change|input|load|error|focus|blur)\s*=", re.IGNORECASE)
+INLINE_HANDLERS = re.compile(
+    r"\bon(click|submit|change|input|load|error|focus|blur)\s*=", re.IGNORECASE
+)
 
 # Blocos <script> sem atributo src (CDNs também usam src, portanto só apanhamos
 # blocos <script>...</script> com conteúdo interno).

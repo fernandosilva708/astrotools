@@ -95,12 +95,15 @@ class Config:
     ASTAP_CATALOG_PATH = os.getenv("ASTAP_CATALOG_PATH", "/opt/astap/d80")
 
     # Endurecimento de headers de segurança HTTP (configurável por ambiente)
-    # Nota: 'unsafe-inline' em script/style é necessário enquanto os templates
-    # usarem handlers inline (onclick) e blocos <script>/<style> internos.
+    # Nota: 'unsafe-inline' foi removido de script-src na R2-2/R2-3 (23/12/2026):
+    # os templates já não têm handlers inline nem blocos <script>/<style>
+    # internos (guarda de regressão em tests/test_no_inline_handlers.py).
+    # Mantém-se apenas em style-src por causa dos ~167 atributos style="..."
+    # existentes nos templates (migração futura para classes CSS dedicadas).
     CONTENT_SECURITY_POLICY = os.getenv(
         "CONTENT_SECURITY_POLICY",
         "default-src 'self'; "
-        "script-src 'self' 'unsafe-inline' https://cdn.jsdelivr.net; "
+        "script-src 'self' https://cdn.jsdelivr.net; "
         "style-src 'self' 'unsafe-inline'; "
         "img-src 'self' data:; "
         "connect-src 'self'; "
