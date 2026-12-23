@@ -94,6 +94,9 @@
             <span data-i18n="config_rclone_path">Rclone Path</span>
             <input type="text" name="rclone_path" value="{{ configs.get('RCLONE_PATH', '') }}">
         </label>
+        <p>
+            <a href="{{ url_for('config.catalog') }}" role="button" class="outline secondary" data-i18n="config_catalog_link">Gerir Catálogo Celeste</a>
+        </p>
         {% endif %}
 
         <h3 data-i18n="config_locations">Localizações</h3>

@@ -18,6 +18,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
+from sqlalchemy import func, or_
 from werkzeug.utils import secure_filename
 
 from app import db, get_runtime_config
@@ -25,7 +26,8 @@ from app.astrometry.services import (
     AstrometrySettingsService,
     ConnectivityService,
 )
-from app.models import AppConfig, Location, User
+from app.decorators import admin_required
+from app.models import AppConfig, CelestialObject, Location, User
 from app.security import validate_password_policy
 from app.timezone_utils import validate_timezone_name
 from app.utils import validate_directory_setting, validate_path_text
@@ -370,3 +372,178 @@ def serve_avatar(filename: str):
         abort(403)
     avatar_dir = Path(current_app.root_path).parent / "uploads" / "avatars"
     return send_from_directory(avatar_dir, requested_name)
+
+
+def _parse_optional_float(raw: str | None) -> float | None:
+    """Converte um campo de formulário para float; devolve ``None`` se vazio ou inválido.
+
+    Aceita separador decimal vírgula (conveniência de teclado europeu).
+    """
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        return float(text.replace(",", "."))
+    except ValueError:
+        return None
+
+
+# Categorias sugeridas no formulário (lista aberta — o utilizador pode escrever outra).
+CATALOG_SUGGESTED_CATEGORIES = [
+    "DSO",
+    "Galáxia",
+    "Nebulosa",
+    "Cúmulo Globular",
+    "Cúmulo Aberto",
+    "Estrela",
+    "Planeta",
+]
+
+
+def _validate_catalog_form(existing: CelestialObject | None) -> tuple[dict | None, list[str]]:
+    """Valida os campos do formulário do catálogo e devolve ``(dados, erros)``.
+
+    ``dados`` contém apenas os campos a persistir (magnitude/tamanho podem ser
+    ``None``); se houver erros, ``dados`` é ``None``.
+    """
+    errors: list[str] = []
+
+    name = request.form.get("name", "").strip()
+    if not name or len(name) > 128:
+        errors.append("O nome do alvo é obrigatório (máximo 128 caracteres).")
+    else:
+        duplicate_query = CelestialObject.query.filter(
+            func.lower(CelestialObject.name) == name.lower()
+        )
+        if existing is not None:
+            duplicate_query = duplicate_query.filter(CelestialObject.id != existing.id)
+        if duplicate_query.first() is not None:
+            errors.append(f"Já existe um alvo chamado '{name}' no catálogo.")
+
+    ra = _parse_optional_float(request.form.get("ra"))
+    if ra is None:
+        errors.append("A ascensão reta é obrigatória e deve ser numérica (horas, 0 a 24).")
+    elif not 0.0 <= ra < 24.0:
+        errors.append("A ascensão reta deve estar entre 0 e 24 horas.")
+
+    dec = _parse_optional_float(request.form.get("dec"))
+    if dec is None:
+        errors.append("A declinação é obrigatória e deve ser numérica (graus, -90 a 90).")
+    elif not -90.0 <= dec <= 90.0:
+        errors.append("A declinação deve estar entre -90 e 90 graus.")
+
+    magnitude = _parse_optional_float(request.form.get("magnitude"))
+    magnitude_raw = (request.form.get("magnitude") or "").strip()
+    if magnitude_raw and magnitude is None:
+        errors.append("A magnitude deve ser numérica (ou deixar em branco).")
+    elif magnitude is not None and not -30.0 <= magnitude <= 30.0:
+        errors.append("A magnitude deve estar entre -30 e 30.")
+
+    size_arcmin = _parse_optional_float(request.form.get("size_arcmin"))
+    size_raw = (request.form.get("size_arcmin") or "").strip()
+    if size_raw and size_arcmin is None:
+        errors.append("O tamanho angular deve ser numérico (ou deixar em branco).")
+    elif size_arcmin is not None and size_arcmin < 0.0:
+        errors.append("O tamanho angular não pode ser negativo.")
+
+    category = request.form.get("category", "").strip() or "DSO"
+    if len(category) > 64:
+        errors.append("A categoria deve ter no máximo 64 caracteres.")
+
+    description = request.form.get("description", "").strip()
+    if len(description) > 2000:
+        errors.append("A descrição deve ter no máximo 2000 caracteres.")
+
+    if errors:
+        return None, errors
+
+    return (
+        {
+            "name": name,
+            "ra": ra,
+            "dec": dec,
+            "category": category,
+            "description": description or None,
+            "magnitude": magnitude,
+            "size_arcmin": size_arcmin,
+        },
+        [],
+    )
+
+
+@config_bp.route("/catalog", methods=["GET", "POST"])
+@login_required
+@admin_required
+def catalog():
+    """CRUD do catálogo dinâmico de objetos celestes (apenas administradores).
+
+    Lista, criação, edição e remoção de alvos em ``celestial_objects``; o
+    planeador e o painel "Esta Noite" refletem automaticamente as alterações.
+    """
+    if request.method == "POST":
+        action = request.form.get("action")
+        if action not in ("create", "update", "delete"):
+            abort(400)
+        object_id = request.form.get("object_id", type=int)
+
+        if action == "delete":
+            obj = CelestialObject.query.get_or_404(object_id)
+            deleted_name = obj.name
+            db.session.delete(obj)
+            db.session.commit()
+            flash(f"Alvo '{deleted_name}' removido do catálogo.", "success")
+            return redirect(url_for("config.catalog"))
+
+        if action == "update":
+            obj = CelestialObject.query.get_or_404(object_id)
+            data, errors = _validate_catalog_form(obj)
+            if errors or data is None:
+                for message in errors:
+                    flash(message, "danger")
+                # Mantém o formulário preenchido na vista de edição.
+                return redirect(url_for("config.catalog", edit=obj.id))
+            for field, value in data.items():
+                setattr(obj, field, value)
+            db.session.commit()
+            flash(f"Alvo '{obj.name}' atualizado no catálogo.", "success")
+            return redirect(url_for("config.catalog"))
+
+        # create
+        data, errors = _validate_catalog_form(None)
+        if errors or data is None:
+            for message in errors:
+                flash(message, "danger")
+            return redirect(url_for("config.catalog"))
+
+        db.session.add(CelestialObject(**data))
+        db.session.commit()
+        flash(f"Alvo '{data['name']}' criado no catálogo.", "success")
+        return redirect(url_for("config.catalog"))
+
+    # GET: lista com pesquisa opcional e pré-preenchimento para edição (?edit=<id>)
+    search_query = request.args.get("q", "").strip()
+    query = CelestialObject.query
+    if search_query:
+        pattern = f"%{search_query}%"
+        query = query.filter(
+            or_(
+                CelestialObject.name.ilike(pattern),
+                CelestialObject.category.ilike(pattern),
+            )
+        )
+    objects = query.order_by(func.lower(CelestialObject.name)).all()
+
+    edit_obj = None
+    edit_id = request.args.get("edit", type=int)
+    if edit_id:
+        edit_obj = CelestialObject.query.get(edit_id)
+
+    return render_template(
+        "config/catalog.html",
+        objects=objects,
+        edit_obj=edit_obj,
+        search_query=search_query,
+        suggested_categories=CATALOG_SUGGESTED_CATEGORIES,
+    )

@@ -38,7 +38,7 @@
 ## 🚀 Planeamento de Expansão (Features)
 ### 1. Efemérides & Catálogos
 - [ ] Finalizar o parser detalhado para elementos orbitais (formato Soft00) para suporte completo de Cometas e Asteroides.
-- [ ] Implementar a gestão dinâmica de catálogos (migrar `target_map` de hardcoded para Base de Dados/JSON).
+- [x] Implementar a gestão dinâmica de catálogos (R1-3, 23/12/2026: CRUD admin em `/config/catalog` — lista/criar/editar/eliminar alvos com ra/dec/magnitude/tamanho; i18n nos 5 locales e 7 testes em `tests/test_catalog_ui.py`).
 - [ ] Expandir o suporte a busca de satélites além da ISS.
 
 ### 2. Galeria e Imagens
