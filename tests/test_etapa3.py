@@ -468,6 +468,20 @@ def test_udisks2_mount_and_unmount_preferred_over_sudo(app, tmp_path):
     assert by_us is True
 
 
+def test_is_safe_device_path_normalizes_separators(monkeypatch):
+    # Num host Windows os caminhos resolvidos são representados com "\"; a
+    # validação normaliza os separadores antes de verificar os caracteres
+    # permitidos, pelo que o caminho do dispositivo é aceite em qualquer
+    # plataforma (regressão da falha do job Windows no CI).
+    from app.backup.routes import _is_safe_device_path
+
+    monkeypatch.setattr(Path, "resolve", lambda self, **kw: Path("/dev/sdb1"))
+    assert _is_safe_device_path("/dev/sdb1") is True
+    # Caminhos com caracteres fora da lista continua a ser rejeitados.
+    monkeypatch.setattr(Path, "resolve", lambda self, **kw: Path("/dev/sdb;1"))
+    assert _is_safe_device_path("/dev/sdb;1") is False
+
+
 def test_alembic_upgrade_head_etapa3(monkeypatch):
     with tempfile.TemporaryDirectory() as tmp:
         db_path = Path(tmp) / "etapa3_mig.db"
@@ -498,3 +512,7 @@ def test_alembic_upgrade_head_etapa3(monkeypatch):
                 "verified_at",
                 "purged_at",
             } <= gallery_cols
+            # No Windows os ficheiros abertos não podem ser apagados: é preciso
+            # libertar a ligação à SQLite antes de o diretório temporário ser
+            # limpo pelo contexto (evita o WinError 32 na limpeza).
+            db.engine.dispose()

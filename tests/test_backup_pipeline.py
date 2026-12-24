@@ -8,6 +8,7 @@ lsjson), E5 (retenção local) e o endpoint ``/backup/status.json``. O rclone
 
 import hashlib
 import json
+import os
 import subprocess
 
 import pytest
@@ -23,6 +24,7 @@ from app.backup.sync import (
 from app.gallery.ingest import (
     InsufficientSpaceError,
     _copy_and_fsync,
+    _fsync_dir,
     _hash_stream,
     cleanup_partials,
     ingest_seestar_folder,
@@ -59,6 +61,24 @@ def test_copy_and_fsync_atomic_and_verified(tmp_path):
     assert not list(tmp_path.glob("*.part"))
     assert digest == hashlib.sha256(data).hexdigest()
     assert size == len(data)
+
+
+def test_fsync_dir_ignored_on_windows(monkeypatch, tmp_path):
+    # Em Windows os directórios não podem ser abertos com os.open (o sistema
+    # devolve permissões negadas); a função deve ignorar a operação em vez de
+    # propagar o erro, para a importação não falhar nesse sistema.
+    monkeypatch.setattr(os, "name", "nt")
+    _fsync_dir(tmp_path)  # não deve lançar exceção
+
+
+def test_fsync_dir_tolerates_unopenable_dir(monkeypatch, tmp_path):
+    # Sistemas de ficheiros que não suportam fsync de directório não devem
+    # falhar a importação; o erro é tolerado.
+    def _boom(*args, **kwargs):
+        raise PermissionError(13, "Permission denied")
+
+    monkeypatch.setattr(os, "open", _boom)
+    _fsync_dir(tmp_path)  # não deve propagar o erro
 
 
 def test_cleanup_partials_only_old(tmp_path):

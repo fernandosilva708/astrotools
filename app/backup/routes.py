@@ -166,8 +166,12 @@ def _is_safe_device_path(path: str) -> bool:
     """Valida que um caminho de dispositivo contém apenas caracteres seguros."""
     try:
         resolved = Path(path).resolve()
+        # Normaliza separadores: num host Windows os caminhos absolutos são
+        # representados com "\" mas o caminho validado é um dispositivo Linux
+        # (/dev/...); sem a normalização os backslashes seriam rejeitados.
+        resolved_str = str(resolved).replace("\\", "/")
         # Apenas alfanuméricos, /, _, -, ., :, n são permitidos
-        if not all(c.isalnum() or c in "/_-.:" for c in str(resolved)):
+        if not all(c.isalnum() or c in "/_-.:" for c in resolved_str):
             return False
         return True
     except (OSError, ValueError):
