@@ -63,17 +63,11 @@ def test_copy_and_fsync_atomic_and_verified(tmp_path):
     assert size == len(data)
 
 
-def test_fsync_dir_ignored_on_windows(monkeypatch, tmp_path):
-    # Em Windows os directórios não podem ser abertos com os.open (o sistema
-    # devolve permissões negadas); a função deve ignorar a operação em vez de
-    # propagar o erro, para a importação não falhar nesse sistema.
-    monkeypatch.setattr(os, "name", "nt")
-    _fsync_dir(tmp_path)  # não deve lançar exceção
-
-
 def test_fsync_dir_tolerates_unopenable_dir(monkeypatch, tmp_path):
-    # Sistemas de ficheiros que não suportam fsync de directório não devem
-    # falhar a importação; o erro é tolerado.
+    # No Windows o os.open sobre um directório devolve permissões negadas e
+    # há sistemas de ficheiros que não suportam fsync de directório; a função
+    # deve ignorar a operação em vez de propagar o erro, para a importação não
+    # falhar nesses sistemas (regressão da falha do job Windows no CI).
     def _boom(*args, **kwargs):
         raise PermissionError(13, "Permission denied")
 

@@ -42,18 +42,15 @@ def _hash_stream(filepath: str | Path) -> tuple[str, int]:
 def _fsync_dir(directory: str | Path) -> None:
     """Faz fsync do directório para persistir criações/renomeações atómicas.
 
-    Em Windows não é possível abrir um directório com ``os.open`` (o sistema
-    devolve permissões negadas), pelo que a operação é ignorada: o renomear
-    atómico (``os.replace``) já é persistido pelo sistema de ficheiros sem
-    este passo adicional.
+    A operação é tolerante a falhas: no Windows não é possível abrir um
+    directório com ``os.open`` (o sistema devolve permissões negadas) e há
+    sistemas de ficheiros que não suportam fsync de directório. Nesses casos
+    a operação é ignorada, porque o renomear atómico (``os.replace``) já é
+    persistido pelo sistema de ficheiros sem este passo adicional.
     """
-    if os.name == "nt":
-        return
     try:
         fd = os.open(str(directory), os.O_RDONLY)
     except OSError:
-        # Sistemas de ficheiros que não suportam fsync de directório não
-        # devem falhar a importação; a atomicidade do rename fica mantida.
         return
     try:
         os.fsync(fd)
