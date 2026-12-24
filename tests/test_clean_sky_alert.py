@@ -1,14 +1,18 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Testes do alerta de céu limpo (R1-7)."""
 
-from unittest.mock import patch
+import smtplib
+from unittest.mock import MagicMock, patch
 
 from app.jobs import BackgroundJobService
 from app.tonight.alerts import (
     JOB_LOCK_KEY,
     build_alert_message,
     evaluate_tonight,
+    load_alert_config,
     run_clean_sky_alert,
+    send_email,
+    send_ntfy,
 )
 
 
@@ -110,3 +114,159 @@ def test_alert_message_includes_key_data():
     assert "Lisboa" in msg
     assert "21:30" in msg
     assert "8%" in msg
+
+
+# --- send_ntfy ----------------------------------------------------------------
+
+
+def test_send_ntfy_success_builds_url_and_headers():
+    """Publicação ntfy monta o URL a partir do base_url e devolve True."""
+    response = MagicMock()
+    response.raise_for_status = MagicMock()
+    with patch("app.tonight.alerts.requests.post", return_value=response) as mock_post:
+        ok = send_ntfy("corpo", "topico", "https://ntfy.sh/", "AstroTools")
+    assert ok is True
+    url = mock_post.call_args[0][0]
+    assert url == "https://ntfy.sh/topico"
+    assert mock_post.call_args.kwargs["headers"]["Title"] == "AstroTools"
+
+
+def test_send_ntfy_returns_false_on_error():
+    """Falha de rede/HTTP é capturada e devolve False."""
+    with patch("app.tonight.alerts.requests.post", side_effect=OSError("sem rede")):
+        assert send_ntfy("corpo", "topico", "https://ntfy.sh", "Titulo") is False
+
+
+# --- send_email ---------------------------------------------------------------
+
+
+def _smtp_server_mock(starttls_error=None, send_error=None):
+    """Cria um mock de servidor SMTP dentro de um context manager."""
+    server = MagicMock()
+    server.__enter__.return_value = server
+    if starttls_error is not None:
+        server.starttls.side_effect = starttls_error
+    if send_error is not None:
+        server.send_message.side_effect = send_error
+    return server
+
+
+def test_send_email_requires_full_config():
+    """Sem destinatário/remetente/host o envio é recusado."""
+    assert send_email("msg", {}) is False
+    assert send_email("msg", {"to": "d@e.f"}) is False
+    assert send_email("msg", {"to": "d@e.f", "from": "o@e.f"}) is False
+
+
+def test_send_email_success_with_login_and_starttls():
+    """Envio completo: STARTTLS, autenticação e send_message."""
+    cfg = {
+        "to": "dest@example.com",
+        "from": "origem@example.com",
+        "smtp_host": "smtp.example.com",
+        "smtp_port": 587,
+        "user": "utilizador",
+        "password": "palavra-passe",
+        "start_tls": True,
+    }
+    server = _smtp_server_mock()
+    with patch("app.tonight.alerts.smtplib.SMTP", return_value=server) as mock_smtp:
+        assert send_email("corpo", cfg) is True
+    mock_smtp.assert_called_once_with("smtp.example.com", 587, timeout=20)
+    server.starttls.assert_called_once()
+    server.login.assert_called_once_with("utilizador", "palavra-passe")
+    server.send_message.assert_called_once()
+
+
+def test_send_email_tolerates_missing_starttls():
+    """Servidor sem STARTTLS continua o envio sem falhar."""
+    cfg = {"to": "d@e.f", "from": "o@e.f", "smtp_host": "smtp.e.f", "start_tls": True}
+    server = _smtp_server_mock(starttls_error=smtplib.SMTPNotSupportedError("sem STARTTLS"))
+    with patch("app.tonight.alerts.smtplib.SMTP", return_value=server):
+        assert send_email("corpo", cfg) is True
+    server.send_message.assert_called_once()
+    server.login.assert_not_called()
+
+
+def test_send_email_returns_false_on_smtp_error():
+    """Erro no SMTP é capturado e devolve False."""
+    cfg = {"to": "d@e.f", "from": "o@e.f", "smtp_host": "smtp.e.f", "start_tls": False}
+    server = _smtp_server_mock(send_error=OSError("ligação recusada"))
+    with patch("app.tonight.alerts.smtplib.SMTP", return_value=server):
+        assert send_email("corpo", cfg) is False
+
+
+# --- run_clean_sky_alert: canais e erros --------------------------------------
+
+
+def test_alert_sent_via_email(app):
+    """Com email_cfg e sem tópico ntfy, a notificação segue por email."""
+    email_cfg = {"to": "x@y.z", "from": "a@b.c", "smtp_host": "smtp.x", "smtp_port": 587}
+    with app.app_context():
+        with (
+            patch("app.tonight.service.build_tonight", return_value=_tonight("green", 8)),
+            patch("app.tonight.alerts.send_email", return_value=True) as mock_email,
+        ):
+            result = run_clean_sky_alert(enabled=True, email_cfg=email_cfg)
+    assert result["status"] == "sent"
+    assert "email" in result["detail"]
+    mock_email.assert_called_once()
+
+
+def test_alert_without_channel_reports_failure(app):
+    """Sem canal configurado o alerta é avaliado mas o envio falha."""
+    with app.app_context():
+        with patch("app.tonight.service.build_tonight", return_value=_tonight("green", 8)):
+            result = run_clean_sky_alert(enabled=True)
+    assert result["status"] == "send_failed"
+    assert "falhou" in result["detail"]
+
+
+def test_alert_error_when_build_fails(app):
+    """Excepção na avaliação devolve status 'error' sem deixar lock pendurado."""
+    with app.app_context():
+        with patch("app.tonight.service.build_tonight", side_effect=RuntimeError("falha")):
+            result = run_clean_sky_alert(enabled=True, ntfy_topic="t")
+    assert result["status"] == "error"
+    assert "falha" in result["detail"]
+    # O lock foi libertado: uma nova execução já não é "skipped" por lock.
+    with app.app_context():
+        with patch("app.tonight.service.build_tonight", return_value=_tonight("yellow", 8)):
+            again = run_clean_sky_alert(enabled=True, ntfy_topic="t")
+    assert again["status"] == "no_alert"
+
+
+# --- load_alert_config ---------------------------------------------------------
+
+
+def test_load_alert_config_defaults(app):
+    """Por omissão o alerta está desactivado e sem canal de email."""
+    cfg = load_alert_config(app)
+    assert cfg["enabled"] is False
+    assert cfg["cloud_threshold"] == 25
+    assert cfg["ntfy_topic"] is None
+    assert cfg["email_cfg"] is None
+
+
+def test_load_alert_config_with_email_and_ntfy(app):
+    """Configuração completa reflecte os valores da app no dicionário devolvido."""
+    app.config["CLEAN_SKY_ALERT_ENABLED"] = "1"
+    app.config["CLEAN_SKY_CLOUD_THRESHOLD"] = "40"
+    app.config["NTFY_TOPIC"] = "topico-teste"
+    app.config["NTFY_BASE_URL"] = "https://ntfy.local"
+    app.config["ALERT_EMAIL_TO"] = "dest@ex.com"
+    app.config["ALERT_EMAIL_FROM"] = "origem@ex.com"
+    app.config["SMTP_HOST"] = "smtp.ex.com"
+    app.config["SMTP_PORT"] = 465
+    app.config["SMTP_USER"] = "user"
+    app.config["SMTP_PASSWORD"] = "pass"
+    app.config["SMTP_START_TLS"] = "0"
+
+    cfg = load_alert_config(app)
+    assert cfg["enabled"] is True
+    assert cfg["cloud_threshold"] == 40
+    assert cfg["ntfy_topic"] == "topico-teste"
+    assert cfg["ntfy_base_url"] == "https://ntfy.local"
+    assert cfg["email_cfg"]["to"] == "dest@ex.com"
+    assert cfg["email_cfg"]["smtp_port"] == 465
+    assert cfg["email_cfg"]["start_tls"] is False
