@@ -192,9 +192,7 @@ def test_database_size_missing_file_and_external(app, tmp_path, monkeypatch):
         report = _database_size()
     assert report == {"type": "sqlite", "size_mb": None}
 
-    monkeypatch.setitem(
-        app.config, "SQLALCHEMY_DATABASE_URI", "postgresql://user@host/db"
-    )
+    monkeypatch.setitem(app.config, "SQLALCHEMY_DATABASE_URI", "postgresql://user@host/db")
     with app.app_context():
         report = _database_size()
     assert report == {"type": "external", "size_mb": None}
