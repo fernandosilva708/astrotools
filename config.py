@@ -140,6 +140,10 @@ class Config:
 
     # Plate solving automático após ingestão/upload de imagens (predefinição: ligado).
     AUTO_SOLVE_AFTER_INGEST = os.getenv("AUTO_SOLVE_AFTER_INGEST", "1") == "1"
+    # R2-5 (24/12/2026): limite de solves ASTAP concorrentes no pool automático.
+    # A abordagem anterior (uma thread por imagem) bloqueou o Raspberry Pi numa
+    # importação de 1000 imagens; 2 é um valor seguro para um Pi 4/5.
+    AUTO_SOLVE_MAX_WORKERS = int(os.getenv("AUTO_SOLVE_MAX_WORKERS", "2"))
 
     # Alerta de céu limpo (R1-7): script scripts/clean-sky-alert.py via timer systemd.
     # Desactivado por defeito; exige um canal de notificação (ntfy.sh ou SMTP).

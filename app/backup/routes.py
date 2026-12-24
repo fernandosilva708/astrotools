@@ -584,11 +584,14 @@ def run_seestar_wifi_task(app_context, user_id):
                 return
 
             # Ingestão atómica na Galeria (cópia verificada + registo na BD).
+            # O staging contém apenas ficheiros ausentes (pré-filtro por nome +
+            # dedupe sha256 na ingestão), portanto pode processar tudo de uma
+            # vez; o limite alto existe só como cota de segurança.
             import_ids: list[int] = []
             copied_count = ingest_seestar_folder(
                 staging_dir,
                 user_id=user_id,
-                limit=1000,
+                limit=100000,
                 collect_ids=import_ids,
             )
 
