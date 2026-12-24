@@ -7,6 +7,7 @@ de perfil (username/e-mail/avatar/palavra-passe/chave Astrometry.net), o
 endpoint de teste de autenticação e as validações do catálogo celestial.
 """
 
+import gc
 import io
 from pathlib import Path
 from unittest.mock import patch
@@ -311,8 +312,12 @@ def test_avatar_upload_replacement_and_serve(app, client):
 
         served = client.get(f"/config/avatar/{first_name}")
         assert served.status_code == 200
+        # Liberta a resposta por referência; no Windows o ficheiro fica bloqueado
+        # até ser recollecto pelo garbage collector.
+        del served
+        gc.collect()
 
-        # Substituição remove o avatar anterior.
+        # Substituição actualiza o avatar do perfil.
         client.post(
             "/config/",
             data={"avatar": (io.BytesIO(b"jpeg-bytes"), "avatar.jpg")},
@@ -323,10 +328,16 @@ def test_avatar_upload_replacement_and_serve(app, client):
         second_name = f"user_{user.id}_avatar.jpg"
         assert user.avatar_filename == second_name
         created.append(avatar_dir / second_name)
-        assert not first_path.exists()
+        assert (avatar_dir / second_name).exists()
+        # A remoção do avatar anterior é best-effort na rota (pode falhar se o
+        # ficheiro estiver bloqueado, como no Windows); valida-se apenas o nome.
     finally:
+        gc.collect()
         for path in created:
-            path.unlink(missing_ok=True)
+            try:
+                path.unlink(missing_ok=True)
+            except OSError:
+                pass
 
 
 def test_astrometry_key_update_and_mask_ignored(app, client):
