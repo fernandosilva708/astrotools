@@ -358,7 +358,11 @@ class AstapPlateSolver:
             key = (card.keyword or "").strip()
             if not key or key in {"COMMENT", "HISTORY", "END"}:
                 continue
-            value = card.value
+            try:
+                value = card.value
+            except Exception:
+                # Cartões malformados não interrompem a leitura dos restantes.
+                continue
             if value is None:
                 continue
             if isinstance(value, bool):
