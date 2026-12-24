@@ -15,6 +15,7 @@ from app.astrometry.services import (
 )
 from app.jobs import BackgroundJobService
 from app.models import GalleryImage
+from app.observations.auto import ACTION_SKIPPED, ensure_observation_for_image
 
 logger = logging.getLogger(__name__)
 
@@ -111,6 +112,22 @@ def solve_pipeline_background(
                 status=final_status,
                 last_result=final_result,
             )
+            # R4-3: criação automática do registo de observação a partir dos
+            # metadados da galeria (idempotente; desactivável com
+            # AUTO_OBSERVATIONS=0). Ocorre mesmo quando o solve falha, pois o
+            # diário aceita registos apenas com alvo e data.
+            try:
+                flask_app = (
+                    app._get_current_object() if hasattr(app, "_get_current_object") else app
+                )
+                if flask_app.config.get("AUTO_OBSERVATIONS", True):
+                    _, action = ensure_observation_for_image(app, image_id)
+                    if action != ACTION_SKIPPED:
+                        logger.info(
+                            "Observação automática '%s' para a imagem %s.", action, image_id
+                        )
+            except Exception:
+                logger.exception("Falha ao criar observação automática para a imagem %s", image_id)
 
 
 def _max_solve_workers(app: Any) -> int:

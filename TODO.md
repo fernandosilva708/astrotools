@@ -46,7 +46,7 @@
 - [x] Adicionar suporte a edição de metadados em lote (R1-5, 23/12/2026: acção `update` no POST de lote da galeria — título/alvo/descrição apenas aos campos preenchidos).
 
 ### 3. Diário de Observações
-- [~] Automatizar a criação de logs de observação a partir de metadados FITS/EXIF extraídos da Galeria (semi-automático concluído: R1-6, 23/12/2026 — botão "Criar Observação" na página de detalhes pré-preenche alvo/data/coordenadas e associa a imagem via `/observations/add?from_image=<id>`; automação total com dedup fica para R4-3).
+- [x] Automatizar a criação de logs de observação a partir de metadados FITS/EXIF extraídos da Galeria (semi-automático: R1-6, 23/12/2026 — botão "Criar Observação" na página de detalhes; automação total: R4-3, 24/12/2026 — `app/observations/auto.py` cria observações a partir de `target_name`/`captured_at` após o plate solving automático, com dedup por alvo (insensível a maiúsculas) e janela temporal configurável `AUTO_OBSERVATION_DEDUP_HOURS` (predefinição 6 h); desactivável com `AUTO_OBSERVATIONS=0`; CLI `scripts/auto-observations.py --dry-run` para retroactivar o histórico; 17 testes em `tests/test_auto_observations.py`).
 - [x] Adicionar exportação de observações (R1-1, 23/12/2026: `GET /observations/export.csv` — PDF descartado por ser pesado para o Raspberry Pi).
 
 ### 4. Integrações

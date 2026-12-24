@@ -145,6 +145,14 @@ class Config:
     # importação de 1000 imagens; 2 é um valor seguro para um Pi 4/5.
     AUTO_SOLVE_MAX_WORKERS = int(os.getenv("AUTO_SOLVE_MAX_WORKERS", "2"))
 
+    # R4-3 (24/12/2026): criação automática de registos de observação a partir
+    # dos metadados da galeria após o plate solving (predefinição: ligado).
+    # A deduplicação agrupa imagens do mesmo alvo capturadas dentro da janela
+    # ``AUTO_OBSERVATION_DEDUP_HOURS`` (predefinição: 6 horas) numa única
+    # observação; o CLI scripts/auto-observations.py retroactiva o histórico.
+    AUTO_OBSERVATIONS = os.getenv("AUTO_OBSERVATIONS", "1") == "1"
+    AUTO_OBSERVATION_DEDUP_HOURS = int(os.getenv("AUTO_OBSERVATION_DEDUP_HOURS", "6"))
+
     # Alerta de céu limpo (R1-7): script scripts/clean-sky-alert.py via timer systemd.
     # Desactivado por defeito; exige um canal de notificação (ntfy.sh ou SMTP).
     CLEAN_SKY_ALERT_ENABLED = os.getenv("CLEAN_SKY_ALERT_ENABLED", "0") == "1"
