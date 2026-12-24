@@ -64,3 +64,9 @@ def test_weather_api_data_mock(mock_safe_get, client, app):
     assert f0["seeing"] == "Bom"
     assert f0["transparency"] == "Excelente"
     assert f0["status"] == "Céu Limpo"
+
+    # O pedido à API inclui os campos novos para seeing/transparência.
+    params = mock_safe_get.call_args.kwargs["params"]
+    assert "wind_speed_120m" in params["hourly"]
+    assert "wind_speed_180m" in params["hourly"]
+    assert "visibility" in params["hourly"]

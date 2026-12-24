@@ -27,6 +27,7 @@ from app.ephemeris.service import (
     ts,
 )
 from app.jobs import ExternalCacheService
+from app.weather.quality import average_upper_wind, estimate_seeing, estimate_transparency
 
 logger = logging.getLogger(__name__)
 
@@ -66,8 +67,12 @@ METEOR_SHOWERS: list[_MeteorShower] = [
     {"name": "Úrsidas", "start": (12, 17), "end": (12, 26), "peak": "22 Dez", "zhr": 10},
 ]
 
-# Chaves meteorológicas pedidas ao Open-Meteo.
-_WEATHER_HOURLY_FIELDS = "cloud_cover,temperature_2m,relative_humidity_2m,wind_speed_10m"
+# Chaves meteorológicas pedidas ao Open-Meteo (inclui vento em altitude e
+# visibilidade para os cálculos de seeing/transparência em app.weather.quality).
+_WEATHER_HOURLY_FIELDS = (
+    "cloud_cover,temperature_2m,relative_humidity_2m,wind_speed_10m,"
+    "wind_speed_120m,wind_speed_180m,visibility,dew_point_2m"
+)
 
 
 def _to_local(time_obj, local_tz) -> datetime:
@@ -280,22 +285,6 @@ def _fetch_weather(lat: float, lon: float) -> dict | None:
         return None
 
 
-def _estimate_seeing(clouds: float, wind: float) -> str:
-    if clouds < 10 and wind < 10:
-        return "Bom"
-    if clouds < 30 and wind < 20:
-        return "Médio"
-    return "Pobre"
-
-
-def _estimate_transparency(clouds: float) -> str:
-    if clouds < 10:
-        return "Excelente"
-    if clouds < 30:
-        return "Boa"
-    return "Pobre"
-
-
 def _build_weather_summary(weather: dict | None, local_tz) -> dict:
     """Filtra a previsão horária para a janela escura e resume as condições."""
     summary: dict = {
@@ -313,6 +302,11 @@ def _build_weather_summary(weather: dict | None, local_tz) -> dict:
     temps = hourly.get("temperature_2m", [])
     humidity = hourly.get("relative_humidity_2m", [])
     wind = hourly.get("wind_speed_10m", [])
+    # Campos opcionais para seeing/transparência (cache antigo pode não os ter).
+    dew_point = hourly.get("dew_point_2m", [])
+    visibility = hourly.get("visibility", [])
+    wind_120m = hourly.get("wind_speed_120m", [])
+    wind_180m = hourly.get("wind_speed_180m", [])
 
     now_utc = datetime.now(UTC)
     for i, raw_time in enumerate(times):
@@ -330,6 +324,10 @@ def _build_weather_summary(weather: dict | None, local_tz) -> dict:
         if clouds is None:
             continue
         wind_val = float(wind[i]) if i < len(wind) else 0.0
+        wind_upper = average_upper_wind(
+            float(wind_120m[i]) if i < len(wind_120m) else None,
+            float(wind_180m[i]) if i < len(wind_180m) else None,
+        )
         local_hour = hour_utc.astimezone(local_tz)
         summary["hourly"].append(
             {
@@ -338,8 +336,14 @@ def _build_weather_summary(weather: dict | None, local_tz) -> dict:
                 "temp": f"{temps[i]}°C" if i < len(temps) else "—",
                 "humidity": f"{humidity[i]}%" if i < len(humidity) else "—",
                 "wind": f"{wind_val:.0f} km/h",
-                "seeing": _estimate_seeing(clouds, wind_val),
-                "transparency": _estimate_transparency(clouds),
+                "seeing": estimate_seeing(wind_val, wind_upper),
+                "transparency": estimate_transparency(
+                    clouds,
+                    float(visibility[i]) if i < len(visibility) else None,
+                    float(humidity[i]) if i < len(humidity) else None,
+                    float(temps[i]) if i < len(temps) else None,
+                    float(dew_point[i]) if i < len(dew_point) else None,
+                ),
             }
         )
         if len(summary["hourly"]) >= 14:

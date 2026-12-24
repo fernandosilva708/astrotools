@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Testes das funções puras do serviço 'Esta Noite' (sem rede nem efemérides)."""
 
-from datetime import datetime
+from datetime import UTC, datetime
 
 from app.tonight.service import (
     _active_meteor_showers,
@@ -106,3 +106,74 @@ def test_crossings_accepts_vectorized_times(app):
     assert len(crossings) >= 2
     ups = [up for _, up in crossings]
     assert True in ups and False in ups
+
+
+def test_build_weather_summary_uses_quality_model():
+    """seeing/transparência usam o modelo de ``app.weather.quality``.
+
+    A segunda hora tem vento em altitude de 42,5 km/h (média 120/180 m) e
+    80 % de nuvens: deve degradar para Médio/Pobre, ao contrário da primeira
+    hora (calma e céu limpo → Bom/Excelente).
+    """
+    from datetime import timedelta
+
+    from app.tonight.service import _build_weather_summary
+
+    now = datetime.now(UTC)
+    t1 = (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:00")
+    t2 = (now + timedelta(hours=2)).strftime("%Y-%m-%dT%H:00")
+    weather = {
+        "hourly": {
+            "time": [t1, t2],
+            "cloud_cover": [5, 80],
+            "temperature_2m": [15, 15],
+            "relative_humidity_2m": [60, 70],
+            "wind_speed_10m": [5, 25],
+            "wind_speed_120m": [10, 40],
+            "wind_speed_180m": [12, 45],
+            "visibility": [30_000, 20_000],
+            "dew_point_2m": [8, 10],
+        }
+    }
+    summary = _build_weather_summary(weather, UTC)
+    assert len(summary["hourly"]) == 2
+    first, second = summary["hourly"]
+    assert first["seeing"] == "Bom"
+    assert first["transparency"] == "Excelente"
+    assert second["seeing"] == "Médio"
+    assert second["transparency"] == "Pobre"
+    assert summary["avg_clouds"] is not None
+    assert summary["status"] == "Nuvens intermitentes"
+
+
+def test_build_weather_summary_tolerates_legacy_cache():
+    """Cache antigo sem os campos novos não rebenta; degrada graciosamente."""
+    from datetime import timedelta
+
+    from app.tonight.service import _build_weather_summary
+
+    now = datetime.now(UTC)
+    t1 = (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:00")
+    weather = {
+        "hourly": {
+            "time": [t1],
+            "cloud_cover": [5],
+            "temperature_2m": [15],
+            "relative_humidity_2m": [60],
+            "wind_speed_10m": [7],
+        }
+    }
+    summary = _build_weather_summary(weather, UTC)
+    assert len(summary["hourly"]) == 1
+    row = summary["hourly"][0]
+    assert row["seeing"] == "Bom"
+    assert row["transparency"] == "Excelente"
+
+
+def test_build_weather_summary_without_data():
+    """Sem dados meteorológicos o resumo fica em 'Sem dados'."""
+    from app.tonight.service import _build_weather_summary
+
+    summary = _build_weather_summary(None, UTC)
+    assert summary["status"] == "Sem dados"
+    assert summary["hourly"] == []

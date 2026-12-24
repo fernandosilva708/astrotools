@@ -10,12 +10,20 @@ from app.jobs import ExternalCacheService
 from app.models import AppConfig, Location
 from app.timezone_utils import get_zoneinfo, to_local_time
 from app.utils import LocationService, safe_get
+from app.weather.quality import average_upper_wind, estimate_seeing, estimate_transparency
 
 logger = logging.getLogger(__name__)
 
 weather_bp = Blueprint("weather", __name__)
 
 WEATHER_CACHE_TTL_SECONDS = 900
+
+
+def _safe_get(values, index: int, default=None):
+    """Lê ``values[index]`` com tolerância a listas mais curtas (cache antigo)."""
+    if index < len(values):
+        return values[index]
+    return default
 
 
 def _build_weather_forecast(
@@ -29,23 +37,13 @@ def _build_weather_forecast(
     dew_point = hourly.get("dew_point_2m", [])
     wind_speed = hourly.get("wind_speed_10m", [])
     clouds = hourly.get("cloud_cover", [])
+    # Campos novos para seeing/transparência; podem faltar em caches antigos.
+    visibility = hourly.get("visibility", [])
+    wind_120m = hourly.get("wind_speed_120m", [])
+    wind_180m = hourly.get("wind_speed_180m", [])
 
     forecast = []
     now_utc = datetime.now(UTC)
-
-    def estimate_seeing(c_cover, w_spd):
-        if c_cover < 10 and w_spd < 10:
-            return "Bom"
-        if c_cover < 30 and w_spd < 20:
-            return "Médio"
-        return "Pobre"
-
-    def estimate_transparency(c_cover):
-        if c_cover < 10:
-            return "Excelente"
-        if c_cover < 30:
-            return "Boa"
-        return "Pobre"
 
     for i in range(len(times)):
         try:
@@ -58,6 +56,7 @@ def _build_weather_forecast(
             f_time_utc = f_time_utc.astimezone(UTC)
         if f_time_utc >= now_utc and len(forecast) < 24:
             f_time_local = to_local_time(f_time_utc, local_tz)
+            wind_upper = average_upper_wind(_safe_get(wind_120m, i), _safe_get(wind_180m, i))
             forecast.append(
                 {
                     "time": f_time_local.strftime("%H:%M") if f_time_local else "—",
@@ -69,8 +68,14 @@ def _build_weather_forecast(
                     "dew_point": f"{dew_point[i]}°C",
                     "wind": f"{wind_speed[i]} km/h",
                     "clouds": clouds[i],
-                    "seeing": estimate_seeing(clouds[i], wind_speed[i]),
-                    "transparency": estimate_transparency(clouds[i]),
+                    "seeing": estimate_seeing(_safe_get(wind_speed, i), wind_upper),
+                    "transparency": estimate_transparency(
+                        _safe_get(clouds, i),
+                        _safe_get(visibility, i),
+                        _safe_get(humidity, i),
+                        _safe_get(temps, i),
+                        _safe_get(dew_point, i),
+                    ),
                     "status": "Céu Limpo" if clouds[i] < 20 else "Nublado",
                 }
             )
@@ -122,7 +127,7 @@ def api_data():
             params = {
                 "latitude": lat,
                 "longitude": lon,
-                "hourly": "temperature_2m,relative_humidity_2m,cloud_cover,visibility,wind_speed_10m,pressure_msl,dew_point_2m",
+                "hourly": "temperature_2m,relative_humidity_2m,cloud_cover,visibility,wind_speed_10m,wind_speed_120m,wind_speed_180m,pressure_msl,dew_point_2m",
                 "timezone": "UTC",
                 "forecast_days": 2,
             }
