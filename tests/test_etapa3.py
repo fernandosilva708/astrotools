@@ -567,4 +567,9 @@ def test_rename_app_configs_preserves_data(monkeypatch):
                 "SEESTAR_HOST": "192.168.88.142",
                 "RCLONE_REMOTE": "gdrive:astrotools",
             }
+            # No Windows os ficheiros abertos não podem ser apagados: a sessão
+            # mantém uma ligação reservada no pool que o engine.dispose() não
+            # liberta, pelo que é preciso fechar a sessão primeiro e só depois
+            # descartar o engine (evita o WinError 32 na limpeza do tmp).
+            db.session.close()
             db.engine.dispose()
