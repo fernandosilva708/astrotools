@@ -102,13 +102,15 @@ class Config:
     # Nota: 'unsafe-inline' foi removido de script-src na R2-2/R2-3 (23/12/2026):
     # os templates já não têm handlers inline nem blocos <script>/<style>
     # internos (guarda de regressão em tests/test_no_inline_handlers.py).
-    # Mantém-se apenas em style-src por causa dos ~167 atributos style="..."
-    # existentes nos templates (migração futura para classes CSS dedicadas).
+    # Na R2-4 (24/12/2026) foi removido também de style-src: todos os atributos
+    # style="..." foram migrados para classes CSS dedicadas em
+    # app/static/css/pico.custom.css (guarda de regressão em
+    # tests/test_no_inline_handlers.py e tests/test_security_headers.py).
     CONTENT_SECURITY_POLICY = os.getenv(
         "CONTENT_SECURITY_POLICY",
         "default-src 'self'; "
         "script-src 'self' https://cdn.jsdelivr.net; "
-        "style-src 'self' 'unsafe-inline'; "
+        "style-src 'self'; "
         "img-src 'self' data:; "
         "connect-src 'self'; "
         "font-src 'self'; "

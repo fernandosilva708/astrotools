@@ -20,7 +20,7 @@
         <nav class="nav-container" aria-label="Navegação Principal">
             <div class="brand-section">
                 <a href="{{ url_for('dashboard.index') }}" aria-label="Página inicial do AstroTools">
-                    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="AstroTools" style="height: 48px; width: auto;">
+                    <img src="{{ url_for('static', filename='img/logo.png') }}" alt="AstroTools" class="logo-img">
                 </a>
             </div>
 
@@ -46,7 +46,7 @@
                 {% endif %}
                 <li>
                     <details class="dropdown">
-                      <summary aria-haspopup="listbox" role="link" class="secondary" style="padding: 0.35rem 0.65rem;" aria-label="Selecionar Idioma">🌐</summary>
+                      <summary aria-haspopup="listbox" role="link" class="secondary theme-select" aria-label="Selecionar Idioma">🌐</summary>
                       <ul role="listbox">
                         <li><a href="#" data-lang="pt">Português</a></li>
                         <li><a href="#" data-lang="en">English</a></li>

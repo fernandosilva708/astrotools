@@ -7,9 +7,9 @@
     <h1 data-i18n="nav_weather">Meteorologia</h1>
     
     <!-- Secção de Alertas -->
-    <div id="weather-alerts" style="display:none; margin-bottom: 1rem;">
-        <article style="background-color: var(--pico-ins-color); border: none; color: white; padding: 1rem;">
-            <p id="alert-text" style="margin: 0;"></p>
+    <div id="weather-alerts" class="mb-md" hidden>
+        <article class="weather-alert">
+            <p id="alert-text" class="m-0"></p>
         </article>
     </div>
 
@@ -26,7 +26,7 @@
 
 <section id="weather-section">
     <div id="weather-loading" aria-busy="true">Carregando dados...</div>
-    <figure id="weather-content" style="display:none;">
+    <figure id="weather-content" hidden>
         <table role="grid">
             <thead>
                 <tr>

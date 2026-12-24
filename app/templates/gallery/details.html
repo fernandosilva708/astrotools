@@ -12,9 +12,9 @@
 
 <div class="grid">
     <section>
-        <article style="padding: 0;">
-            <img src="{{ url_for('gallery.serve_image', image_id=image.id) }}" alt="{{ image.title }}" style="width: 100%; border-radius: var(--pico-border-radius) var(--pico-border-radius) 0 0;">
-            <div style="padding: 1rem;">
+        <article class="card-flush">
+            <img src="{{ url_for('gallery.serve_image', image_id=image.id) }}" alt="{{ image.title }}" class="img-top-rounded">
+            <div class="card-body">
                 <h2 data-i18n="gallery_tech_data">Dados Técnicos</h2>
                 <ul>
                     <li><strong data-i18n="gallery_target">Alvo:</strong> {{ image.target_name or image.title or '—' }}</li>
@@ -49,16 +49,16 @@
                 <!-- Ação Rápida de Plate Solve -->
                 <form method="post" action="{{ url_for('astrometry.submit', image_id=image.id, mode='auto') }}"">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="outline" style="width: 100%;">
+                    <button type="submit" class="outline btn-full">
                         {% if image.plate_solved %}Re-executar Plate Solve{% else %}Executar Plate Solve (Auto){% endif %}
                     </button>
                 </form>
 
                 <!-- R1-6: criar observação no diário a partir desta imagem -->
                 {% if image.observation_id is none %}
-                <a href="{{ url_for('observations.add', from_image=image.id) }}" role="button" class="secondary" style="width: 100%; margin-top: 0.5rem;" data-i18n="obs_create_from_image">Criar Observação</a>
+                <a href="{{ url_for('observations.add', from_image=image.id) }}" role="button" class="secondary btn-full mt-sm" data-i18n="obs_create_from_image">Criar Observação</a>
                 {% else %}
-                <p style="margin-top: 0.5rem; margin-bottom: 0;">
+                <p class="mt-sm mb-0">
                     <small data-i18n="obs_already_linked">Esta imagem já está associada a uma observação no diário.</small>
                 </p>
                 {% endif %}
@@ -67,7 +67,7 @@
 
         <!-- Histórico de Auditoria de Plate Solve da Imagem -->
         {% if attempts %}
-        <article style="margin-top: 1.5rem;">
+        <article class="card-mt">
             <h3>Histórico de Resolução</h3>
             <figure>
                 <table>
@@ -82,18 +82,18 @@
                     <tbody>
                         {% for att in attempts %}
                         <tr>
-                            <td style="font-size: 0.8rem;">{{ att.started_at|localdt('%Y-%m-%d %H:%M') }}</td>
+                            <td class="font-xs">{{ att.started_at|localdt('%Y-%m-%d %H:%M') }}</td>
                             <td><kbd>{{ att.method }}</kbd></td>
                             <td>
                                 {% if att.status == 'SUCESSO' %}
-                                    <mark style="background-color: var(--pico-ins-color, #2e7d32); color: #fff; font-size: 0.75rem;">{{ att.status }}</mark>
+                                    <mark class="badge-ok font-2xs">{{ att.status }}</mark>
                                 {% elif att.status in ['SEM_INTERNET', 'ASTAP_INDISPONIVEL', 'API_NAO_CONFIGURADA'] %}
-                                    <mark style="background-color: var(--pico-mark-background-color, #f57c00); color: #fff; font-size: 0.75rem;">{{ att.status }}</mark>
+                                    <mark class="badge-warn font-2xs">{{ att.status }}</mark>
                                 {% else %}
-                                    <mark style="background-color: var(--pico-del-color, #c62828); color: #fff; font-size: 0.75rem;">{{ att.status }}</mark>
+                                    <mark class="badge-err font-2xs">{{ att.status }}</mark>
                                 {% endif %}
                             </td>
-                            <td style="font-size: 0.8rem;">{{ att.duration_ms ~ ' ms' if att.duration_ms is not none else '—' }}</td>
+                            <td class="font-xs">{{ att.duration_ms ~ ' ms' if att.duration_ms is not none else '—' }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>
@@ -125,7 +125,7 @@
 
             <hr>
 
-            <h2 data-i18n="gallery_danger_zone" style="color: var(--pico-del-color);">Zona de Perigo</h2>
+            <h2 data-i18n="gallery_danger_zone" class="text-danger">Zona de Perigo</h2>
             <form action="{{ url_for('gallery.delete', image_id=image.id) }}" method="post" data-confirm-i18n="gallery_delete_confirm">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="secondary outline" data-i18n="delete">Eliminar Imagem</button>

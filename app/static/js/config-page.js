@@ -20,7 +20,7 @@
         if (!resultDiv) {
             return;
         }
-        resultDiv.style.display = "block";
+        resultDiv.hidden = false;
         resultDiv.style.color = ok
             ? "var(--pico-ins-color, #2e7d32)"
             : "var(--pico-del-color, #c62828)";
@@ -30,7 +30,7 @@
     btn.addEventListener("click", function () {
         btn.setAttribute("aria-busy", "true");
         if (resultDiv) {
-            resultDiv.style.display = "none";
+            resultDiv.hidden = true;
         }
 
         fetch(testUrl, {

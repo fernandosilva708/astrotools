@@ -6,7 +6,7 @@
 <section>
     <div class="grid">
         <h1 data-i18n="nav_dashboard">Dashboard</h1>
-        <div style="text-align: right;">
+        <div class="text-right">
             <p><strong data-i18n="backup_status_label">Estado do Backup:</strong> 
                 {% if backup_status.running %}
                     <span aria-busy="true" data-i18n="backup_running">A sincronizar...</span>
@@ -22,8 +22,8 @@
 {% if tonight %}
 <section aria-label="Esta Noite">
     <article>
-        <header style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
-            <strong style="font-size: 1.2rem;">🔭 Esta Noite</strong>
+        <header class="flex-between-wrap">
+            <strong class="font-lg">🔭 Esta Noite</strong>
             <small>
                 📍 {{ tonight.location.name }}
                 ({{ tonight.location.lat }}, {{ tonight.location.lon }})
@@ -34,13 +34,13 @@
 
         {# Veredicto com semáforo #}
         {% set v = tonight.verdict %}
-        {% set cores = {'green': '#2e7d32', 'yellow': '#f9a825', 'red': '#c62828'} %}
-        <div style="display: flex; align-items: center; gap: 0.75rem; margin: 0.5rem 0;">
+        {% set dot_classes = {'green': 'dot-green', 'yellow': 'dot-yellow', 'red': 'dot-red'} %}
+        <div class="flex-gap-center">
             <span role="img" aria-label="{{ v.label }}"
-                  style="display: inline-block; width: 1.4rem; height: 1.4rem; border-radius: 50%; background: {{ cores.get(v.level, '#888') }}; flex-shrink: 0;"></span>
+                  class="dot dot-lg {{ dot_classes.get(v.level, 'dot-muted') }}"></span>
             <div>
                 <strong>{{ v.label }}</strong>
-                <ul style="margin: 0.25rem 0 0 0; padding-left: 1.1rem; font-size: 0.85rem;">
+                <ul class="list-tight">
                     {% for razao in v.reasons %}
                     <li>{{ razao }}</li>
                     {% endfor %}
@@ -48,7 +48,7 @@
             </div>
         </div>
 
-        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+        <div class="grid grid-fit-220">
             {# Janela escura #}
             <div>
                 <small><strong>🌑 Escuridão astronómica (Sol &lt; −18°)</strong></small><br>
@@ -96,16 +96,16 @@
                 <strong>{{ tonight.messier_progress.photographed }}/{{ tonight.messier_progress.total }}</strong>
                 fotografados ({{ tonight.messier_progress.pct }}%)
                 <br><progress value="{{ tonight.messier_progress.photographed }}"
-                              max="{{ tonight.messier_progress.total }}" style="width: 100%;"></progress>
+                              max="{{ tonight.messier_progress.total }}" class="w-100"></progress>
             </div>
         </div>
 
         {# Previsão horária #}
         {% if tonight.weather.hourly %}
-        <details style="margin-top: 0.5rem;">
+        <details class="mt-sm">
             <summary>Previsão horária detalhada ({{ tonight.weather.hourly|length }} horas)</summary>
-            <div style="overflow-x: auto;">
-                <table role="grid" style="font-size: 0.8rem; min-width: 640px;">
+            <div class="scroll-x">
+                <table role="grid" class="table-sm-wide">
                     <thead>
                         <tr>
                             <th>Hora</th><th>Nuvens</th><th>Temp.</th><th>Humidade</th>
@@ -140,13 +140,13 @@
         com o Seestar)</small>
     </h3>
     {% if tonight.targets %}
-    <div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));">
+    <div class="grid grid-fill-230">
         {% for t in tonight.targets %}
-        <article style="padding: 0.6rem; {% if t.photographed %}border-left: 4px solid #2e7d32;{% endif %}">
-            <header style="display: flex; justify-content: space-between; align-items: start; gap: 0.3rem;">
+        <article class="card-tight {% if t.photographed %}card-photographed{% endif %}">
+            <header class="flex-start">
                 <strong>{{ '🪐 ' if t.is_planet else '' }}{{ t.name }}</strong>
                 {% if t.photographed %}
-                    <small title="Já fotografado" style="color: #2e7d32;">✔</small>
+                    <small title="Já fotografado" class="text-success">✔</small>
                 {% endif %}
             </header>
             <small>
@@ -170,7 +170,7 @@
             </small>
             {% if t.chart %}
             {% set n = t.chart|length - 1 %}
-            <svg viewBox="0 0 200 62" style="width: 100%; height: 42px; margin-top: 0.3rem;" role="img"
+            <svg viewBox="0 0 200 62" class="moon-svg" role="img"
                  aria-label="Gráfico de altitude de {{ t.name }} ao longo da noite">
                 <line x1="0" y1="55" x2="200" y2="55" stroke="currentColor" stroke-width="0.5" opacity="0.5"/>
                 <polyline fill="none" stroke="#4fc3f7" stroke-width="1.5" points="{% for pt in t.chart %}{{ (loop.index0 * 200 / (n if n > 0 else 1))|round(1) }},{{ (55 - pt[1] / 90 * 50)|round(1) }} {% endfor %}"/>
@@ -185,12 +185,12 @@
 </section>
 
 {# ===== ISS + Eventos ===== #}
-<div class="grid" style="grid-template-columns: 1fr 1fr;">
+<div class="grid grid-2col">
     <section>
         <article>
             <header>🛰 Passes da ISS (acima de 10°)</header>
             {% if tonight.iss_passes %}
-            <table role="grid" style="font-size: 0.85rem;">
+            <table role="grid" class="table-md">
                 <thead>
                     <tr><th>Início</th><th>Fim</th><th>Alt. máx.</th><th>Mag. máx.</th><th>Direção</th><th>Duração</th></tr>
                 </thead>
@@ -217,7 +217,7 @@
         <article>
             <header>⚠️ Eventos e alertas</header>
             {% if tonight.events %}
-            <ul style="margin: 0; font-size: 0.9rem;">
+            <ul class="list-compact">
                 {% for ev in tonight.events %}
                 <li>
                     <strong>{{ ev.name }}</strong>
@@ -247,17 +247,17 @@
 {% if health %}
 <section aria-label="Saúde do Servidor">
     <article>
-        <header style="display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 0.5rem;">
+        <header class="flex-between-wrap">
             <strong>🩺 Saúde do Servidor</strong>
             {% set v = health.verdict %}
-            {% set cores = {'green': '#2e7d32', 'yellow': '#f9a825', 'red': '#c62828'} %}
+            {% set dot_classes = {'green': 'dot-green', 'yellow': 'dot-yellow', 'red': 'dot-red'} %}
             <small>
                 <span role="img" aria-label="{{ v.label }}"
-                      style="display: inline-block; width: 0.9rem; height: 0.9rem; border-radius: 50%; background: {{ cores.get(v.level, '#888') }};"></span>
+                      class="dot dot-sm {{ dot_classes.get(v.level, 'dot-muted') }}"></span>
                 {% for razao in v.reasons %}{{ razao }}{% if not loop.last %} · {% endif %}{% endfor %}
             </small>
         </header>
-        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); font-size: 0.85rem;">
+        <div class="grid grid-fit-200-sm">
             <div>
                 <small><strong>💾 Disco</strong></small><br>
                 {% if health.disk.percent is not none %}
@@ -273,7 +273,7 @@
                     {{ health.kernel.age_days }} dias
                     {% if health.kernel.age_days > 30 %}<em>(considerar actualizar)</em>{% endif %}
                 {% else %}
-                    <strong style="color: #c62828;">Em falta</strong>
+                    <strong class="text-danger">Em falta</strong>
                 {% endif %}
             </div>
             <div>
@@ -300,15 +300,15 @@
             </div>
         </div>
         {% if health.jobs.jobs %}
-        <details style="margin-top: 0.5rem;">
+        <details class="mt-sm">
             <summary>Tarefas em segundo plano ({{ health.jobs.jobs|length }})</summary>
-            <table role="grid" style="font-size: 0.8rem;">
+            <table role="grid" class="table-sm">
                 <thead>
                     <tr><th>Tarefa</th><th>Estado</th><th>Última execução</th><th>Resultado</th></tr>
                 </thead>
                 <tbody>
                     {% for job in health.jobs.jobs %}
-                    <tr {% if job.stale %}style="color: #c62828;"{% endif %}>
+                    <tr {% if job.stale %}class="row-error"{% endif %}>
                         <td>{{ job.job_type }}:{{ job.resource_key }}</td>
                         <td>
                             {{ job.status }}
@@ -330,22 +330,22 @@
     <!-- Estatísticas Rápidas -->
     <article>
         <h5 data-i18n="dash_images">Imagens</h5>
-        <div style="font-size: 2rem; font-weight: bold;">{{ image_count }}</div>
+        <div class="stat-value">{{ image_count }}</div>
         <small><span data-i18n="dash_images_no_backup">Sem Backup</span>: {{ images_no_backup }}</small>
     </article>
     <article>
         <h5 data-i18n="nav_observations">Observações</h5>
-        <div style="font-size: 2rem; font-weight: bold;">{{ obs_count }}</div>
+        <div class="stat-value">{{ obs_count }}</div>
         <small data-i18n="dash_obs_recorded">Registos no diário</small>
     </article>
     <article>
         <h5>Localização</h5>
-        <div style="font-size: 1.1rem; font-weight: bold;">{{ location_name }}</div>
+        <div class="stat-label">{{ location_name }}</div>
         <small>Usada para cálculos de visibilidade</small>
     </article>
 </div>
 
-<div class="grid" style="grid-template-columns: 2fr 1fr;">
+<div class="grid grid-2-1">
     <!-- Secção de Atividade Recente -->
     <section>
         <h3 data-i18n="dash_recent_activity">Atividade Recente</h3>
@@ -354,18 +354,18 @@
             <header data-i18n="dash_recent_images">Imagens Recentes</header>
             <div class="grid">
                 {% for img in recent_images %}
-                <div style="text-align: center;">
+                <div class="text-center">
                     <a href="{{ url_for('gallery.details', image_id=img.id) }}">
-                        <img src="{{ url_for('gallery.serve_image', image_id=img.id) }}" alt="{{ img.title }}" style="height: 100px; width: 100%; object-fit: cover; border-radius: 4px;">
+                        <img src="{{ url_for('gallery.serve_image', image_id=img.id) }}" alt="{{ img.title }}" class="img-thumb">
                     </a>
-                    <small style="display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;">{{ img.title or img.filename }}</small>
+                    <small class="truncate">{{ img.title or img.filename }}</small>
                 </div>
                 {% else %}
                 <p data-i18n="dash_no_images">Sem imagens recentes.</p>
                 {% endfor %}
             </div>
             <footer>
-                <a href="{{ url_for('gallery.index') }}" class="secondary outline" style="font-size: 0.8rem;" data-i18n="nav_gallery">Ver Galeria Completa</a>
+                <a href="{{ url_for('gallery.index') }}" class="secondary outline font-xs" data-i18n="nav_gallery">Ver Galeria Completa</a>
             </footer>
         </article>
 
@@ -387,7 +387,7 @@
             <p data-i18n="obs_no_records">Nenhuma observação registada.</p>
             {% endif %}
             <footer>
-                <a href="{{ url_for('observations.index') }}" class="secondary outline" style="font-size: 0.8rem;" data-i18n="nav_observations">Ver Diário Completo</a>
+                <a href="{{ url_for('observations.index') }}" class="secondary outline font-xs" data-i18n="nav_observations">Ver Diário Completo</a>
             </footer>
         </article>
     </section>
@@ -395,9 +395,9 @@
     <!-- Ações Rápidas -->
     <aside>
         <h3 data-i18n="dash_quick_actions">Ações Rápidas</h3>
-        <a href="{{ url_for('gallery.upload') }}" role="button" class="contrast" style="width: 100%;" data-i18n="gallery_upload">Carregar Imagem</a>
-        <a href="{{ url_for('observations.add') }}" role="button" class="secondary outline" style="width: 100%;" data-i18n="obs_add_btn">Registar Observação</a>
-        <a href="{{ url_for('planner.index') }}" role="button" class="outline" style="width: 100%;" data-i18n="nav_planner">Planear Noite</a>
+        <a href="{{ url_for('gallery.upload') }}" role="button" class="contrast btn-full" data-i18n="gallery_upload">Carregar Imagem</a>
+        <a href="{{ url_for('observations.add') }}" role="button" class="secondary outline btn-full" data-i18n="obs_add_btn">Registar Observação</a>
+        <a href="{{ url_for('planner.index') }}" role="button" class="outline btn-full" data-i18n="nav_planner">Planear Noite</a>
         
         <hr>
         
@@ -405,9 +405,9 @@
             <header data-i18n="nav_backup">Cópia de Segurança</header>
             <form action="{{ url_for('backup.run_backup') }}" method="post"">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                <button type="submit" style="width: 100%;" {% if backup_status.running %}disabled{% endif %} data-i18n="backup_run">Sincronizar Agora</button>
+                <button type="submit" class="btn-full" {% if backup_status.running %}disabled{% endif %} data-i18n="backup_run">Sincronizar Agora</button>
             </form>
-            <p style="font-size: 0.8rem; text-align: center;"><span data-i18n="backup_last_run">Última:</span> {{ backup_status.last_run or '---' }}</p>
+            <p class="backup-note"><span data-i18n="backup_last_run">Última:</span> {{ backup_status.last_run or '---' }}</p>
         </article>
     </aside>
 </div>

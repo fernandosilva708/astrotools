@@ -5,12 +5,12 @@
 <p><small data-i18n="catalog_hint">Gestão do catálogo dinâmico de alvos celestes. O planeador de sessões e o painel "Esta Noite" refletem automaticamente estas entradas.</small></p>
 <p><a href="{{ url_for('config.index') }}" class="secondary outline" data-i18n="catalog_back">&larr; Voltar às Configurações</a></p>
 
-<form method="get" style="display: flex; gap: 0.5rem; align-items: flex-end; margin-bottom: 1.5rem;">
-    <label style="margin-bottom: 0; flex: 1; max-width: 400px;">
+<form method="get" class="form-inline-end">
+    <label class="label-search">
         <span data-i18n="catalog_search">Pesquisar alvo ou categoria</span>
         <input type="search" name="q" value="{{ search_query }}" data-i18n="catalog_search_placeholder" placeholder="Ex.: M31, galáxia...">
     </label>
-    <button type="submit" style="margin-bottom: 0;" data-i18n="catalog_search_button">Pesquisar</button>
+    <button type="submit" class="mb-0" data-i18n="catalog_search_button">Pesquisar</button>
 </form>
 
 <article>
@@ -55,7 +55,7 @@
             <span data-i18n="catalog_description">Descrição (opcional)</span>
             <textarea name="description" rows="2" maxlength="2000">{{ edit_obj.description if edit_obj and edit_obj.description else '' }}</textarea>
         </label>
-        <div style="display: flex; gap: 0.5rem; flex-wrap: wrap;">
+        <div class="flex-gap">
             <button type="submit" name="action" value="{% if edit_obj %}update{% else %}create{% endif %}" data-i18n="{% if edit_obj %}catalog_save_changes{% else %}catalog_create{% endif %}">{% if edit_obj %}Guardar Alterações{% else %}Criar Alvo{% endif %}</button>
             {% if edit_obj %}
             <a href="{{ url_for('config.catalog') }}" role="button" class="secondary outline" data-i18n="catalog_cancel">Cancelar</a>
@@ -88,13 +88,13 @@
                 <td>{{ '%.3f'|format(obj.dec) }}</td>
                 <td>{{ '%.1f'|format(obj.magnitude) if obj.magnitude is not none else '—' }}</td>
                 <td>{{ '%.0f'|format(obj.size_arcmin) if obj.size_arcmin is not none else '—' }}</td>
-                <td style="white-space: nowrap;">
-                    <a href="{{ url_for('config.catalog', edit=obj.id) }}" role="button" class="outline secondary" style="padding: 0.15rem 0.5rem; font-size: 0.8rem;" data-i18n="catalog_edit">Editar</a>
-                    <form method="post" style="display: inline;" data-confirm-delete="{{ obj.name }}">
+                <td class="nowrap">
+                    <a href="{{ url_for('config.catalog', edit=obj.id) }}" role="button" class="outline secondary btn-xs" data-i18n="catalog_edit">Editar</a>
+                    <form method="post" class="inline-form" data-confirm-delete="{{ obj.name }}">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                         <input type="hidden" name="action" value="delete">
                         <input type="hidden" name="object_id" value="{{ obj.id }}">
-                        <button type="submit" class="outline contrast" style="padding: 0.15rem 0.5rem; font-size: 0.8rem; margin-bottom: 0; color: var(--pico-del-color);" data-i18n="catalog_delete">Eliminar</button>
+                        <button type="submit" class="outline contrast btn-xs mb-0 btn-del" data-i18n="catalog_delete">Eliminar</button>
                     </form>
                 </td>
             </tr>

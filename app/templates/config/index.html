@@ -8,18 +8,16 @@
         <input type="hidden" name="location_id" value="">
         
         <h3 data-i18n="config_profile">Perfil</h3>
-        <div class="grid" style="align-items: center; margin-bottom: 2rem;">
-            <div style="text-align: center;">
+        <div class="grid grid-items-center mb-lg">
+            <div class="text-center">
                 {% if current_user.avatar_filename %}
-                    <img src="{{ url_for('config.serve_avatar', filename=current_user.avatar_filename) }}" alt="Avatar" style="width: 120px; height: 120px; border-radius: 50%; object-fit: cover; margin-bottom: 0.5rem; border: 2px solid var(--pico-primary-background);">
+                    <img src="{{ url_for('config.serve_avatar', filename=current_user.avatar_filename) }}" alt="Avatar" class="avatar-img">
                 {% else %}
-                    <div style="width: 120px; height: 120px; border-radius: 50%; background: var(--pico-primary-background); display: inline-flex; align-items: center; justify-content: center; font-size: 3rem; color: #fff; margin-bottom: 0.5rem;">
-                        {{ current_user.username[0]|upper }}
-                    </div>
+                    <div class="avatar-placeholder">{{ current_user.username[0]|upper }}</div>
                 {% endif %}
-                <label style="max-width: 250px; margin: 0 auto;">
+                <label class="label-narrow">
                     <span data-i18n="config_avatar">Alterar Avatar</span>
-                    <input type="file" name="avatar" accept="image/*" style="font-size: 0.8rem;">
+                    <input type="file" name="avatar" accept="image/*" class="font-xs">
                 </label>
             </div>
             <div>
@@ -47,28 +45,28 @@
         <h3 data-i18n="config_apis_backup">APIs & Integrações</h3>
         
         <!-- Secção Astrometry.net com Mascaramento e Teste de Ligação -->
-        <div style="background: var(--pico-card-background-color); padding: 1rem; border-radius: var(--pico-border-radius); margin-bottom: 1.5rem; border: 1px solid var(--pico-muted-border-color);">
-            <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 0.5rem;">
+        <div class="card-panel mb-15">
+            <div class="flex-between mb-sm">
                 <strong data-i18n="config_api_astrometry">Astrometry.net API Key</strong>
                 {% if is_astrometry_configured %}
-                    <mark style="background-color: var(--pico-ins-color, #2e7d32); color: #fff; font-size: 0.8rem;">Configurada</mark>
+                    <mark class="badge-ok font-xs">Configurada</mark>
                 {% else %}
-                    <mark style="background-color: var(--pico-del-color, #c62828); color: #fff; font-size: 0.8rem;">Não configurada</mark>
+                    <mark class="badge-err font-xs">Não configurada</mark>
                 {% endif %}
             </div>
             
             <label>
-                <span style="font-size: 0.85rem; color: var(--pico-muted-color);">Chave de API (guardada de forma encriptada na base de dados):</span>
+                <span class="font-sm muted">Chave de API (guardada de forma encriptada na base de dados):</span>
                 <input type="text" name="astrometry_key" value="{{ masked_astrometry_key }}" placeholder="Introduza a chave de API (ex: vldbxyzw...)" autocomplete="off">
             </label>
             
-            <div style="display: flex; gap: 0.5rem; margin-top: 0.5rem; flex-wrap: wrap;">
-                <button type="button" id="btn-test-astrometry" class="outline secondary" style="margin-bottom: 0; padding: 0.3rem 0.8rem; font-size: 0.85rem;" data-test-url="{{ url_for('config.test_astrometry') }}">Testar Ligação</button>
+            <div class="flex-gap mt-sm">
+                <button type="button" id="btn-test-astrometry" class="outline secondary btn-inline" data-test-url="{{ url_for('config.test_astrometry') }}">Testar Ligação</button>
                 {% if is_astrometry_configured %}
-                <button type="submit" name="action" value="remove_astrometry_key" class="outline secondary" style="margin-bottom: 0; padding: 0.3rem 0.8rem; font-size: 0.85rem; color: var(--pico-del-color);" data-confirm="Tem a certeza que deseja remover a chave da API do Astrometry.net?">Remover Chave</button>
+                <button type="submit" name="action" value="remove_astrometry_key" class="outline secondary btn-inline btn-del" data-confirm="Tem a certeza que deseja remover a chave da API do Astrometry.net?">Remover Chave</button>
                 {% endif %}
             </div>
-            <div id="astrometry-test-result" style="margin-top: 0.5rem; font-size: 0.85rem; display: none;"></div>
+            <div id="astrometry-test-result" class="mt-sm font-sm" hidden></div>
         </div>
 
         <label>
@@ -116,9 +114,9 @@
                 {% if current_user.default_location_id == loc.id %}
                     <mark>Predefinida</mark>
                 {% else %}
-                    <button type="submit" name="action" value="set_default_location" formaction="{{ url_for('config.index') }}" data-form-field="location_id" data-form-value="{{ loc.id }}" class="outline secondary" style="padding: 0.15rem 0.5rem; font-size: 0.75rem; margin-left: 0.5rem;">Definir Predefinida</button>
+                    <button type="submit" name="action" value="set_default_location" formaction="{{ url_for('config.index') }}" data-form-field="location_id" data-form-value="{{ loc.id }}" class="outline secondary btn-xxs ml-sm">Definir Predefinida</button>
                 {% endif %}
-                <button type="submit" name="action" value="delete_location" formaction="{{ url_for('config.index') }}" data-form-field="location_id" data-form-value="{{ loc.id }}" data-confirm="Eliminar esta localização?" class="outline secondary" style="padding: 0.15rem 0.5rem; font-size: 0.75rem; color: var(--pico-del-color);">Eliminar</button>
+                <button type="submit" name="action" value="delete_location" formaction="{{ url_for('config.index') }}" data-form-field="location_id" data-form-value="{{ loc.id }}" data-confirm="Eliminar esta localização?" class="outline secondary btn-xxs btn-del">Eliminar</button>
             </li>
             {% endfor %}
         </ul>

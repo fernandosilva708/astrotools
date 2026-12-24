@@ -6,8 +6,8 @@
 <section>
     <div class="grid">
         <h1 data-i18n="gallery_title_page">Galeria</h1>
-        <div style="text-align: right;">
-            <form method="post" action="{{ url_for('gallery.ingest') }}" style="display:inline;">
+        <div class="text-right">
+            <form method="post" action="{{ url_for('gallery.ingest') }}" class="inline-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="secondary" data-i18n="gallery_import_seestar">Importar</button>
             </form>
@@ -16,16 +16,16 @@
     </div>
     
     <!-- Barra de Pesquisa e Filtros Avançados -->
-    <form method="get" action="{{ url_for('gallery.index') }}" style="margin-bottom: 2rem;">
-        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end;">
-            <label style="margin-bottom: 0;">
-                <span style="font-size: 0.8rem;">Pesquisa de texto</span>
-                <input type="search" name="q" placeholder="Alvo, título, ficheiro..." value="{{ search_query or '' }}" style="margin-bottom: 0;">
+    <form method="get" action="{{ url_for('gallery.index') }}" class="mb-lg">
+        <div class="grid grid-fit-180">
+            <label class="mb-0">
+                <span class="font-xs">Pesquisa de texto</span>
+                <input type="search" name="q" placeholder="Alvo, título, ficheiro..." value="{{ search_query or '' }}" class="mb-0">
             </label>
             
-            <label style="margin-bottom: 0;">
-                <span style="font-size: 0.8rem;">Filtrar por Alvo</span>
-                <select name="target" style="margin-bottom: 0;">
+            <label class="mb-0">
+                <span class="font-xs">Filtrar por Alvo</span>
+                <select name="target" class="mb-0">
                     <option value="">Todos os Alvos</option>
                     {% for t in targets %}
                     <option value="{{ t }}" {% if target_filter == t %}selected{% endif %}>🔭 {{ t }}</option>
@@ -33,26 +33,26 @@
                 </select>
             </label>
 
-            <label style="margin-bottom: 0;">
-                <span style="font-size: 0.8rem;">Astrometria</span>
-                <select name="solved" style="margin-bottom: 0;">
+            <label class="mb-0">
+                <span class="font-xs">Astrometria</span>
+                <select name="solved" class="mb-0">
                     <option value="">Todos</option>
                     <option value="yes" {% if solved_filter == 'yes' %}selected{% endif %}>Resolvidos</option>
                     <option value="no" {% if solved_filter == 'no' %}selected{% endif %}>Não Resolvidos</option>
                 </select>
             </label>
 
-            <label style="margin-bottom: 0;">
-                <span style="font-size: 0.8rem;">Cópia de Segurança</span>
-                <select name="backup" style="margin-bottom: 0;">
+            <label class="mb-0">
+                <span class="font-xs">Cópia de Segurança</span>
+                <select name="backup" class="mb-0">
                     <option value="">Todos</option>
                     <option value="yes" {% if backup_filter == 'yes' %}selected{% endif %}>Com Cópia</option>
                     <option value="no" {% if backup_filter == 'no' %}selected{% endif %}>Sem Cópia</option>
                 </select>
             </label>
             
-            <div style="margin-bottom: 0;">
-                <button type="submit" style="width: 100%; margin-bottom: 0;">Filtrar</button>
+            <div class="mb-0">
+                <button type="submit" class="btn-full mb-0">Filtrar</button>
             </div>
         </div>
     </form>
@@ -61,10 +61,10 @@
 <form id="gallery-form" method="post">
     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
 
-    <div style="margin-bottom: 1rem; display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;">
-        <button type="submit" name="action" value="delete" class="secondary" style="margin-bottom: 0;" data-i18n="delete">Eliminar</button>
-        <button type="submit" name="action" value="associate" class="primary" style="margin-bottom: 0;" data-i18n="obs_add_title">Associar a Observação</button>
-        <select name="observation_id" style="width: auto; display: inline-block; margin-bottom: 0;">
+    <div class="bulk-actions">
+        <button type="submit" name="action" value="delete" class="secondary mb-0" data-i18n="delete">Eliminar</button>
+        <button type="submit" name="action" value="associate" class="primary mb-0" data-i18n="obs_add_title">Associar a Observação</button>
+        <select name="observation_id" class="select-inline">
             <option value="" disabled selected data-i18n="obs_target">Selecionar Observação</option>
             {% for obs in observations %}
             <option value="{{ obs.id }}">{{ obs.target }} ({{ obs.observed_at|localdt('%Y-%m-%d') }})</option>
@@ -72,32 +72,32 @@
         </select>
     </div>
 
-    <details style="margin-bottom: 1rem;">
+    <details class="mb-md">
         <summary data-i18n="gallery_batch_edit_summary">Edição de metadados em lote</summary>
-        <div style="display: flex; gap: 0.5rem; align-items: flex-end; flex-wrap: wrap; margin-top: 0.5rem;">
-            <input type="text" name="title" placeholder="Novo título" style="margin-bottom: 0;" data-i18n="gallery_batch_title" aria-label="Novo título">
-            <input type="text" name="target_name" placeholder="Novo alvo" style="margin-bottom: 0;" data-i18n="gallery_batch_target" aria-label="Novo alvo">
-            <input type="text" name="description" placeholder="Nova descrição" style="margin-bottom: 0;" data-i18n="gallery_batch_description" aria-label="Nova descrição">
-            <button type="submit" name="action" value="update" style="margin-bottom: 0;" data-i18n="gallery_batch_apply">Aplicar</button>
+        <div class="batch-row">
+            <input type="text" name="title" placeholder="Novo título" class="mb-0" data-i18n="gallery_batch_title" aria-label="Novo título">
+            <input type="text" name="target_name" placeholder="Novo alvo" class="mb-0" data-i18n="gallery_batch_target" aria-label="Novo alvo">
+            <input type="text" name="description" placeholder="Nova descrição" class="mb-0" data-i18n="gallery_batch_description" aria-label="Nova descrição">
+            <button type="submit" name="action" value="update" class="mb-0" data-i18n="gallery_batch_apply">Aplicar</button>
         </div>
         <small data-i18n="gallery_batch_hint">Só os campos preenchidos são aplicados às imagens seleccionadas.</small>
     </details>
 
-<div class="grid" style="grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));">
+<div class="grid grid-fill-250">
     {% for img in images %}
-    <article style="border: {% if not img.backup_status %}2px solid var(--pico-del-color){% else %}none{% endif %}; padding: 0; position: relative;">
-        <input type="checkbox" name="image_ids" value="{{ img.id }}" style="position: absolute; top: 10px; left: 10px; z-index: 10;">
+    <article class="card-flush card-relative {% if not img.backup_status %}card-no-backup{% endif %}">
+        <input type="checkbox" name="image_ids" value="{{ img.id }}" class="checkbox-overlay">
         <a href="{{ url_for('gallery.details', image_id=img.id) }}">
-            <img src="{{ url_for('gallery.serve_image', image_id=img.id) }}" alt="{{ img.filename }}" style="width: 100%; height: 200px; object-fit: cover; border-radius: var(--pico-border-radius) var(--pico-border-radius) 0 0;">
+            <img src="{{ url_for('gallery.serve_image', image_id=img.id) }}" alt="{{ img.filename }}" class="img-cover">
         </a>
-        <div style="padding: 1rem;">
-            <p style="margin-bottom: 0.5rem;"><strong>{{ img.title or img.filename }}</strong></p>
-            <p style="font-size: 0.8rem; margin-bottom: 0.5rem;">{{ img.created_at.strftime('%Y-%m-%d') }}</p>
-            <div class="grid" style="align-items: center; grid-template-columns: 1fr auto;">
+        <div class="card-body">
+            <p class="mb-sm"><strong>{{ img.title or img.filename }}</strong></p>
+            <p class="font-xs mb-sm">{{ img.created_at.strftime('%Y-%m-%d') }}</p>
+            <div class="grid grid-card-row">
                 {% if img.plate_solved %}
-                    <span class="badge contrast" style="padding: 0.25rem 0.5rem; font-size: 0.7rem; background-color: var(--pico-primary-background); color: #fff; border-radius: 4px;" data-i18n="gallery_solved_badge">Resolvido</span>
+                    <span class="badge contrast badge-solved" data-i18n="gallery_solved_badge">Resolvido</span>
                 {% elif img.astrometry_job_id %}
-                    <span class="badge" style="padding: 0.25rem 0.5rem; font-size: 0.7rem; background-color: var(--pico-muted-color); color: #fff; border-radius: 4px; animation: pulse 1.5s infinite;">A resolver...</span>
+                    <span class="badge badge-pending">A resolver...</span>
                 {% else %}
                     <span></span>
                 {% endif %}
@@ -123,7 +123,7 @@
         {% if pagination.has_prev %}
             <a href="{{ url_for('gallery.index', page=pagination.prev_num, q=search_query, solved=solved_filter, backup=backup_filter, target=target_filter) }}" data-i18n="nav_prev">Anterior</a>
         {% else %}
-            <span data-i18n="nav_prev" style="opacity: 0.5;">Anterior</span>
+            <span data-i18n="nav_prev" class="disabled-link">Anterior</span>
         {% endif %}
     </li>
   </ul>
@@ -135,7 +135,7 @@
         {% if pagination.has_next %}
             <a href="{{ url_for('gallery.index', page=pagination.next_num, q=search_query, solved=solved_filter, backup=backup_filter, target=target_filter) }}" data-i18n="nav_next">Próximo</a>
         {% else %}
-            <span data-i18n="nav_next" style="opacity: 0.5;">Próximo</span>
+            <span data-i18n="nav_next" class="disabled-link">Próximo</span>
         {% endif %}
     </li>
   </ul>

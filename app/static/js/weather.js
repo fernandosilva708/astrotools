@@ -13,8 +13,8 @@
         const locId = select.value;
         const loading = document.getElementById("weather-loading");
         const tbody = document.getElementById("weather-tbody");
-        loading.style.display = "block";
-        document.getElementById("weather-content").style.display = "none";
+        loading.hidden = false;
+        document.getElementById("weather-content").hidden = true;
         tbody.replaceChildren();
 
         const apiUrl = select.getAttribute("data-api-url");
@@ -25,8 +25,8 @@
                     loading.textContent = "Erro: " + data.error;
                     return;
                 }
-                loading.style.display = "none";
-                document.getElementById("weather-content").style.display = "block";
+                loading.hidden = true;
+                document.getElementById("weather-content").hidden = false;
                 document.getElementById("weather-source").textContent = data.source;
                 document.getElementById("weather-last-update").textContent =
                     data.last_update_local || new Date(data.last_update).toLocaleString();
@@ -59,7 +59,7 @@
 
                     // Alerta simples: céu limpo e seeing bom
                     if (f.clouds < 20 && f.seeing === "Bom") {
-                        document.getElementById("weather-alerts").style.display = "block";
+                        document.getElementById("weather-alerts").hidden = false;
                         document.getElementById("alert-text").textContent =
                             `Alerta: Céu limpo e seeing bom às ${f.time}!`;
                     }

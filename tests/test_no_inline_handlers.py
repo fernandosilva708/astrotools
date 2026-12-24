@@ -1,10 +1,10 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Testes de guarda do requisito R2-2: zero JavaScript/CSS inline nos templates.
+"""Testes de guarda do requisito R2-2/R2-4: zero JavaScript/CSS inline nos templates.
 
 Garante que não voltam a entrar handlers inline (onclick/onsubmit/onchange/
-oninput), blocos ``<script>`` sem ``src`` (excepto CDNs) nem blocos ``<style>``
-em ``app/templates/``. Novos comportamentos devem usar ficheiros dedicados em
-``app/static/js`` e ``app/static/css``.
+oninput), blocos ``<script>`` sem ``src`` (excepto CDNs), blocos ``<style>``
+nem atributos ``style="..."`` em ``app/templates/``. Novos comportamentos devem
+usar ficheiros dedicados em ``app/static/js`` e ``app/static/css``.
 """
 
 import re
@@ -22,6 +22,10 @@ INLINE_HANDLERS = re.compile(
 INLINE_SCRIPT = re.compile(r"<script(?![^>]*\bsrc\s*=)[^>]*>", re.IGNORECASE)
 
 INLINE_STYLE = re.compile(r"<style[\s>]", re.IGNORECASE)
+
+# Atributos style="..." / style='...' (R2-4: migrados para classes CSS dedicadas
+# em app/static/css/, permitindo remover 'unsafe-inline' de style-src na CSP).
+INLINE_STYLE_ATTR = re.compile(r"""\bstyle\s*=\s*["']""", re.IGNORECASE)
 
 
 def _template_files():
@@ -53,6 +57,16 @@ def test_no_templates_with_inline_style_blocks():
         if INLINE_STYLE.search(text):
             offenders.append(str(path.relative_to(TEMPLATES_DIR.parent.parent)))
     assert not offenders, f"Blocos <style> encontrados: {offenders}"
+
+
+def test_no_templates_with_inline_style_attributes():
+    """R2-4: nenhum atributo style="..." nos templates (usar classes CSS)."""
+    offenders = []
+    for path in _template_files():
+        text = path.read_text(encoding="utf-8")
+        if INLINE_STYLE_ATTR.search(text):
+            offenders.append(str(path.relative_to(TEMPLATES_DIR.parent.parent)))
+    assert not offenders, f'Atributos style="..." encontrados: {offenders}'
 
 
 def test_base_template_loads_shared_scripts():

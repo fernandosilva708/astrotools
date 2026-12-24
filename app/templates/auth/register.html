@@ -2,7 +2,7 @@
 {% block title %}Registar — AstroTools{% endblock %}
 
 {% block content %}
-<article style="max-width: 400px; margin: auto;">
+<article class="auth-card">
     <h2 data-i18n="auth_create_account">Criar nova conta</h2>
     <form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">

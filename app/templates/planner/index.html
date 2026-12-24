@@ -14,24 +14,23 @@
             <span data-i18n="planner_subtitle">Objetos sugeridos para a sua localização atual em</span> <strong>{{ now }}</strong>
         {% endif %}
     </p>
-    <form method="get" action="{{ url_for('planner.index') }}"
-          style="display: flex; gap: 0.75rem; align-items: flex-end; flex-wrap: wrap; margin-bottom: 1rem;">
-        <label style="margin-bottom: 0;">
+    <form method="get" action="{{ url_for('planner.index') }}" class="form-stack">
+        <label class="mb-0">
             📅 Data
             <input type="date" name="data" value="{{ search_date }}" required>
         </label>
-        <label style="margin-bottom: 0;">
+        <label class="mb-0">
             🕐 Hora
             <input type="time" name="hora" value="{{ search_hora }}" required>
         </label>
         <button type="submit">🔍 Pesquisar</button>
-        <a href="{{ url_for('planner.index') }}" role="button" class="secondary outline" style="margin-bottom: 0;">Agora</a>
+        <a href="{{ url_for('planner.index') }}" role="button" class="secondary outline mb-0">Agora</a>
     </form>
 </section>
 
 <!-- Espaço para o Gráfico -->
 <dialog id="chartModal">
-  <article style="max-width: 800px; width: 90vw;">
+  <article class="table-card">
     <header>
       <a href="#close" aria-label="Close" class="close"></a>
       <h3 id="chartTitle">Altitude</h3>
@@ -40,12 +39,12 @@
   </article>
 </dialog>
 
-<section style="overflow-x: auto; white-space: nowrap; padding-bottom: 1rem;">
-    <div style="display: inline-flex; gap: 1rem;">
+<section class="nowrap-scroll">
+    <div class="inline-cards">
         {% for obj in objects %}
-        <article style="width: 300px; border-left: 5px solid {% if obj.visible %}var(--pico-ins-color){% else %}var(--pico-del-color){% endif %}; flex-shrink: 0;">
+        <article class="planner-card {% if obj.visible %}planner-visible{% else %}planner-hidden{% endif %}">
             <header>
-                <h3 style="margin: 0; white-space: normal;">{{ obj.name }}</h3>
+                <h3 class="m-0 ws-normal">{{ obj.name }}</h3>
             </header>
             <div class="grid">
                 <div>
@@ -57,17 +56,17 @@
                     <strong>{{ obj.azimuth }}</strong>
                 </div>
             </div>
-            <div style="margin-top: 1rem; text-align: center;">
+            <div class="chart-wrap">
                 {% if obj.visible %}
                     <ins data-i18n="planner_visible">Visível</ins>
                 {% else %}
                     <del data-i18n="planner_hidden">Abaixo do Horizonte</del>
                 {% endif %}
             </div>
-            <footer style="margin-top: 1rem;">
+            <footer class="footer-mt">
                 <div class="grid">
-                    <button class="outline btn-chart" data-object="{{ obj.name }}" data-i18n="planner_altitude_chart" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;">Gráfico</button>
-                    <a href="{{ url_for('observations.add', target=obj.name) }}" role="button" class="outline contrast" style="padding: 0.25rem 0.5rem; font-size: 0.8rem;" data-i18n="planner_log_btn">Registar</a>
+                    <button class="outline btn-chart btn-xs" data-object="{{ obj.name }}" data-i18n="planner_altitude_chart">Gráfico</button>
+                    <a href="{{ url_for('observations.add', target=obj.name) }}" role="button" class="outline contrast btn-xs" data-i18n="planner_log_btn">Registar</a>
                 </div>
             </footer>
         </article>
