@@ -28,7 +28,7 @@ from app.astrometry.services import (
     ConnectivityService,
 )
 from app.decorators import admin_required
-from app.models import AppConfig, CelestialObject, Location, User
+from app.models import CelestialObject, Location, SystemSetting, User
 from app.security import validate_password_policy
 from app.timezone_utils import validate_timezone_name
 from app.utils import validate_directory_setting, validate_path_text
@@ -57,9 +57,9 @@ UPLOAD_PATH_FIELD_ALIASES = (
 
 def update_app_config(key: str, value: str | None) -> None:
     """Atualiza ou cria uma chave de configuração global na BD e no processo atual."""
-    config = AppConfig.query.filter_by(key=key).first()
+    config = SystemSetting.query.filter_by(key=key).first()
     if not config:
-        config = AppConfig(key=key, value=value)
+        config = SystemSetting(key=key, value=value)
         db.session.add(config)
     else:
         config.value = value
@@ -338,7 +338,7 @@ def index():
         return redirect(url_for("config.index"))
 
     locations = Location.query.filter_by(user_id=current_user.id).all()
-    configs = {c.key: c.value for c in AppConfig.query.all()} if is_admin else {}
+    configs = {c.key: c.value for c in SystemSetting.query.all()} if is_admin else {}
 
     # Informações de estado e mascaramento da chave Astrometry.net
     astrometry_key_raw = current_user.astrometry_api_key

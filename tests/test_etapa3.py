@@ -512,7 +512,59 @@ def test_alembic_upgrade_head_etapa3(monkeypatch):
                 "verified_at",
                 "purged_at",
             } <= gallery_cols
+            # Centralização da configuração (migração e5f6a7b8c9d0): a tabela
+            # app_configs foi renomeada para system_settings.
+            assert insp.has_table("system_settings")
+            assert not insp.has_table("app_configs")
             # No Windows os ficheiros abertos não podem ser apagados: é preciso
             # libertar a ligação à SQLite antes de o diretório temporário ser
             # limpo pelo contexto (evita o WinError 32 na limpeza).
+            db.engine.dispose()
+
+
+def test_rename_app_configs_preserves_data(monkeypatch):
+    """A migração de rename preserva as chaves existentes em ``system_settings``.
+
+    Simula uma base de dados antiga (tabela ``app_configs`` com dados, carimbo
+    na revisão anterior) e verifica que o ``flask db upgrade`` renomeia a
+    tabela sem perder nenhuma chave — o cenário real de atualização da RPi.
+    """
+    with tempfile.TemporaryDirectory() as tmp:
+        db_path = Path(tmp) / "rename_mig.db"
+        import config
+
+        monkeypatch.setenv("APP_ENV", "testing")
+        monkeypatch.setenv("DATABASE_URL", f"sqlite:///{db_path}")
+        monkeypatch.setenv("SECRET_KEY", "test-secret")
+        monkeypatch.setattr(config.TestingConfig, "SQLALCHEMY_DATABASE_URI", f"sqlite:///{db_path}")
+
+        # Esquema antigo: apenas a tabela app_configs com dados de configuração.
+        import sqlite3
+
+        conn = sqlite3.connect(db_path)
+        conn.execute("CREATE TABLE app_configs (key VARCHAR(128) PRIMARY KEY, value VARCHAR(512))")
+        conn.execute("INSERT INTO app_configs VALUES ('SEESTAR_HOST', '192.168.88.142')")
+        conn.execute("INSERT INTO app_configs VALUES ('RCLONE_REMOTE', 'gdrive:astrotools')")
+        conn.commit()
+        conn.close()
+
+        # Carimba a revisão anterior à do rename e aplica o upgrade completo.
+        from flask_migrate import stamp
+
+        mig_app = create_app("testing")
+        with mig_app.app_context():
+            # Nota: em Flask-Migrate 4.x o primeiro argumento de stamp() é o
+            # diretório das migrações; a revisão vai em ``revision=``.
+            stamp(revision="d4e5f6a7b8c9")
+            upgrade()
+            insp = inspect(db.engine)
+            assert insp.has_table("system_settings")
+            assert not insp.has_table("app_configs")
+            rows = dict(
+                db.session.execute(db.text("SELECT key, value FROM system_settings")).fetchall()
+            )
+            assert rows == {
+                "SEESTAR_HOST": "192.168.88.142",
+                "RCLONE_REMOTE": "gdrive:astrotools",
+            }
             db.engine.dispose()

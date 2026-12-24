@@ -49,13 +49,13 @@ def set_sqlite_pragma(dbapi_connection, connection_record):
 
 
 def get_config(key, default=None):
-    """Obtém um valor de configuração global a partir da tabela app_configs."""
+    """Obtém um valor de configuração global a partir da tabela system_settings."""
     if not has_app_context():
         return default
-    from app.models import AppConfig
+    from app.models import SystemSetting
 
     try:
-        config = AppConfig.query.filter_by(key=key).first()
+        config = SystemSetting.query.filter_by(key=key).first()
         return config.value if config else default
     except Exception:
         return default
@@ -206,7 +206,10 @@ def create_app(config_name=None):
     with app.app_context():
         try:
             inspector = inspect(db.engine)
-            if inspector.has_table("app_configs"):
+            # A tabela foi renomeada de app_configs para system_settings
+            # (migração e5f6a7b8c9d0); aceita ambos os nomes durante a
+            # janela de migração.
+            if inspector.has_table("system_settings") or inspector.has_table("app_configs"):
                 app.config["GALLERY_UPLOAD_FOLDER"] = get_config(
                     "GALLERY_UPLOAD_FOLDER", app.config.get("GALLERY_UPLOAD_FOLDER")
                 )
@@ -236,7 +239,7 @@ def create_app(config_name=None):
                     )
         except Exception as e:
             app.logger.warning(
-                f"Aviso durante leitura de app_configs (modo inicial de migração): {e}"
+                f"Aviso durante leitura de system_settings (modo inicial de migração): {e}"
             )
 
     # Inicialização das extensões do ecossistema Flask

@@ -54,10 +54,15 @@ def load_user(user_id):
     return db.session.get(User, int(user_id))
 
 
-class AppConfig(db.Model):
-    """Armazena pares chave/valor de configuração global da aplicação."""
+class SystemSetting(db.Model):
+    """Armazena pares chave/valor de configuração global da aplicação.
 
-    __tablename__ = "app_configs"
+    Tabela única e canónica de configuração em runtime (renomeada de
+    ``app_configs`` na migração ``e5f6a7b8c9d0``); a configuração estática
+    sensível a ambiente continua no ``.env``/``config.py``.
+    """
+
+    __tablename__ = "system_settings"
     key = db.Column(db.String(128), primary_key=True)
     value = db.Column(db.String(512))
 

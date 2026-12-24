@@ -7,7 +7,7 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.jobs import ExternalCacheService
-from app.models import AppConfig, Location
+from app.models import Location, SystemSetting
 from app.timezone_utils import get_zoneinfo, to_local_time
 from app.utils import LocationService, safe_get
 from app.weather.quality import average_upper_wind, estimate_seeing, estimate_transparency
@@ -136,9 +136,9 @@ def api_data():
 
             last_update_utc = datetime.now(UTC)
             last_update = last_update_utc.isoformat()
-            config = AppConfig.query.filter_by(key="WEATHER_LAST_UPDATE").first()
+            config = SystemSetting.query.filter_by(key="WEATHER_LAST_UPDATE").first()
             if not config:
-                config = AppConfig(key="WEATHER_LAST_UPDATE", value=last_update)
+                config = SystemSetting(key="WEATHER_LAST_UPDATE", value=last_update)
                 db.session.add(config)
             else:
                 config.value = last_update

@@ -22,7 +22,7 @@ from app.backup.routes import (
     run_seestar_usb_task,
 )
 from app.gallery.ingest import ingest_seestar_folder
-from app.models import AppConfig, GalleryImage, Location, Observation, User
+from app.models import GalleryImage, Location, Observation, SystemSetting, User
 from app.timezone_utils import (
     format_local_datetime,
     local_input_to_utc_naive,
@@ -338,7 +338,7 @@ def test_non_admin_cannot_change_global_config(app, client, tmp_path):
 
     response = client.post("/config/", data={"seestar_path": str(directory)}, follow_redirects=True)
     assert response.status_code == 200
-    assert AppConfig.query.filter_by(key="SEESTAR_IMPORT_PATH").first() is None
+    assert SystemSetting.query.filter_by(key="SEESTAR_IMPORT_PATH").first() is None
 
 
 def test_admin_global_config_validates_and_persists(app, client, tmp_path):
@@ -355,11 +355,11 @@ def test_admin_global_config_validates_and_persists(app, client, tmp_path):
     )
     assert invalid.status_code == 200
     assert "não pode conter segmentos" in invalid.get_data(as_text=True)
-    assert AppConfig.query.filter_by(key="SEESTAR_IMPORT_PATH").first() is None
+    assert SystemSetting.query.filter_by(key="SEESTAR_IMPORT_PATH").first() is None
 
     valid = client.post("/config/", data={"seestar_path": str(valid_dir)}, follow_redirects=True)
     assert valid.status_code == 200
-    config = AppConfig.query.filter_by(key="SEESTAR_IMPORT_PATH").first()
+    config = SystemSetting.query.filter_by(key="SEESTAR_IMPORT_PATH").first()
     assert config is not None
     assert config.value == str(valid_dir.resolve())
 
@@ -370,7 +370,7 @@ def test_config_runtime_reads_database_not_stale_worker_cache(app, tmp_path):
     old_dir.mkdir()
     new_dir.mkdir()
     app.config["GALLERY_UPLOAD_FOLDER"] = str(old_dir)
-    db.session.add(AppConfig(key="GALLERY_UPLOAD_FOLDER", value=str(new_dir)))
+    db.session.add(SystemSetting(key="GALLERY_UPLOAD_FOLDER", value=str(new_dir)))
     db.session.commit()
 
     assert get_runtime_config("GALLERY_UPLOAD_FOLDER") == str(new_dir)
@@ -583,7 +583,7 @@ def test_weather_stores_utc_and_returns_location_local_time(app, client):
     data = response.get_json()
     assert data["timezone"] == "Asia/Tokyo"
     assert data["forecast"][0]["time"] == expected_local
-    stored = AppConfig.query.filter_by(key="WEATHER_LAST_UPDATE").one()
+    stored = SystemSetting.query.filter_by(key="WEATHER_LAST_UPDATE").one()
     stored_dt = datetime.fromisoformat(stored.value)
     assert stored_dt.tzinfo is not None
     assert stored_dt.utcoffset() == timedelta(0)
