@@ -323,14 +323,17 @@ def get_iss() -> Any:
     return None
 
 
+MPCORB_FILENAME = "MPCORB.DAT.gz"
+
+
 def update_mpc_data() -> bool:
-    """Descarrega dados de cometas brilhantes do Minor Planet Center (MPC)."""
+    """Descarrega os elementos orbitais de cometas do Minor Planet Center (MPC)."""
     try:
         import requests
-        from skyfield.data import mpc
 
-        url = mpc.COMET_URL
-        resp = requests.get(url, timeout=30)
+        from app.ephemeris.mpc_parser import COMET_URL
+
+        resp = requests.get(COMET_URL, timeout=30)
         if resp.status_code == 200:
             data_dir = get_ephemeris_data_dir(create=True)
             with open(data_dir / "comets_bright.txt", "wb") as f:
@@ -341,13 +344,35 @@ def update_mpc_data() -> bool:
     return False
 
 
-def get_mpc_body(target_name: str) -> tuple[Any, str] | tuple[None, None]:
-    """Procura e gera uma órbita Skyfield para um cometa do MPC com cache TTL de 24 horas."""
+def update_mpcorb_data() -> bool:
+    """Descarrega o catálogo de asteroides MPCORB.DAT.gz (~91 MB) com download atómico."""
     try:
-        from skyfield.constants import GM_SUN_Pitjeva_2005_km3_s2 as GM_SUN
-        from skyfield.data import mpc
-    except ImportError:
-        return None, None
+        import requests
+
+        from app.ephemeris.mpc_parser import MPCORB_URL
+
+        data_dir = get_ephemeris_data_dir(create=True)
+        target = data_dir / MPCORB_FILENAME
+        tmp = target.with_suffix(".tmp")
+        with requests.get(MPCORB_URL, timeout=300, stream=True) as resp:
+            if resp.status_code != 200:
+                return False
+            with open(tmp, "wb") as f:
+                for chunk in resp.iter_content(chunk_size=1 << 20):
+                    f.write(chunk)
+        tmp.replace(target)
+        return True
+    except Exception as e:
+        logger.error("Erro ao atualizar o catálogo MPCORB: %s", e)
+    return False
+
+
+def get_mpc_body(target_name: str) -> tuple[Any, str] | tuple[None, None]:
+    """Procura e gera uma órbita Skyfield para um cometa do MPC com cache TTL de 24 horas.
+
+    Usa o parser nativo ``app.ephemeris.mpc_parser`` (sem pandas).
+    """
+    from app.ephemeris.mpc_parser import comet_to_orbit, find_comet
 
     mpc_file = get_ephemeris_data_dir() / "comets_bright.txt"
     if not _is_file_fresh(mpc_file, MPC_CACHE_TTL_SECONDS):
@@ -356,26 +381,42 @@ def get_mpc_body(target_name: str) -> tuple[Any, str] | tuple[None, None]:
             return None, None
 
     try:
-        with open(mpc_file, "rb") as f:
-            comets = mpc.load_comets_dataframe(f)
-
-        comets = (
-            comets.sort_values("reference")
-            .groupby("designation", as_index=False)
-            .last()
-            .set_index("designation", drop=False)
-        )
-
-        comets["designation_upper"] = comets["designation"].str.upper()
-        matched = comets[comets["designation_upper"].str.contains(target_name.upper(), na=False)]
-
-        if not matched.empty:
-            row = matched.iloc[0]
-            sun = planets["sun"]
-            orbit = sun + mpc.comet_orbit(row, ts, GM_SUN)
-            return orbit, "minor_body"
+        comet = find_comet(mpc_file, target_name)
+        if comet is None:
+            return None, None
+        sun = planets["sun"]
+        orbit = sun + comet_to_orbit(comet, ts)
+        return orbit, "minor_body"
     except Exception as e:
-        logger.warning(f"Erro ao analisar cometa {target_name}: {e}")
+        logger.warning("Erro ao analisar cometa %s: %s", target_name, e)
+
+    return None, None
+
+
+def get_mpc_minor_planet(target_name: str) -> tuple[Any, str] | tuple[None, None]:
+    """Procura e gera uma órbita Skyfield para um asteroide do MPC com cache TTL de 24 horas.
+
+    O ficheiro MPCORB.DAT.gz (~91 MB) é descarregado de forma lazy — apenas
+    quando asteroides são efectivamente consultados — e analisado em
+    streaming pelo parser nativo ``app.ephemeris.mpc_parser`` (sem pandas).
+    """
+    from app.ephemeris.mpc_parser import find_minor_planet, minor_planet_to_orbit
+
+    mpcorb_file = get_ephemeris_data_dir() / MPCORB_FILENAME
+    if not _is_file_fresh(mpcorb_file, MPC_CACHE_TTL_SECONDS):
+        update_mpcorb_data()
+        if not mpcorb_file.is_file():
+            return None, None
+
+    try:
+        planet = find_minor_planet(mpcorb_file, target_name)
+        if planet is None:
+            return None, None
+        sun = planets["sun"]
+        orbit = sun + minor_planet_to_orbit(planet, ts)
+        return orbit, "minor_body"
+    except Exception as e:
+        logger.warning("Erro ao analisar asteroide %s: %s", target_name, e)
 
     return None, None
 
@@ -404,6 +445,11 @@ def get_body_object(target_name: str) -> tuple[Any, str] | tuple[None, None]:
     if target_clean in static_catalog:
         coords = static_catalog[target_clean]
         return Star(ra_hours=coords["ra"], dec_degrees=coords["dec"]), "star"
+
+    # Tentativa de correspondência com asteroide no catálogo MPC (MPCORB)
+    body, body_type = get_mpc_minor_planet(target_clean)
+    if body is not None and body_type is not None:
+        return body, body_type
 
     # Tentativa de correspondência com cometa no catálogo do MPC
     body, body_type = get_mpc_body(target_clean)

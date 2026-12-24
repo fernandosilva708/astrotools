@@ -37,7 +37,7 @@
 
 ## 🚀 Planeamento de Expansão (Features)
 ### 1. Efemérides & Catálogos
-- [ ] Finalizar o parser detalhado para elementos orbitais (formato Soft00) para suporte completo de Cometas e Asteroides.
+- [x] **Parser de elementos orbitais MPC (R2-6, 24/12/2026):** parser nativo `app/ephemeris/mpc_parser.py` (sem pandas) para os formatos MPC de largura fixa — `CometEls.txt` (cometas) e `MPCORB.DAT.gz` (asteroides, ~91 MB, download lazy e atómico via `.tmp`+`replace`) — com parsing em streaming, epoch empacotado, correspondência de designações com fronteira de token e construção de órbitas keplerianas heliocêntricas (NAIF 10) integradas no cálculo de efemérides (`get_mpc_body`/`get_mpc_minor_planet` em `service.py`, consultadas por `get_body_object`); 19 testes em `tests/test_mpc_parser.py` com linhas reais do MPC. (O termo "Soft00" do planeamento anterior ficou por confirmar; a implementação cobre os formatos MPC oficiais.)
 - [x] Implementar a gestão dinâmica de catálogos (R1-3, 23/12/2026: CRUD admin em `/config/catalog` — lista/criar/editar/eliminar alvos com ra/dec/magnitude/tamanho; i18n nos 5 locales e 7 testes em `tests/test_catalog_ui.py`).
 - [ ] Expandir o suporte a busca de satélites além da ISS.
 
