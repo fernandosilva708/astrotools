@@ -278,7 +278,7 @@ def _rollback_pending_destinations(pending: list[tuple[Path, Path]]) -> None:
 
 
 def ingest_seestar_folder(
-    folder_path: str,
+    folder_path: str | Path,
     user_id: int,
     limit: int = 50,
     upload_dir: str | Path | None = None,

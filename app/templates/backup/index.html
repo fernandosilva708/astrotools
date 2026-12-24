@@ -15,7 +15,7 @@
             <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
             {% if status.last_run %}{{ status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
         </p>
-        <form method="post" action="{{ url_for('backup.run_backup') }}"">
+        <form method="post" action="{{ url_for('backup.run_backup') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" {% if status.running %}disabled{% endif %} data-i18n="backup_run">Backup para a Cloud</button>
         </form>
@@ -31,9 +31,25 @@
             <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
             {% if seestar_status.last_run %}{{ seestar_status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
         </p>
-        <form method="post" action="{{ url_for('backup.run_seestar_usb') }}"">
+        <form method="post" action="{{ url_for('backup.run_seestar_usb') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" {% if seestar_status.running %}disabled{% endif %} data-i18n="backup_seestar_usb_btn">Transferir do Seestar</button>
+        </form>
+    </article>
+
+    <article>
+        <h2 data-i18n="backup_seestar_wifi_title">Importar do Seestar via WiFi</h2>
+        <p data-i18n="backup_seestar_wifi_desc">Liga-se ao Seestar pela rede local (JSON-RPC), transfere apenas as fotos que ainda não estão na Galeria e nunca apaga ficheiros do telescópio.</p>
+        <p>
+            <strong><span data-i18n="backup_status_label">Estado</span>:</strong>
+            <span data-i18n="{{ 'backup_seestar_running' if seestar_wifi_status.running else 'backup_seestar_stopped' }}">{{ 'A transferir...' if seestar_wifi_status.running else 'Inativo' }}</span><br>
+            <strong><span data-i18n="backup_last_result">Último resultado</span>:</strong> {{ seestar_wifi_status.last_result }}<br>
+            <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
+            {% if seestar_wifi_status.last_run %}{{ seestar_wifi_status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
+        </p>
+        <form method="post" action="{{ url_for('backup.run_seestar_wifi') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" {% if seestar_wifi_status.running %}disabled{% endif %} data-i18n="backup_seestar_wifi_btn">Importar via WiFi</button>
         </form>
     </article>
 

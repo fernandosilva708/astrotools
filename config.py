@@ -74,6 +74,10 @@ class Config:
         "GALLERY_UPLOAD_FOLDER", str(BASE_DIR / "uploads" / "gallery")
     )
     SEESTAR_IMPORT_PATH = os.getenv("SEESTAR_IMPORT_PATH", "")
+    # Importação WiFi do Seestar S50: endereço do telescópio (IPv4/IPv6) e
+    # caminho da chave privada PEM usada no handshake JSON-RPC (porta 4700).
+    SEESTAR_HOST = os.getenv("SEESTAR_HOST", "")
+    SEESTAR_KEY_PATH = os.getenv("SEESTAR_KEY_PATH", "")
 
     # Astrometria e resolução de coordenadas
     ASTROMETRY_API_KEY = os.getenv("ASTROMETRY_API_KEY", "")

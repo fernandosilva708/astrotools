@@ -2,6 +2,7 @@
 import logging
 import shutil
 import subprocess
+import tempfile
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
@@ -20,21 +21,30 @@ from flask import (
 from flask_login import current_user, login_required
 
 from app import db, get_runtime_config
+from app.astrometry.solver import schedule_auto_solve
 from app.backup.sync import BACKUP_JOB_KEY, pipeline_status, run_phase_b
 from app.decorators import admin_required
 from app.gallery.ingest import (
     SEESTAR_EXTENSIONS,
+    InsufficientSpaceError,
     _copy_and_fsync,
     _hash_stream,
     _remove_original_safely,
     cleanup_partials,
     extract_image_metadata,
     free_space_gb,
+    ingest_seestar_folder,
     unique_destination_path,
 )
 from app.jobs import BackgroundJobService
 from app.models import GalleryImage
 from app.seestar import SeestarController
+from app.seestar_wifi import (
+    SeestarAuthenticationError,
+    SeestarConfigError,
+    SeestarConnectionError,
+    SeestarWifiClient,
+)
 from app.utils import (
     get_gallery_upload_dir,
     get_min_free_gb,
@@ -59,6 +69,7 @@ logger = logging.getLogger(__name__)
 backup_bp = Blueprint("backup", __name__)
 
 SEESTAR_USB_JOB_KEY = "seestar_usb"
+SEESTAR_WIFI_JOB_KEY = "seestar_wifi"
 
 
 def get_backup_status() -> dict[str, Any]:
@@ -70,6 +81,13 @@ def get_seestar_usb_status() -> dict[str, Any]:
     """Devolve o estado atual do Seestar USB a partir da tabela partilhada ``background_jobs``."""
     return BackgroundJobService.get_status(
         SEESTAR_USB_JOB_KEY, default_result="Nenhuma transferência efetuada."
+    )
+
+
+def get_seestar_wifi_status() -> dict[str, Any]:
+    """Devolve o estado atual da importação WiFi do Seestar (``background_jobs``)."""
+    return BackgroundJobService.get_status(
+        SEESTAR_WIFI_JOB_KEY, default_result="Nenhuma transferência efetuada."
     )
 
 
@@ -469,6 +487,141 @@ def run_seestar_usb_task(app_context, user_id):
             )
 
 
+def run_seestar_wifi_task(app_context, user_id):
+    """Tarefa em segundo plano para importar as fotos do Seestar por WiFi.
+
+    Listagem via JSON-RPC (porta 4700) e transferências HTTP (porta 80) para
+    uma pasta de staging local; a ingestão na Galeria é atómica e verificada.
+    Só são transferidas as fotos cujo nome ainda não existe na Galeria do
+    utilizador e os ficheiros no telescópio nunca são apagados.
+    """
+    with app_context:
+        final_status: str = "failed"
+        final_result: str = "Nenhum resultado registado."
+        copied_count: int = 0
+        staging_dir: Path | None = None
+
+        try:
+            host = get_runtime_config("SEESTAR_HOST", "") or ""
+            if not host:
+                final_status = "failed"
+                final_result = "Erro: o endereço do Seestar (SEESTAR_HOST) não está configurado."
+                return
+
+            key_path = get_runtime_config("SEESTAR_KEY_PATH", "") or ""
+            client = SeestarWifiClient(host=host, key_path=key_path or None)
+
+            # I4: guardião de espaço livre antes de qualquer transferência.
+            # A pasta de staging vive dentro dos uploads da galeria (mesmo
+            # sistema de ficheiros) e é removida no bloco finally.
+            staging_dir = Path(
+                tempfile.mkdtemp(prefix="seestar-wifi-", dir=str(get_gallery_upload_dir()))
+            )
+            min_free_gb = get_min_free_gb()
+            free_gb = free_space_gb(staging_dir)
+            if free_gb < min_free_gb:
+                final_status = "failed"
+                final_result = (
+                    f"Erro: espaço livre insuficiente ({free_gb:.1f} GB livres, "
+                    f"mínimo {min_free_gb:.1f} GB). Importação abortada."
+                )
+                return
+
+            BackgroundJobService.update_progress(
+                SEESTAR_WIFI_JOB_KEY,
+                last_result="A ligar ao Seestar e a listar ficheiros...",
+            )
+
+            # Listagem paginada via JSON-RPC; erros de configuração,
+            # autenticação e ligação são propagados para os exceptores abaixo.
+            remote_files = client.list_files(SEESTAR_EXTENSIONS)
+
+            # Pré-filtro por nome: o sha256 só é conhecido depois do download,
+            # pelo que a deduplicação por conteúdo fica a cargo da ingestão.
+            existing_names = {
+                row[0]
+                for row in db.session.query(GalleryImage.filename).filter_by(user_id=user_id).all()
+            }
+            missing = [
+                file_info
+                for file_info in remote_files
+                if str(file_info.get("name") or "") not in existing_names
+            ]
+
+            if not missing:
+                final_status = "completed"
+                final_result = "Sucesso: todas as fotos do Seestar já estão importadas."
+                return
+
+            # Transferir apenas os ausentes para a pasta de staging.
+            transferred = 0
+            for index, file_info in enumerate(missing, start=1):
+                remote_name = str(file_info.get("name") or "")
+                BackgroundJobService.update_progress(
+                    SEESTAR_WIFI_JOB_KEY,
+                    last_result=f"A transferir {index}/{len(missing)}: {remote_name}",
+                )
+                try:
+                    # Sanitizar o nome: um telescópio malicioso ou com firmware
+                    # defeituoso não deve conseguir escrever fora do staging.
+                    safe_name = Path(remote_name).name
+                    client.download_file(file_info["remote_path"], staging_dir / safe_name)
+                    transferred += 1
+                except SeestarConnectionError as exc:
+                    logger.warning("Falha ao transferir %s: %s", remote_name, exc)
+                # I4: rever o espaço livre ao fim de cada transferência.
+                if free_space_gb(staging_dir) < min_free_gb:
+                    logger.error("Espaço livre insuficiente; transferência WiFi interrompida.")
+                    break
+
+            if transferred == 0:
+                final_status = "failed"
+                final_result = "Falha: nenhum ficheiro foi transferido do Seestar."
+                return
+
+            # Ingestão atómica na Galeria (cópia verificada + registo na BD).
+            import_ids: list[int] = []
+            copied_count = ingest_seestar_folder(
+                staging_dir,
+                user_id=user_id,
+                limit=1000,
+                collect_ids=import_ids,
+            )
+
+            final_status = "completed"
+            final_result = f"Sucesso: {copied_count} imagens importadas via WiFi."
+
+            if copied_count and current_app.config.get("AUTO_SOLVE_AFTER_INGEST", True):
+                schedule_auto_solve(current_app, import_ids)
+
+        except SeestarConfigError as exc:
+            final_status = "failed"
+            final_result = f"Erro de configuração: {exc}"[:512]
+        except SeestarAuthenticationError as exc:
+            final_status = "failed"
+            final_result = f"Erro de autenticação no Seestar: {exc}"[:512]
+        except SeestarConnectionError as exc:
+            final_status = "failed"
+            final_result = f"Erro de ligação ao Seestar: {exc}"[:512]
+        except InsufficientSpaceError as exc:
+            final_status = "failed"
+            final_result = str(exc)[:512]
+        except Exception:
+            logger.exception("Falha crítica na importação WiFi do Seestar")
+            final_status = "failed"
+            final_result = "Falha interna: consulte os registos do sistema."
+        finally:
+            if staging_dir is not None:
+                shutil.rmtree(staging_dir, ignore_errors=True)
+            BackgroundJobService.finish(
+                SEESTAR_WIFI_JOB_KEY,
+                status=final_status,
+                last_result=final_result,
+                last_count=copied_count,
+                record_last_run=copied_count > 0,
+            )
+
+
 @backup_bp.route("/")
 @login_required
 def index():
@@ -480,6 +633,7 @@ def index():
         "backup/index.html",
         status=get_backup_status(),
         seestar_status=get_seestar_usb_status(),
+        seestar_wifi_status=get_seestar_wifi_status(),
         pipeline=pipeline_status(),
         config=runtime_config,
     )
@@ -550,6 +704,39 @@ def run_seestar_usb():
     thread.start()
 
     flash("Ligação e transferência do Seestar USB iniciada em segundo plano.", "info")
+    return redirect(url_for("backup.index"))
+
+
+@backup_bp.route("/seestar-wifi/run", methods=["POST"])
+@login_required
+@admin_required
+def run_seestar_wifi():
+    """Inicia a importação WiFi do Seestar com lock atómico persistente."""
+    host = get_runtime_config("SEESTAR_HOST", "") or ""
+    if not host:
+        flash(
+            "O endereço do Seestar (SEESTAR_HOST) não está configurado nas configurações.",
+            "danger",
+        )
+        return redirect(url_for("backup.index"))
+
+    job = BackgroundJobService.acquire(
+        job_type="seestar_wifi",
+        resource_key=SEESTAR_WIFI_JOB_KEY,
+        user_id=current_user.id,
+        initial_result="A ligar ao Seestar...",
+    )
+    if job is None:
+        flash("Já existe uma importação WiFi do Seestar em curso.", "warning")
+        return redirect(url_for("backup.index"))
+
+    thread = threading.Thread(
+        target=run_seestar_wifi_task, args=(current_app.app_context(), current_user.id)
+    )
+    thread.daemon = True
+    thread.start()
+
+    flash("Importação WiFi do Seestar iniciada em segundo plano.", "info")
     return redirect(url_for("backup.index"))
 
 

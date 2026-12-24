@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Rotas e controladores de configuração de utilizador e definições globais."""
 
+import ipaddress
 import re
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -38,6 +39,8 @@ ALLOWED_AVATAR_EXTENSIONS = {".png", ".jpg", ".jpeg", ".gif", ".webp"}
 
 GLOBAL_CONFIG_FIELDS = {
     "seestar_path": "SEESTAR_IMPORT_PATH",
+    "seestar_host": "SEESTAR_HOST",
+    "seestar_key_path": "SEESTAR_KEY_PATH",
     "gallery_upload_path": "GALLERY_UPLOAD_FOLDER",
     "rclone_remote": "RCLONE_REMOTE",
     "rclone_path": "RCLONE_PATH",
@@ -82,6 +85,30 @@ def _validate_global_config_form() -> tuple[dict[str, str | None], list[str]]:
         try:
             updates["SEESTAR_IMPORT_PATH"] = validate_directory_setting(
                 request.form.get("seestar_path"), "Caminho de importação do Seestar"
+            )
+        except ValueError as exc:
+            errors.append(str(exc))
+
+    # Endereço do Seestar para importação WiFi: vazio desliga a funcionalidade;
+    # preenchido tem de ser um IPv4/IPv6 puro (sem esquema nem path).
+    if "seestar_host" in request.form:
+        host = (request.form.get("seestar_host") or "").strip()
+        if host:
+            try:
+                ipaddress.ip_address(host)
+            except ValueError:
+                errors.append(
+                    "Endereço do Seestar inválido. Utilize um IPv4 ou IPv6 (ex.: 192.168.88.50)."
+                )
+            else:
+                updates["SEESTAR_HOST"] = host
+        else:
+            updates["SEESTAR_HOST"] = ""
+
+    if "seestar_key_path" in request.form:
+        try:
+            updates["SEESTAR_KEY_PATH"] = validate_path_text(
+                request.form.get("seestar_key_path"), "Chave PEM do Seestar"
             )
         except ValueError as exc:
             errors.append(str(exc))

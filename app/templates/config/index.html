@@ -83,6 +83,14 @@
             <input type="text" name="seestar_path" value="{{ configs.get('SEESTAR_IMPORT_PATH', '') }}">
         </label>
         <label>
+            <span data-i18n="config_seestar_host">Endereço do Seestar (WiFi)</span>
+            <input type="text" name="seestar_host" value="{{ configs.get('SEESTAR_HOST', '') }}" placeholder="192.168.88.50">
+        </label>
+        <label>
+            <span data-i18n="config_seestar_key_path">Chave Privada do Seestar (PEM)</span>
+            <input type="text" name="seestar_key_path" value="{{ configs.get('SEESTAR_KEY_PATH', '') }}" placeholder="/home/fsilva/.seestarpy/seestar.pem">
+        </label>
+        <label>
             <span data-i18n="config_gallery_upload_path">Caminho de Uploads da Galeria</span>
             <input type="text" name="gallery_upload_path" value="{{ configs.get('GALLERY_UPLOAD_FOLDER', '') }}">
         </label>
