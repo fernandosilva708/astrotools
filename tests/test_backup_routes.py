@@ -75,8 +75,11 @@ def test_resolve_block_device_for_mount_match_and_error(tmp_path, monkeypatch):
     """A procura em /proc/mounts encontra o dispositivo ou tolera falhas."""
     import builtins
 
+    # O alvo é escrito na forma nativa da plataforma porque a função o
+    # normaliza com ``str(Path(...))`` (em Windows usa backslashes).
+    target = str(Path("/media/pi/SEESTAR"))
     mounts = tmp_path / "mounts"
-    mounts.write_text("/dev/sdb1 /media/pi/SEESTAR ext4 rw 0 0\nother /mnt/x ext4 rw 0 0\n")
+    mounts.write_text(f"/dev/sdb1 {target} ext4 rw 0 0\nother /mnt/x ext4 rw 0 0\n")
     real_open = builtins.open
 
     def fake_open(file, *args, **kwargs):
@@ -153,13 +156,20 @@ def test_sync_and_unmount_umount_timeout_and_exception():
 # Detecção do Seestar por USB
 # ---------------------------------------------------------------------------
 def _patch_fake_paths(monkeypatch, tmp_path, special):
-    """Substitui ``Path`` no módulo por uma fábrica que redirecciona caminhos especiais."""
+    """Substitui ``Path`` no módulo por uma fábrica que redirecciona caminhos especiais.
+
+    As chaves de ``special`` são caminhos Linux (``/media``, ``/dev/disk/by-label``);
+    a comparação normaliza os separadores para funcionar também em runners Windows.
+    """
     real_path = Path
 
     def fake_path(value):
         resolved = real_path(str(value))
-        mapped = special.get(str(resolved))
-        return real_path(mapped) if mapped else resolved
+        candidates = {str(resolved), str(resolved).replace("\\", "/")}
+        for key, mapped in special.items():
+            if key in candidates:
+                return real_path(mapped)
+        return resolved
 
     monkeypatch.setattr(backup_routes, "Path", fake_path)
 
@@ -200,7 +210,9 @@ def test_detect_seestar_usb_by_label_mounted(tmp_path, monkeypatch):
     by_label.mkdir()
     label_file = by_label / "SEESTAR"
     label_file.write_bytes(b"")
-    mounts = f"{label_file} /media/pi/SEESTAR ext4 rw 0 0\n"
+    # O app compara com ``str(label_path.resolve())``; usa a mesma forma
+    # normalizada para o teste ser válido em qualquer plataforma.
+    mounts = f"{label_file.resolve()} /media/pi/SEESTAR ext4 rw 0 0\n"
     _patch_fake_paths(monkeypatch, tmp_path, {"/dev/disk/by-label": str(by_label)})
     _patch_fake_mounts(monkeypatch, [mounts])
 
@@ -1079,7 +1091,8 @@ def test_detect_seestar_usb_direct_mount_fallback(app, tmp_path, monkeypatch):
         mnt, by_us = detect_seestar_usb()
         assert by_us is True
         assert mnt is not None
-        assert mnt.endswith("instance/seestar_usb")
+        # Normaliza separadores: em Windows o caminho usa backslashes
+        assert mnt.replace("\\", "/").endswith("instance/seestar_usb")
         assert mount_calls and mount_calls[0][0] == "mount"
     finally:
         if mnt:
