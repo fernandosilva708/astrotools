@@ -255,10 +255,13 @@ def start_solving_thread(
 
         image.astrometry_job_id = f"running_{mode}"
         db.session.commit()
+        # Capturado dentro do contexto: após o commit a instância fica
+        # detached e o acesso a user_id fora do contexto rebentaria.
+        image_user_id = image.user_id
 
     thread = threading.Thread(
         target=solve_pipeline_background,
-        args=(flask_app, image_id, user_id or image.user_id, force_method),
+        args=(flask_app, image_id, user_id or image_user_id, force_method),
     )
     thread.daemon = True
     thread.start()
