@@ -1,11 +1,20 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Testes do relatório de saúde do servidor (funções puras + cartão admin)."""
 
+from datetime import datetime, timedelta
 from unittest.mock import patch
 
 from app import db
-from app.health.service import _file_age, _verdict
-from app.models import User
+from app.health.service import (
+    _database_size,
+    _disk_usage,
+    _file_age,
+    _jobs_snapshot,
+    _verdict,
+    build_health_report,
+)
+from app.jobs import BackgroundJobService
+from app.models import BackgroundJob, User
 
 
 def _base_health(**overrides):
@@ -134,3 +143,126 @@ def test_health_card_hidden_from_non_admin(client, app):
     assert resp.status_code == 200
     assert "Saúde do Servidor" not in resp.data.decode()
     mock_h.assert_not_called()
+
+
+def test_disk_usage_reports_numbers(app):
+    """``_disk_usage`` devolve totais em GB e percentagem (caminho feliz)."""
+    with app.app_context():
+        report = _disk_usage()
+    assert report["total_gb"] is not None
+    assert report["percent"] is not None
+    assert 0.0 <= report["percent"] <= 100.0
+
+
+def test_disk_usage_swallows_os_error(app, monkeypatch):
+    """``shutil.disk_usage`` em falha degrada para valores None sem rebentar."""
+    import shutil
+
+    def boom(path):
+        raise OSError("sem acesso")
+
+    monkeypatch.setattr(shutil, "disk_usage", boom)
+    with app.app_context():
+        report = _disk_usage()
+    assert report == {
+        "total_gb": None,
+        "used_gb": None,
+        "free_gb": None,
+        "percent": None,
+    }
+
+
+def test_database_size_sqlite_file(app, tmp_path, monkeypatch):
+    """BD SQLite existente reporta o tamanho em MB."""
+    db_file = tmp_path / "medicao.db"
+    db_file.write_bytes(b"0" * 2_000_000)
+    monkeypatch.setitem(app.config, "SQLALCHEMY_DATABASE_URI", f"sqlite:///{db_file}")
+    with app.app_context():
+        report = _database_size()
+    assert report["type"] == "sqlite"
+    assert report["size_mb"] == 2.0
+
+
+def test_database_size_missing_file_and_external(app, tmp_path, monkeypatch):
+    """Ficheiro ausente → size_mb None; URI não-SQLite → type external."""
+    monkeypatch.setitem(
+        app.config, "SQLALCHEMY_DATABASE_URI", f"sqlite:///{tmp_path / 'nao_existe.db'}"
+    )
+    with app.app_context():
+        report = _database_size()
+    assert report == {"type": "sqlite", "size_mb": None}
+
+    monkeypatch.setitem(
+        app.config, "SQLALCHEMY_DATABASE_URI", "postgresql://user@host/db"
+    )
+    with app.app_context():
+        report = _database_size()
+    assert report == {"type": "external", "size_mb": None}
+
+
+def test_jobs_snapshot_flags_stale_heartbeats(app):
+    """``_jobs_snapshot`` conta heartbeats caducados e formata o último resultado."""
+    now = datetime.now()
+    stale_cutoff = BackgroundJobService.DEFAULT_STALE_SECONDS
+    with app.app_context():
+        db.session.add_all(
+            [
+                BackgroundJob(
+                    job_type="backup",
+                    resource_key="backup:global",
+                    status="running",
+                    running=True,
+                    heartbeat_at=now - timedelta(seconds=stale_cutoff + 60),
+                    last_result="a correr",
+                    last_run_at=now - timedelta(minutes=5),
+                ),
+                BackgroundJob(
+                    job_type="seestar_wifi",
+                    resource_key="seestar_wifi:global",
+                    status="running",
+                    running=True,
+                    heartbeat_at=now - timedelta(seconds=30),
+                    last_result="a transferir",
+                ),
+                BackgroundJob(
+                    job_type="solve",
+                    resource_key="solve:1",
+                    status="idle",
+                    running=False,
+                ),
+            ]
+        )
+        db.session.commit()
+
+        snapshot = _jobs_snapshot()
+
+    assert snapshot["stale_running"] == 1
+    assert len(snapshot["jobs"]) == 3
+    by_key = {j["resource_key"]: j for j in snapshot["jobs"]}
+    stale = by_key["backup:global"]
+    assert stale["stale"] is True
+    assert stale["heartbeat_age_min"] is not None and stale["heartbeat_age_min"] > 60
+    assert stale["last_run"] is not None  # formatado como "dd/mm HH:MM"
+    fresh = by_key["seestar_wifi:global"]
+    assert fresh["stale"] is False
+    idle = by_key["solve:1"]
+    assert idle["running"] is False
+    assert idle["heartbeat_age_min"] is None  # sem heartbeat → None
+
+
+def test_build_health_report_structure(app, monkeypatch, tmp_path):
+    """``build_health_report`` agrega todos os subsistemas num único dict."""
+    monkeypatch.setattr("app.health.service.get_ephemeris_data_dir", lambda create=False: tmp_path)
+    with app.app_context():
+        report = build_health_report()
+
+    assert report["generated_at"]
+    assert report["kernel"]["exists"] is False  # tmp_path vazio → sem DE440
+    assert report["tle"]["exists"] is False
+    assert report["tle"]["fresh"] is False
+    assert report["disk"]["percent"] is not None
+    assert report["database"]["type"] in {"sqlite", "external"}
+    assert report["jobs"]["stale_running"] == 0
+    # Sem kernel DE440 o veredicto tem de ser vermelho.
+    assert report["verdict"]["level"] == "red"
+    assert any("DE440" in r for r in report["verdict"]["reasons"])
