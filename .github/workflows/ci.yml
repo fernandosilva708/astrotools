@@ -54,6 +54,58 @@ jobs:
           SECRET_KEY: ci-testing-secret
         run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
 
+  # Validação da aplicação num runner Windows (Windows 11): confirma que a
+  # suite de testes, as ferramentas de qualidade e o arranque da app funcionam
+  # em plataforma não-POSIX (zoneinfo/tzdata, finais de linha, caminhos).
+  # Usa shell bash (Git Bash pré-instalado nos runners) para espelhar o job Linux.
+  validacao-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Obter código-fonte
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Instalar dependências com lockfile e hashes
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements-dev.lock
+
+      - name: Verificar estilo e imports (Ruff)
+        run: ruff check .
+
+      - name: Verificar formatação (Ruff Format)
+        run: ruff format --check .
+
+      - name: Verificar tipos estáticos (Pyrefly)
+        run: pyrefly check
+
+      - name: Validar head único e migrações Alembic
+        env:
+          APP_ENV: testing
+          SECRET_KEY: ci-testing-secret
+        run: |
+          export FLASK_APP=wsgi.py
+          flask db heads
+          test "$(flask db heads | wc -l)" -eq 1
+
+      - name: Pré-descarregar kernel de efemérides (de440.bsp)
+        run: python scripts/download_ephemeris.py
+
+      - name: Executar suite de testes offline (Pytest) com cobertura (R2-1)
+        env:
+          APP_ENV: testing
+          SECRET_KEY: ci-testing-secret
+        run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
+
   # CD: deploy via SSH para o destino (Raspberry Pi ou outro host Linux).
   # Só corre no push para master/main e apenas se os secrets estiverem
   # configurados (SSH_DEPLOY_HOST, SSH_DEPLOY_USER, SSH_DEPLOY_KEY).

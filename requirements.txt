@@ -11,3 +11,6 @@ Werkzeug==3.1.9
 gunicorn==27.0.1
 cryptography==51.0.1
 astropy==8.0.3
+# Base de dados IANA para o zoneinfo — necessária em plataformas sem base de
+# dados de fusos do sistema (ex.: Windows, onde o zoneinfo depende deste pacote).
+tzdata==2026.6

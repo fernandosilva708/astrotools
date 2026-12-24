@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Normaliza os finais de linha: o repositório armazena LF e o checkout também
+# escreve LF, mesmo em clones Windows (evita surpresas CRLF em ferramentas que
+# comparam bytes e garante paridade entre os runners Linux e Windows do CI).
+# Ficheiros binários (jpg/png/wcs/bsp/db) são detectados automaticamente pelo
+# "text=auto" e nunca são convertidos.
+* text=auto eol=lf
