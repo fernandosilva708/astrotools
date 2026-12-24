@@ -280,12 +280,10 @@ def run_seestar_usb_task(app_context, user_id):
             # Detetar o telescópio
             mount_path, mounted_by_us = detect_seestar_usb()
             if not mount_path:
-                BackgroundJobService.finish(
-                    SEESTAR_USB_JOB_KEY,
-                    status="failed",
-                    last_result="Erro: Telescópio Seestar não detetado por USB.",
-                    record_last_run=False,
-                )
+                # O bloco finally chama finish com estas variáveis; atualizá-las
+                # garante que a mensagem específica substitui a genérica.
+                final_usb_status = "failed"
+                final_usb_result = "Erro: Telescópio Seestar não detetado por USB."
                 return
 
             BackgroundJobService.update_progress(
