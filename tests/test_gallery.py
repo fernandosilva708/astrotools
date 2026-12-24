@@ -266,3 +266,544 @@ def test_gallery_batch_update_requires_fields(client, app):
         img_stored = db.session.get(GalleryImage, img_id)
         assert img_stored is not None
         assert img_stored.title == "Original"
+
+
+def test_run_ingest_task_success_schedules_solve(app, monkeypatch):
+    """A tarefa de importação copia imagens e enfileira plate solving automático."""
+    import app.gallery.routes as gallery_routes
+
+    calls: list[tuple] = []
+    queued: list[list[int]] = []
+
+    def fake_ingest(folder_path, user_id, limit=50, collect_ids=None):
+        calls.append((folder_path, user_id, limit))
+        if collect_ids is not None:
+            collect_ids.extend([7, 8])
+        return 2
+
+    monkeypatch.setattr(gallery_routes, "ingest_seestar_folder", fake_ingest)
+    monkeypatch.setattr(
+        gallery_routes, "schedule_auto_solve", lambda app_obj, ids: queued.append(list(ids))
+    )
+
+    with app.app_context():
+        gallery_routes.run_ingest_task(app.app_context(), "/dados/seestar", 42)
+
+    assert calls == [("/dados/seestar", 42, 50)]
+    assert queued == [[7, 8]]
+    status = gallery_routes.BackgroundJobService.get_status(
+        gallery_routes.INGEST_JOB_KEY, default_result="x"
+    )
+    assert status["status"] == "completed"
+    assert status["last_count"] == 2
+
+
+def test_run_ingest_task_without_auto_solve(app, monkeypatch):
+    """Com AUTO_SOLVE_AFTER_INGEST desactivado a tarefa não enfileira resolução."""
+    import app.gallery.routes as gallery_routes
+
+    monkeypatch.setattr(gallery_routes, "ingest_seestar_folder", lambda *a, **k: 1)
+    called = []
+    monkeypatch.setattr(
+        gallery_routes, "schedule_auto_solve", lambda app_obj, ids: called.append(ids)
+    )
+    app.config["AUTO_SOLVE_AFTER_INGEST"] = False
+
+    with app.app_context():
+        gallery_routes.run_ingest_task(app.app_context(), "/dados/seestar", 1)
+
+    assert called == []
+
+
+def test_run_ingest_task_registers_failure(app, monkeypatch):
+    """Uma excepção na importação marca a tarefa como falhada e liberta o estado."""
+    import app.gallery.routes as gallery_routes
+
+    def boom(*args, **kwargs):
+        raise RuntimeError("disco cheio")
+
+    monkeypatch.setattr(gallery_routes, "ingest_seestar_folder", boom)
+    monkeypatch.setattr(gallery_routes, "schedule_auto_solve", lambda app_obj, ids: None)
+
+    with app.app_context():
+        gallery_routes.run_ingest_task(app.app_context(), "/dados/seestar", 1)
+
+    status = gallery_routes.BackgroundJobService.get_status(
+        gallery_routes.INGEST_JOB_KEY, default_result="x"
+    )
+    assert status["status"] == "failed"
+    assert status["last_count"] == -1
+    assert "RuntimeError" in status["last_result"]
+
+
+def test_index_post_without_selection(client, app):
+    """POST sem imagens seleccionadas é rejeitado com aviso."""
+    create_user(app, "galsem_user", "galsem@example.com")
+    client.post("/auth/login", data={"username": "galsem_user", "password": "password123"})
+
+    resp = client.post("/gallery/", data={"action": "delete"}, follow_redirects=True)
+    assert resp.status_code == 200
+    assert b"Nenhuma imagem selecionada" in resp.data
+
+
+def test_index_post_delete_removes_file(client, app, tmp_path, monkeypatch):
+    """A acção 'delete' remove a imagem da BD e o ficheiro físico (caminho relativo)."""
+    import app.gallery.routes as gallery_routes
+
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", lambda: upload_dir)
+
+    user_id = create_user(app, "gal_del_user", "gal_del@example.com")
+    client.post("/auth/login", data={"username": "gal_del_user", "password": "password123"})
+
+    ficheiro = upload_dir / "foto.jpg"
+    ficheiro.write_bytes(b"jpeg-dummy")
+    with app.app_context():
+        img = GalleryImage(filename="foto.jpg", title="Foto", filepath="foto.jpg", user_id=user_id)
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.post(
+        "/gallery/", data={"action": "delete", "image_ids": [str(img_id)]}, follow_redirects=True
+    )
+    assert resp.status_code == 200
+    assert b"Imagens eliminadas" in resp.data
+    assert not ficheiro.exists()
+    with app.app_context():
+        assert db.session.get(GalleryImage, img_id) is None
+
+
+def test_index_post_associate_action(client, app):
+    """A acção 'associate' liga imagens à observação própria; de outro utilizador → 403."""
+    from app.models import Observation
+
+    dono_id = create_user(app, "gal_assoc_dono", "gal_assoc_dono@example.com")
+    create_user(app, "gal_assoc_outro", "gal_assoc_outro@example.com")
+    client.post("/auth/login", data={"username": "gal_assoc_dono", "password": "password123"})
+
+    with app.app_context():
+        obs = Observation(target="M31", user_id=dono_id)
+        db.session.add(obs)
+        img = GalleryImage(filename="a.jpg", title="A", filepath="uploads/a.jpg", user_id=dono_id)
+        img_outro = GalleryImage(filename="b.jpg", title="B", filepath="uploads/b.jpg", user_id=2)
+        db.session.add_all([img, img_outro])
+        db.session.commit()
+        obs_propria_id, img_id, img_outro_id = obs.id, img.id, img_outro.id
+
+    # Observação de terceiro → 403
+    with app.app_context():
+        obs_outra = Observation(target="M42", user_id=2)
+        db.session.add(obs_outra)
+        db.session.commit()
+        obs_outra_id = obs_outra.id
+
+    resp = client.post(
+        "/gallery/",
+        data={
+            "action": "associate",
+            "image_ids": [str(img_outro_id)],
+            "observation_id": str(obs_outra_id),
+        },
+    )
+    assert resp.status_code == 403
+
+    # Observação própria → associação aplicada
+    resp = client.post(
+        "/gallery/",
+        data={
+            "action": "associate",
+            "image_ids": [str(img_id)],
+            "observation_id": str(obs_propria_id),
+        },
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert b"Imagens associadas" in resp.data
+    with app.app_context():
+        img_a = db.session.get(GalleryImage, img_id)
+        img_b = db.session.get(GalleryImage, img_outro_id)
+        assert img_a is not None and img_a.observation_id == obs_propria_id
+        # Imagem de outro utilizador nunca é tocada
+        assert img_b is not None and img_b.observation_id is None
+
+
+def test_index_post_update_with_description(client, app):
+    """A acção 'update' aplica também a descrição quando preenchida."""
+    user_id = create_user(app, "gal_upd_desc", "gal_upd_desc@example.com")
+    client.post("/auth/login", data={"username": "gal_upd_desc", "password": "password123"})
+
+    with app.app_context():
+        img = GalleryImage(filename="c.jpg", title="C", filepath="uploads/c.jpg", user_id=user_id)
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.post(
+        "/gallery/",
+        data={
+            "action": "update",
+            "image_ids": [str(img_id)],
+            "description": "Captura de 30s com filtro L",
+        },
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    with app.app_context():
+        img_stored = db.session.get(GalleryImage, img_id)
+        assert img_stored is not None
+        assert img_stored.description == "Captura de 30s com filtro L"
+
+
+def test_index_filters_search_solved_backup_target(client, app):
+    """Os filtros de pesquisa, resolução, backup e alvo restringem a lista."""
+    user_id = create_user(app, "gal_filtros", "gal_filtros@example.com")
+    create_user(app, "gal_filtros_outro", "gal_filtros_outro@example.com")
+    client.post("/auth/login", data={"username": "gal_filtros", "password": "password123"})
+
+    with app.app_context():
+        db.session.add_all(
+            [
+                GalleryImage(
+                    filename="orion.jpg",
+                    title="Nebulosa de Orion",
+                    target_name="M42",
+                    filepath="uploads/orion.jpg",
+                    plate_solved=True,
+                    backup_status=True,
+                    user_id=user_id,
+                ),
+                GalleryImage(
+                    filename="lua.jpg",
+                    title="Lua Cheia",
+                    target_name="Lua",
+                    filepath="uploads/lua.jpg",
+                    plate_solved=False,
+                    backup_status=False,
+                    user_id=user_id,
+                ),
+                GalleryImage(
+                    filename="xyz.jpg",
+                    title="De outro utilizador",
+                    target_name="M42",
+                    filepath="uploads/xyz.jpg",
+                    plate_solved=True,
+                    backup_status=True,
+                    user_id=2,
+                ),
+            ]
+        )
+        db.session.commit()
+
+    body = client.get("/gallery/?q=orion").get_data(as_text=True)
+    assert "Nebulosa de Orion" in body
+    assert "Lua Cheia" not in body
+
+    body = client.get("/gallery/?solved=no").get_data(as_text=True)
+    assert "Lua Cheia" in body
+    assert "Nebulosa de Orion" not in body
+
+    body = client.get("/gallery/?solved=yes").get_data(as_text=True)
+    assert "Nebulosa de Orion" in body
+    assert "Lua Cheia" not in body
+
+    body = client.get("/gallery/?backup=yes").get_data(as_text=True)
+    assert "Nebulosa de Orion" in body
+    assert "Lua Cheia" not in body
+
+    body = client.get("/gallery/?backup=no").get_data(as_text=True)
+    assert "Lua Cheia" in body
+    assert "Nebulosa de Orion" not in body
+
+    body = client.get("/gallery/?target=M42").get_data(as_text=True)
+    assert "Nebulosa de Orion" in body
+    assert "Lua Cheia" not in body
+
+
+def test_upload_without_file_is_rejected(client, app):
+    """POST de upload sem ficheiro mostra aviso e não cria registo."""
+    create_user(app, "gal_sem_file", "gal_sem_file@example.com")
+    client.post("/auth/login", data={"username": "gal_sem_file", "password": "password123"})
+
+    resp = client.post("/gallery/upload", data={"title": "Sem ficheiro"}, follow_redirects=True)
+    assert resp.status_code == 200
+    assert b"Nenhum ficheiro selecionado" in resp.data
+
+
+def test_upload_exception_rolls_back_and_removes_file(client, app, tmp_path, monkeypatch):
+    """Falha na extração de metadados reverte a transacção e apaga o ficheiro parcial."""
+    import app.gallery.routes as gallery_routes
+
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", lambda: upload_dir)
+    monkeypatch.setattr(gallery_routes, "schedule_auto_solve", lambda app_obj, ids: None)
+
+    def boom(filepath):
+        raise OSError("ficheiro corrompido")
+
+    monkeypatch.setattr(gallery_routes, "extract_image_metadata", boom)
+
+    user_id = create_user(app, "gal_boom", "gal_boom@example.com")
+    client.post("/auth/login", data={"username": "gal_boom", "password": "password123"})
+
+    import io
+
+    import pytest
+
+    with pytest.raises(OSError):
+        client.post(
+            "/gallery/upload",
+            data={"image": (io.BytesIO(b"\xff\xd8\xff"), "boa.jpg"), "title": "Boa"},
+            follow_redirects=True,
+        )
+
+    assert list(upload_dir.iterdir()) == []
+    with app.app_context():
+        from app.models import GalleryImage
+
+        assert GalleryImage.query.filter_by(user_id=user_id).count() == 0
+
+
+def test_ingest_route_requires_configured_path(client, app):
+    """Sem SEESTAR_IMPORT_PATH configurado a importação é recusada."""
+    create_user(app, "gal_ing_noconf", "gal_ing_noconf@example.com")
+    client.post("/auth/login", data={"username": "gal_ing_noconf", "password": "password123"})
+
+    resp = client.post("/gallery/ingest", follow_redirects=True)
+    assert resp.status_code == 200
+    assert b"n\xc3\xa3o est\xc3\xa1 configurado" in resp.data
+
+
+def test_ingest_route_rejects_traversal_path(client, app):
+    """Um caminho com segmentos '..' é rejeitado pela validação."""
+    create_user(app, "gal_ing_trav", "gal_ing_trav@example.com")
+    client.post("/auth/login", data={"username": "gal_ing_trav", "password": "password123"})
+    app.config["SEESTAR_IMPORT_PATH"] = "../seestar"
+
+    resp = client.post("/gallery/ingest", follow_redirects=True)
+    assert resp.status_code == 200
+    assert b"segmentos" in resp.data
+
+
+def test_ingest_route_respects_running_job(client, app, tmp_path):
+    """Com uma importação em curso (lock activo) a nova é recusada."""
+    import app.gallery.routes as gallery_routes
+    from app.jobs import BackgroundJobService
+
+    user_id = create_user(app, "gal_ing_busy", "gal_ing_busy@example.com")
+    client.post("/auth/login", data={"username": "gal_ing_busy", "password": "password123"})
+    app.config["SEESTAR_IMPORT_PATH"] = str(tmp_path)
+
+    with app.app_context():
+        job = BackgroundJobService.acquire(
+            job_type="gallery_ingest",
+            resource_key=gallery_routes.INGEST_JOB_KEY,
+            user_id=user_id,
+        )
+    assert job is not None
+
+    resp = client.post("/gallery/ingest", follow_redirects=True)
+    assert resp.status_code == 200
+    assert b"J\xc3\xa1 existe uma importa\xc3\xa7\xc3\xa3o em curso" in resp.data
+
+
+def test_ingest_route_starts_background_thread(client, app, tmp_path, monkeypatch):
+    """Com caminho válido e sem lock, arranca uma thread e confirma o pedido."""
+    import app.gallery.routes as gallery_routes
+
+    class FakeThread:
+        instances: list = []
+
+        def __init__(self, target=None, args=(), **kwargs):
+            FakeThread.instances.append((target, args))
+            self.daemon = False
+
+        def start(self):
+            pass
+
+    monkeypatch.setattr(gallery_routes.threading, "Thread", FakeThread)
+    FakeThread.instances = []
+
+    user_id = create_user(app, "gal_ing_ok", "gal_ing_ok@example.com")
+    client.post("/auth/login", data={"username": "gal_ing_ok", "password": "password123"})
+    app.config["SEESTAR_IMPORT_PATH"] = str(tmp_path)
+
+    try:
+        resp = client.post("/gallery/ingest", follow_redirects=True)
+        assert resp.status_code == 200
+        assert b"Importa\xc3\xa7\xc3\xa3o de imagens iniciada" in resp.data
+        assert len(FakeThread.instances) == 1
+        target, args = FakeThread.instances[0]
+        assert target is gallery_routes.run_ingest_task
+        assert args[1] == str(tmp_path.resolve())
+        assert args[2] == user_id
+    finally:
+        gallery_routes.ingest_status["running"] = False
+
+
+def test_details_post_updates_fields(client, app):
+    """O POST nos detalhes actualiza título, descrição e alvo."""
+    user_id = create_user(app, "gal_det_post", "gal_det_post@example.com")
+    client.post("/auth/login", data={"username": "gal_det_post", "password": "password123"})
+
+    with app.app_context():
+        img = GalleryImage(
+            filename="d.jpg", title="Antigo", filepath="uploads/d.jpg", user_id=user_id
+        )
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.post(
+        f"/gallery/details/{img_id}",
+        data={"title": "Novo título", "description": "Nova descrição", "target_name": "M31"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert b"Detalhes atualizados com sucesso" in resp.data
+    with app.app_context():
+        img_stored = db.session.get(GalleryImage, img_id)
+        assert img_stored is not None
+        assert img_stored.title == "Novo título"
+        assert img_stored.description == "Nova descrição"
+        assert img_stored.target_name == "M31"
+
+
+def test_backfill_skips_complete_metadata(client, app, tmp_path, monkeypatch):
+    """Imagem com todos os metadados técnicos não dispara nova extração."""
+    from datetime import datetime as dt
+
+    import app.gallery.routes as gallery_routes
+
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", lambda: upload_dir)
+
+    def boom(filepath):
+        raise AssertionError("não deveria ser chamado")
+
+    monkeypatch.setattr(gallery_routes, "extract_image_metadata", boom)
+
+    user_id = create_user(app, "gal_bf_completo", "gal_bf_completo@example.com")
+    client.post("/auth/login", data={"username": "gal_bf_completo", "password": "password123"})
+
+    with app.app_context():
+        img = GalleryImage(
+            filename="completa.jpg",
+            title="Completa",
+            filepath=str(upload_dir / "completa.jpg"),
+            target_name="M45",
+            exposure_time=10.0,
+            gain=50,
+            captured_at=dt(2026, 5, 1, 22, 0, 0),
+            user_id=user_id,
+        )
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+
+
+def test_backfill_relative_filepath_uses_upload_dir(client, app, tmp_path, monkeypatch):
+    """Caminho relativo na BD é resolvido contra o directório de uploads."""
+    from PIL import Image
+
+    import app.gallery.routes as gallery_routes
+
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", lambda: upload_dir)
+
+    img = Image.new("RGB", (8, 8))
+    exif = img.getexif()
+    exif[270] = "NGC 6960"
+    jpg = upload_dir / "relativa.jpg"
+    img.save(jpg, exif=exif.tobytes())
+
+    user_id = create_user(app, "gal_bf_rel", "gal_bf_rel@example.com")
+    client.post("/auth/login", data={"username": "gal_bf_rel", "password": "password123"})
+
+    with app.app_context():
+        image = GalleryImage(
+            filename="relativa.jpg",
+            title="Relativa",
+            filepath="relativa.jpg",  # caminho relativo → resolvido na página
+            user_id=user_id,
+        )
+        db.session.add(image)
+        db.session.commit()
+        img_id = image.id
+
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    with app.app_context():
+        image = db.session.get(GalleryImage, img_id)
+        assert image is not None
+        assert image.target_name == "NGC 6960"
+
+
+def test_backfill_swallows_extraction_error(client, app, tmp_path, monkeypatch):
+    """Falha na extração de metadados não quebra a página de detalhes."""
+    import app.gallery.routes as gallery_routes
+
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", lambda: upload_dir)
+
+    def boom(filepath):
+        raise ValueError("FITS inválido")
+
+    monkeypatch.setattr(gallery_routes, "extract_image_metadata", boom)
+
+    user_id = create_user(app, "gal_bf_boom", "gal_bf_boom@example.com")
+    client.post("/auth/login", data={"username": "gal_bf_boom", "password": "password123"})
+
+    ficheiro = upload_dir / "corrompida.fits"
+    ficheiro.write_bytes(b"CONTRO=DEGLOBO")
+    with app.app_context():
+        img = GalleryImage(
+            filename="corrompida.fits",
+            title="Corrompida",
+            filepath=str(ficheiro),
+            user_id=user_id,
+        )
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    with app.app_context():
+        img_stored = db.session.get(GalleryImage, img_id)
+        assert img_stored is not None
+        assert img_stored.target_name is None
+
+
+def test_remove_image_file_swallows_errors(client, app, monkeypatch):
+    """Se a resolução do directório falhar, a imagem é removida da BD na mesma."""
+    import app.gallery.routes as gallery_routes
+
+    def boom():
+        raise OSError("directório indisponível")
+
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", boom)
+
+    user_id = create_user(app, "gal_rm_err", "gal_rm_err@example.com")
+    client.post("/auth/login", data={"username": "gal_rm_err", "password": "password123"})
+
+    with app.app_context():
+        img = GalleryImage(filename="e.jpg", title="E", filepath="uploads/e.jpg", user_id=user_id)
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.post(
+        "/gallery/", data={"action": "delete", "image_ids": [str(img_id)]}, follow_redirects=True
+    )
+    assert resp.status_code == 200
+    with app.app_context():
+        assert db.session.get(GalleryImage, img_id) is None
