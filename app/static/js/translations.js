@@ -170,6 +170,9 @@ const TRANSLATIONS = {
     telescopius_base_hint: '(configurável em Configurações)',
 
     nav_ephemeris_iss: 'ISS', eph_iss_desc: 'Posição da ISS em tempo real.',
+    nav_satellites: 'Satélites', eph_satellites_desc: 'Distância entre satélites do grupo stations da Celestrak e corpos do sistema solar.',
+    eph_satellite_label: 'Satélite', eph_satellites_empty: 'Dados de satélites indisponíveis. Atualize os dados de efemérides na página principal.',
+    eph_iss_more: 'Ver todos os satélites do grupo stations',
     eph_celestial_body: 'Corpo Celeste', eph_sun: 'Sol', eph_moon: 'Lua', eph_mars: 'Marte',
     eph_jupiter: 'Júpiter', eph_saturn: 'Saturno', eph_waiting: 'Aguardando cálculo...',
     tele_not_implemented: 'O proxy do Telescopius ainda não está implementado.',
@@ -357,6 +360,9 @@ const TRANSLATIONS = {
     telescopius_base_hint: '(configurable in Settings)',
 
     nav_ephemeris_iss: 'ISS', eph_iss_desc: 'ISS real-time position.',
+    nav_satellites: 'Satellites', eph_satellites_desc: 'Distance between Celestrak stations-group satellites and solar system bodies.',
+    eph_satellite_label: 'Satellite', eph_satellites_empty: 'Satellite data unavailable. Refresh the ephemeris data on the main page.',
+    eph_iss_more: 'See all stations-group satellites',
     eph_celestial_body: 'Celestial Body', eph_sun: 'Sun', eph_moon: 'Moon', eph_mars: 'Mars',
     eph_jupiter: 'Jupiter', eph_saturn: 'Saturn', eph_waiting: 'Waiting for calculation...',
     tele_not_implemented: 'Telescopius proxy is not yet implemented.',
@@ -534,6 +540,9 @@ const TRANSLATIONS = {
     telescopius_base_hint: '(configurable dans Paramètres)',
 
     nav_ephemeris_iss: 'ISS', eph_iss_desc: 'Position de l\'ISS en temps réel.',
+    nav_satellites: 'Satellites', eph_satellites_desc: 'Distance entre les satellites du groupe stations de Celestrak et les corps du système solaire.',
+    eph_satellite_label: 'Satellite', eph_satellites_empty: 'Données de satellites indisponibles. Actualisez les données d\'éphémérides sur la page principale.',
+    eph_iss_more: 'Voir tous les satellites du groupe stations',
     eph_celestial_body: 'Corps Céleste', eph_sun: 'Soleil', eph_moon: 'Lune', eph_mars: 'Mars',
     eph_jupiter: 'Jupiter', eph_saturn: 'Saturne', eph_waiting: 'Calcul en cours...',
     tele_not_implemented: 'Le proxy Telescopius n\'est pas implémenté.',
@@ -711,6 +720,9 @@ const TRANSLATIONS = {
     telescopius_base_hint: '(configurabile in Impostazioni)',
 
     nav_ephemeris_iss: 'ISS', eph_iss_desc: 'Posizione ISS in tempo reale.',
+    nav_satellites: 'Satelliti', eph_satellites_desc: 'Distanza tra i satelliti del gruppo stations di Celestrak e i corpi del sistema solare.',
+    eph_satellite_label: 'Satellite', eph_satellites_empty: 'Dati dei satelliti non disponibili. Aggiorna i dati delle efemeridi nella pagina principale.',
+    eph_iss_more: 'Vedi tutti i satelliti del gruppo stations',
     eph_celestial_body: 'Corpo Celeste', eph_sun: 'Sole', eph_moon: 'Luna', eph_mars: 'Marte',
     eph_jupiter: 'Giove', eph_saturn: 'Saturno', eph_waiting: 'In attesa di calcolo...',
     tele_not_implemented: 'Il proxy Telescopius non è implementato.',
@@ -888,6 +900,9 @@ const TRANSLATIONS = {
     telescopius_base_hint: '(in den Einstellungen konfigurierbar)',
 
     nav_ephemeris_iss: 'ISS', eph_iss_desc: 'Echtzeit-Position der ISS.',
+    nav_satellites: 'Satelliten', eph_satellites_desc: 'Entfernung zwischen Satelliten der Celestrak-Station-Gruppe und Körpern des Sonnensystems.',
+    eph_satellite_label: 'Satellit', eph_satellites_empty: 'Satellitendaten nicht verfügbar. Aktualisieren Sie die Ephemeriden auf der Hauptseite.',
+    eph_iss_more: 'Alle Satelliten der Station-Gruppe anzeigen',
     eph_celestial_body: 'Himmelskörper', eph_sun: 'Sonne', eph_moon: 'Mond', eph_mars: 'Mars',
     eph_jupiter: 'Jupiter', eph_saturn: 'Saturn', eph_waiting: 'Werte Berechnung...',
     tele_not_implemented: 'Der Telescopius-Proxy ist noch nicht implementiert.',

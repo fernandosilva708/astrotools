@@ -9,12 +9,15 @@ from skyfield.api import wgs84
 
 from app.decorators import admin_required
 from app.ephemeris.service import (
+    ISS_NAME,
     PLANET_KEYS,
     EphemerisDataUnavailable,
     calculate_iss_distance_au,
     earth,
     get_body_object,
     get_iss,
+    get_satellite,
+    list_satellites,
     loader,
     planets,
     ts,
@@ -67,6 +70,14 @@ def index():
 def iss_page():
     """Apresenta a página de acompanhamento da Estação Espacial Internacional."""
     return render_template("ephemeris/iss.html")
+
+
+@ephemeris_bp.route("/satellites")
+@login_required
+def satellites_page():
+    """Apresenta a página de satélites (grupo stations da Celestrak)."""
+    satellites = list_satellites()
+    return render_template("ephemeris/satellites.html", satellites=satellites)
 
 
 @ephemeris_bp.route("/calculate", methods=["POST"])
@@ -167,6 +178,37 @@ def calculate_iss():
         logger.exception("Erro ao calcular distância ISS-%s", target_name)
         return jsonify(
             {"status": "error", "message": "Erro interno ao calcular distância da ISS."}
+        ), 500
+
+
+@ephemeris_bp.route("/calculate_satellite", methods=["POST"])
+@login_required
+def calculate_satellite():
+    """Calcula a distância 3D instantânea de um satélite em relação a um corpo celeste.
+
+    Aceita ``satellite`` (nome no grupo stations da Celestrak; predefinição: a
+    ISS) e ``target`` (corpo celeste suportado pelo kernel DE440).
+    """
+    data = request.get_json(silent=True) or {}
+    satellite_name = str(data.get("satellite") or ISS_NAME).strip()
+    target_name = str(data.get("target", "")).lower().strip()
+
+    planet_key = PLANET_KEYS.get(target_name)
+    satellite = get_satellite(satellite_name)
+    if not satellite or planet_key is None:
+        return jsonify({"status": "error", "message": "Satélite ou objeto não encontrado."}), 400
+
+    try:
+        t = ts.now()
+        body = planets[planet_key]
+        distance = calculate_iss_distance_au(satellite, body, t, earth)
+        return jsonify({"status": "success", "distance_au": f"{distance:.4f}"})
+    except EphemerisDataUnavailable as exc:
+        return jsonify({"status": "error", "message": str(exc)}), 503
+    except Exception:
+        logger.exception("Erro ao calcular distância %s-%s", satellite_name, target_name)
+        return jsonify(
+            {"status": "error", "message": "Erro interno ao calcular distância do satélite."}
         ), 500
 
 

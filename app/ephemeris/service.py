@@ -261,11 +261,11 @@ def get_planet_for_target(target_name: str) -> Any | None:
 
 
 def calculate_iss_distance_au(iss: Any, body: Any, t: Any, earth_body: Any | None = None) -> float:
-    """Calcula a distância 3D entre a ISS e um corpo celeste no frame geocêntrico.
+    """Calcula a distância 3D entre um satélite (ex. ISS) e um corpo celeste.
 
-    A posição da ISS é geocêntrica (GCRS). A posição dos planetas no kernel
-    DE440 é baricêntrica, pelo que é subtraído o vector da Terra a partir do
-    centro do sistema solar antes de calcular a norma da diferença.
+    A posição do satélite é geocêntrica (GCRS). A posição dos planetas no
+    kernel DE440 é baricêntrica, pelo que é subtraído o vector da Terra a
+    partir do centro do sistema solar antes de calcular a norma da diferença.
     """
     earth_vector = earth_body if earth_body is not None else get_earth()
     iss_position = list(iss.at(t).position.au)
@@ -290,6 +290,11 @@ def calculate_iss_distance_au(iss: Any, body: Any, t: Any, earth_body: Any | Non
 TLE_CACHE_TTL_SECONDS = 12 * 3600
 MPC_CACHE_TTL_SECONDS = 24 * 3600
 
+# Grupo "stations" da Celestrak (ISS, estações espaciais chinesas e naves
+# tripuladas) e nome da ISS no catálogo, usados por get_satellite/get_iss.
+STATIONS_GROUP_URL = "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle"
+ISS_NAME = "ISS (ZARYA)"
+
 
 def _is_file_fresh(path: Path, ttl_seconds: int) -> bool:
     """Indica se um ficheiro de cache local existe e ainda está dentro do TTL."""
@@ -298,29 +303,54 @@ def _is_file_fresh(path: Path, ttl_seconds: int) -> bool:
     return (time.time() - path.stat().st_mtime) < ttl_seconds
 
 
-def get_iss() -> Any:
-    """Carrega o TLE da ISS usando cache local com TTL de 12 horas."""
-    data_dir = get_ephemeris_data_dir(create=True)
-    stations_file = data_dir / "stations.txt"
+def _ensure_stations_file() -> Path | None:
+    """Garante o cache local ``stations.txt`` (descarrega se expirado ou ausente).
+
+    Devolve o caminho do ficheiro ou ``None`` se o download falhar e não existir
+    cache anterior (nesse caso as funções de satélite devolvem resultados vazios).
+    """
+    stations_file = get_ephemeris_data_dir(create=True) / "stations.txt"
     if not _is_file_fresh(stations_file, TLE_CACHE_TTL_SECONDS):
         try:
-            loader.download(
-                "https://celestrak.org/NORAD/elements/gp.php?GROUP=stations&FORMAT=tle",
-                filename="stations.txt",
-            )
+            loader.download(STATIONS_GROUP_URL, filename="stations.txt")
         except Exception as e:
-            logger.warning("Não foi possível descarregar TLEs da ISS: %s", e)
+            logger.warning("Não foi possível descarregar TLEs do grupo stations: %s", e)
             if not stations_file.is_file():
                 return None
+    return stations_file
 
+
+def _load_stations_satellites() -> list[Any]:
+    """Lê todos os satélites do grupo stations a partir do cache local."""
+    stations_file = _ensure_stations_file()
+    if stations_file is None:
+        return []
     try:
-        satellites = loader.tle_file(str(stations_file))
-        for sat in satellites:
-            if sat.name == "ISS (ZARYA)":
-                return sat
+        return list(loader.tle_file(str(stations_file)))
     except Exception as e:
         logger.error("Erro ao processar ficheiro de TLE: %s", e)
+        return []
+
+
+def list_satellites() -> list[str]:
+    """Devolve os nomes dos satélites disponíveis no grupo stations (ordenados)."""
+    return sorted(satellite.name for satellite in _load_stations_satellites())
+
+
+def get_satellite(name: str) -> Any | None:
+    """Procura um satélite pelo nome (case-insensitive) no grupo stations."""
+    target = name.strip().lower()
+    if not target:
+        return None
+    for satellite in _load_stations_satellites():
+        if satellite.name.strip().lower() == target:
+            return satellite
     return None
+
+
+def get_iss() -> Any:
+    """Carrega o TLE da ISS (Zarya) usando cache local com TTL de 12 horas."""
+    return get_satellite(ISS_NAME)
 
 
 MPCORB_FILENAME = "MPCORB.DAT.gz"

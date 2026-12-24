@@ -36,6 +36,7 @@
                 <li><a href="{{ url_for('weather.index') }}" data-i18n="nav_weather">Meteorologia</a></li>
                 <li><a href="{{ url_for('astrometry.index') }}" data-i18n="nav_platesolve">Plate Solve</a></li>
                 <li><a href="{{ url_for('ephemeris.index') }}" data-i18n="nav_ephemeris">Efemérides</a></li>
+                <li><a href="{{ url_for('ephemeris.satellites_page') }}" data-i18n="nav_satellites">Satélites</a></li>
                 <li><a href="{{ url_for('telescopius.index') }}" data-i18n="nav_telescopius">Telescopius</a></li>
                 <li><a href="{{ url_for('backup.index') }}" data-i18n="nav_backup">Backup</a></li>
                 {% if current_user.is_authenticated %}

@@ -1,0 +1,43 @@
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+{% extends 'base.html' %}
+{% block title %}Satélites — AstroTools{% endblock %}
+
+{% block content %}
+<h1 data-i18n="nav_satellites">Satélites</h1>
+<p data-i18n="eph_satellites_desc">Distância entre satélites do grupo stations da Celestrak e corpos do sistema solar.</p>
+
+<article>
+    {% if satellites %}
+    <div class="grid">
+        <label>
+            <span data-i18n="eph_satellite_label">Satélite</span>
+            <select id="satellite">
+                {% for sat in satellites %}
+                <option value="{{ sat }}">{{ sat }}</option>
+                {% endfor %}
+            </select>
+        </label>
+        <label>
+            <span data-i18n="eph_celestial_body">Corpo Celeste</span>
+            <select id="target">
+                <option value="sun" data-i18n="eph_sun">Sol</option>
+                <option value="moon" data-i18n="eph_moon">Lua</option>
+                <option value="mars" data-i18n="eph_mars">Marte</option>
+                <option value="jupiter" data-i18n="eph_jupiter">Júpiter</option>
+                <option value="saturn" data-i18n="eph_saturn">Saturno</option>
+            </select>
+        </label>
+    </div>
+    <button type="button" id="btn-calc-satellite" data-calc-url="{{ url_for('ephemeris.calculate_satellite') }}" data-i18n="eph_calculate">Calcular Distância</button>
+    <div id="results" data-i18n="eph_waiting">
+        Aguardando cálculo...
+    </div>
+    {% else %}
+    <p data-i18n="eph_satellites_empty">Dados de satélites indisponíveis. Atualize os dados de efemérides na página principal.</p>
+    {% endif %}
+</article>
+{% endblock %}
+
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/satellites.js') }}"></script>
+{% endblock %}
