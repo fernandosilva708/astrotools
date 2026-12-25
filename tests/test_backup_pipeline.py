@@ -424,8 +424,6 @@ def test_phase_b_lsjson_falha_devolve_zero(tmp_path, monkeypatch):
             return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
         return subprocess.CompletedProcess(cmd, 2, stdout="", stderr="erro remoto")
 
-    import app.backup.sync as mod
-
     with app.app_context():
         target = _write_file(gallery / "IMG_200.jpg", b"dados")
         db.session.add(
@@ -438,12 +436,10 @@ def test_phase_b_lsjson_falha_devolve_zero(tmp_path, monkeypatch):
             )
         )
         db.session.commit()
-        original_run = mod.subprocess.run
-        mod.subprocess.run = _run_fail
-        try:
-            verified = mod.mark_uploaded_from_remote(_dummy_session(), str(gallery), "onedrive:x")
-        finally:
-            mod.subprocess.run = original_run
+        monkeypatch.setattr(backup_sync.subprocess, "run", _run_fail)
+        verified = backup_sync.mark_uploaded_from_remote(
+            _dummy_session(), str(gallery), "onedrive:x"
+        )
     assert verified == 0
 
 
@@ -458,8 +454,6 @@ def _dummy_session():
 
 def test_phase_b_lsjson_json_invalido_devolve_zero(tmp_path, monkeypatch):
     """lsjson com stdout não-JSON: nenhuma imagem é verificada."""
-    import app.backup.sync as mod
-
     app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, lsjson_entries=[])
 
     def _run_ruim(cmd, **kwargs):
@@ -480,19 +474,13 @@ def test_phase_b_lsjson_json_invalido_devolve_zero(tmp_path, monkeypatch):
         )
         db.session.commit()
         session = _dummy_session()
-        original_run = mod.subprocess.run
-        mod.subprocess.run = _run_ruim
-        try:
-            verified = mod.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
-        finally:
-            mod.subprocess.run = original_run
+        monkeypatch.setattr(backup_sync.subprocess, "run", _run_ruim)
+        verified = backup_sync.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
     assert verified == 0
 
 
 def test_phase_b_imagem_fora_da_pasta_fonte_e_ignorada(tmp_path, monkeypatch):
     """Imagem cujo caminho não está sob a pasta fonte não é verificada."""
-    import app.backup.sync as mod
-
     app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, lsjson_entries=[])
     fora = tmp_path / "outra_pasta"
     fora.mkdir()
@@ -517,19 +505,13 @@ def test_phase_b_imagem_fora_da_pasta_fonte_e_ignorada(tmp_path, monkeypatch):
         )
         db.session.commit()
         session = _dummy_session()
-        original_run = mod.subprocess.run
-        mod.subprocess.run = _run_ok
-        try:
-            verified = mod.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
-        finally:
-            mod.subprocess.run = original_run
+        monkeypatch.setattr(backup_sync.subprocess, "run", _run_ok)
+        verified = backup_sync.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
     assert verified == 0
 
 
 def test_phase_b_tamanho_local_desconhecido_usa_stat(tmp_path, monkeypatch):
     """Sem file_size na BD, o tamanho local vem do stat do ficheiro."""
-    import app.backup.sync as mod
-
     app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, lsjson_entries=[])
     dados = b"12345"
 
@@ -552,12 +534,8 @@ def test_phase_b_tamanho_local_desconhecido_usa_stat(tmp_path, monkeypatch):
         db.session.add(image)
         db.session.commit()
         session = _dummy_session()
-        original_run = mod.subprocess.run
-        mod.subprocess.run = _run_ok
-        try:
-            verified = mod.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
-        finally:
-            mod.subprocess.run = original_run
+        monkeypatch.setattr(backup_sync.subprocess, "run", _run_ok)
+        verified = backup_sync.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
         db.session.refresh(image)
     assert verified == 1
     assert image.upload_status == "uploaded"
@@ -565,20 +543,14 @@ def test_phase_b_tamanho_local_desconhecido_usa_stat(tmp_path, monkeypatch):
 
 def test_phase_b_falha_critica_sessao_failed(tmp_path, monkeypatch):
     """Uma exceção inesperada marca a sessão como failed sem rebentar."""
-    import app.backup.sync as mod
-
     app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, lsjson_entries=[])
 
     def _run_boom(cmd, **kwargs):
         raise RuntimeError("falha crítica simulada")
 
     with app.app_context():
-        original_run = mod.subprocess.run
-        mod.subprocess.run = _run_boom
-        try:
-            result = run_phase_b(triggered_by="cli")
-        finally:
-            mod.subprocess.run = original_run
+        monkeypatch.setattr(backup_sync.subprocess, "run", _run_boom)
+        result = run_phase_b(triggered_by="cli")
     assert result["ok"] is False
     assert result["status"] == "failed"
     assert "Falha interna" in result["result"]
