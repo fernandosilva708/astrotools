@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Testes das funções puras do catálogo celeste estático (app/catalog.py)."""
+
+from app.catalog import (
+    BINOCULAR_LIMIT,
+    MESSIER_CATALOG,
+    NUDE_EYE_LIMIT,
+    classify_target,
+    messier_entries,
+    messier_lookup,
+    normalize_target_name,
+)
+
+
+def test_messier_catalog_tem_110_entradas_normalizadas():
+    """O catálogo Messier tem exactamente 110 objetos com todos os campos."""
+    entradas = messier_entries()
+    assert len(entradas) == len(MESSIER_CATALOG) == 110
+    for entrada in entradas:
+        assert set(entrada) == {
+            "name",
+            "ra",
+            "dec",
+            "magnitude",
+            "size_arcmin",
+            "category",
+            "description",
+        }
+        assert entrada["name"].startswith("M")
+
+
+def test_classify_target_limiares():
+    """A classificação respeita os limiares de magnitude do módulo."""
+    assert classify_target(None) == "desconhecido"
+    assert classify_target(NUDE_EYE_LIMIT - 0.1) == "olho_nu"
+    assert classify_target(NUDE_EYE_LIMIT) == "binoculos"
+    assert classify_target(BINOCULAR_LIMIT - 0.1) == "binoculos"
+    assert classify_target(BINOCULAR_LIMIT) == "telescopio"
+    assert classify_target(15.0) == "telescopio"
+
+
+def test_normalize_target_name_remove_prefixos_e_pontuacao():
+    """Prefixos 'messier'/'m', espaços e pontuação são removidos."""
+    assert normalize_target_name("Messier 31") == "31"
+    assert normalize_target_name("M 42") == "42"
+    assert normalize_target_name("m13") == "13"
+    assert normalize_target_name("M45 Pleiades") == "45pleiades"
+    assert normalize_target_name("  NGC-7000  ") == "ngc7000"
+    assert normalize_target_name("") == ""
+
+
+def test_messier_lookup_cruza_nomes_normalizados():
+    """O mapa de lookup resolve designações normalizadas para entradas."""
+    lookup = messier_lookup()
+    assert len(lookup) == 110
+    assert lookup["31"]["name"] == "M31"
+    assert lookup["42"]["name"] == "M42"
+    # Designações com prefixo redundante convergem para a mesma entrada.
+    assert normalize_target_name("Messier 31") in lookup
+    assert lookup[normalize_target_name("Messier 31")] is lookup["31"]
