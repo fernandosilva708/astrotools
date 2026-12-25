@@ -77,6 +77,32 @@ def test_templates_nao_usam_strftime_direto():
     )
 
 
+def test_templates_th_exigem_scope():
+    """Todo <th> dos templates declara scope (acessibilidade).
+
+    Leitores de ecrã usam ``scope`` para associar células aos cabeçalhos.
+    Todos os ``<th>`` do projeto são cabeçalhos de coluna (dentro de
+    ``<thead>``), pelo que ``scope="col"`` foi acrescentado a 25/12/2026;
+    esta guarda impede omissões em tabelas novas.
+    """
+    import re
+    from pathlib import Path
+
+    templates_dir = Path(__file__).resolve().parent.parent / "app" / "templates"
+    # <th> seguido de espaço ou ">" (não confunde com <thead>); exclui os
+    # que já têm scope=.
+    th_tag = re.compile(r"<th(?=[\s>])(?![^>]*\bscope\s*=)", re.IGNORECASE)
+    offenders: list[str] = []
+    for template in sorted(templates_dir.rglob("*.html")):
+        text = template.read_text(encoding="utf-8")
+        for match in th_tag.finditer(text):
+            line = text[: match.start()].count("\n") + 1
+            offenders.append(f"{template.name}:{line}")
+    assert not offenders, 'Templates com <th> sem scope (usar scope="col"):\n' + "\n".join(
+        offenders
+    )
+
+
 def test_formatter_estruturado_em_json():
     """O formatador estruturado emite JSON com metadados quando as_json está ativo."""
     from app import _StructuredFormatter
