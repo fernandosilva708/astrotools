@@ -676,6 +676,32 @@ def test_backup_index_renders_for_logged_user(app, client):
     assert response.status_code == 200
 
 
+def test_backup_index_remote_control_admin_only(app, client):
+    """O cartão de controlo remoto do Seestar só aparece a administradores.
+
+    Os endpoints /backup/seestar/* são admin_required; mostrar o cartão a
+    utilizadores comuns geraria erros 403 na interface.
+    """
+    _create_user("viewer_remote")
+    _login(client, "viewer_remote")
+    html = client.get("/backup/").get_data(as_text=True)
+    assert 'id="seestar-remote-status"' not in html
+    assert "seestar_remote.js" not in html
+
+    client.get("/auth/logout")
+    _create_user("admin_remote", is_admin=True)
+    _login(client, "admin_remote")
+    html = client.get("/backup/").get_data(as_text=True)
+    assert 'id="seestar-remote-status"' in html
+    assert 'id="seestar-remote-check"' in html
+    assert 'data-seestar-action="park"' in html
+    assert 'data-seestar-action="abort"' in html
+    assert 'data-seestar-action="capture"' in html
+    assert 'data-seestar-action="slew"' in html
+    # O módulo dedicado é carregado via block scripts (nível superior).
+    assert "seestar_remote.js" in html
+
+
 def test_status_json_admin_only(app, client):
     """``/backup/status.json`` é restrito à administração."""
     _create_user("naoadmin")
@@ -863,7 +889,10 @@ def test_seestar_remote_status_requires_host(app, client, monkeypatch):
 
     response = client.get("/backup/seestar/status")
     assert response.status_code == 400
-    assert response.get_json()["connected"] is False
+    data = response.get_json()
+    assert data["connected"] is False
+    # error_key permite ao cliente (UI de controlo remoto) traduzir o erro.
+    assert data["error_key"] == "seestar_host_not_configured"
 
 
 def test_seestar_remote_status_success(app, client, monkeypatch):
@@ -890,6 +919,7 @@ def test_seestar_remote_status_unavailable(app, client, monkeypatch):
 
     response = client.get("/backup/seestar/status")
     assert response.status_code == 503
+    assert response.get_json()["error_key"] == "seestar_unavailable"
 
 
 def test_seestar_remote_status_value_error(app, client, monkeypatch):
@@ -913,6 +943,7 @@ def test_seestar_remote_status_generic_error(app, client, monkeypatch):
 
     response = client.get("/backup/seestar/status")
     assert response.status_code == 502
+    assert response.get_json()["error_key"] == "seestar_contact_error"
 
 
 def test_seestar_action_missing_host(app, client, monkeypatch):
@@ -923,6 +954,7 @@ def test_seestar_action_missing_host(app, client, monkeypatch):
 
     response = client.post("/backup/seestar/action", json={"action": "park"})
     assert response.status_code == 400
+    assert response.get_json()["error_key"] == "seestar_host_not_configured"
 
 
 def test_seestar_action_invalid_action(app, client, monkeypatch):
@@ -934,6 +966,7 @@ def test_seestar_action_invalid_action(app, client, monkeypatch):
     response = client.post("/backup/seestar/action", json={"action": "dançar"})
     assert response.status_code == 400
     assert "inválida" in response.get_json()["error"]
+    assert response.get_json()["error_key"] == "seestar_invalid_action"
 
 
 def test_seestar_action_park_success_and_failure(app, client, monkeypatch):
@@ -948,7 +981,10 @@ def test_seestar_action_park_success_and_failure(app, client, monkeypatch):
     assert client.post("/backup/seestar/action", json={"action": "PARK"}).status_code == 200
 
     _FakeSeestarController.action_result = False
-    assert client.post("/backup/seestar/action", json={"action": "abort"}).status_code == 502
+    response = client.post("/backup/seestar/action", json={"action": "abort"})
+    assert response.status_code == 502
+    # Acção aceite mas não confirmada pelo telescópio: chave traduzível.
+    assert response.get_json()["error_key"] == "seestar_action_failed"
 
 
 def test_seestar_action_slew_validation(app, client, monkeypatch):
@@ -964,6 +1000,7 @@ def test_seestar_action_slew_validation(app, client, monkeypatch):
     response = client.post("/backup/seestar/action", json={"action": "slew"})
     assert response.status_code == 400
     assert "falta" in response.get_json()["error"]
+    assert response.get_json()["error_key"] == "seestar_missing_coords"
 
     # Ra fora de limites
     response = client.post(
@@ -971,6 +1008,7 @@ def test_seestar_action_slew_validation(app, client, monkeypatch):
     )
     assert response.status_code == 400
     assert "limites" in response.get_json()["error"]
+    assert response.get_json()["error_key"] == "seestar_coords_out_of_range"
 
     # Coordenadas válidas
     response = client.post(
@@ -998,15 +1036,17 @@ def test_seestar_action_capture_validation(app, client, monkeypatch):
     response = client.post("/backup/seestar/action", json={"action": "capture", "exposure": 0.0})
     assert response.status_code == 400
     assert "exposição" in response.get_json()["error"]
+    assert response.get_json()["error_key"] == "seestar_invalid_exposure"
 
     # Exposição válida
     response = client.post("/backup/seestar/action", json={"action": "capture", "exposure": 30.0})
     assert response.status_code == 200
 
-    # Erro genérico do controlador → 502
+    # Erro genérico do controlador → 502 com chave traduzível
     _FakeSeestarController.action_error = RuntimeError("hardware indisponível")
     response = client.post("/backup/seestar/action", json={"action": "park"})
     assert response.status_code == 502
+    assert response.get_json()["error_key"] == "seestar_comm_error"
     _FakeSeestarController.action_error = None
 
 

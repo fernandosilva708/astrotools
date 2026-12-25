@@ -54,6 +54,51 @@
         </form>
     </article>
 
+    {% if current_user.is_admin %}
+    <article>
+        <h2 data-i18n="seestar_remote_title">Controlo Remoto do Seestar</h2>
+        <p data-i18n="seestar_remote_desc">Comandos diretos ao telescópio via protocolo Alpaca/REST. O endereço configura-se em Configurações (SEESTAR_HOST).</p>
+        <p>
+            <strong><span data-i18n="backup_status_label">Estado</span>:</strong>
+            <span id="seestar-remote-status" role="status" aria-live="polite" data-i18n="seestar_remote_unknown">Desconhecido</span><br>
+            <button type="button" id="seestar-remote-check" class="secondary outline"
+                    data-status-url="{{ url_for('backup.seestar_remote_status') }}"
+                    data-i18n="seestar_remote_check">Verificar estado</button>
+        </p>
+        <div class="grid">
+            <button type="button" class="secondary" data-seestar-action="park"
+                    data-action-url="{{ url_for('backup.seestar_remote_action') }}"
+                    data-i18n="seestar_remote_park">Estacionar (Park)</button>
+            <button type="button" class="secondary" data-seestar-action="abort"
+                    data-action-url="{{ url_for('backup.seestar_remote_action') }}"
+                    data-i18n="seestar_remote_abort">Parar (Abort)</button>
+        </div>
+        <div class="form-inline-end">
+            <label>
+                <span data-i18n="seestar_remote_exposure_label">Exposição (s)</span>
+                <input type="number" id="seestar-exposure" min="0.001" max="3600" step="0.5" value="30">
+            </label>
+            <button type="button" data-seestar-action="capture"
+                    data-action-url="{{ url_for('backup.seestar_remote_action') }}"
+                    data-i18n="seestar_remote_capture">Capturar</button>
+        </div>
+        <div class="form-inline-end">
+            <label>
+                <span data-i18n="seestar_remote_ra_label">AR (horas)</span>
+                <input type="number" id="seestar-ra" min="0" max="24" step="0.1" placeholder="12.5">
+            </label>
+            <label>
+                <span data-i18n="seestar_remote_dec_label">Dec (graus)</span>
+                <input type="number" id="seestar-dec" min="-90" max="90" step="0.5" placeholder="-30.0">
+            </label>
+            <button type="button" data-seestar-action="slew"
+                    data-action-url="{{ url_for('backup.seestar_remote_action') }}"
+                    data-i18n="seestar_remote_slew">Apontar (Slew)</button>
+        </div>
+        <p><span id="seestar-remote-result" role="status" aria-live="polite"></span></p>
+    </article>
+    {% endif %}
+
     <article>
         <h2 data-i18n="backup_pipeline_title">Pipeline de Cópia (2 Fases)</h2>
         <p data-i18n="backup_pipeline_desc">Seestar → Raspberry Pi (Fase A, verificada) → OneDrive (Fase B, rclone). A Fase C só remove ficheiros locais após verificação no remoto.</p>
@@ -90,4 +135,10 @@
         </ul>
     </article>
 </div>
+{% endblock %}
+
+{% block scripts %}
+{% if current_user.is_admin %}
+<script src="{{ url_for('static', filename='js/seestar_remote.js') }}"></script>
+{% endif %}
 {% endblock %}

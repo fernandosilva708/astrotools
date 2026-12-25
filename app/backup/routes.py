@@ -777,18 +777,35 @@ def seestar_remote_status():
     """Consulta o estado Alpaca/REST do telescópio Seestar configurado."""
     host = get_runtime_config("SEESTAR_HOST", "") or current_app.config.get("SEESTAR_HOST", "")
     if not host:
-        return jsonify({"connected": False, "error": "SEESTAR_HOST não configurado."}), 400
+        return jsonify(
+            {
+                "connected": False,
+                "error": "SEESTAR_HOST não configurado.",
+                "error_key": "seestar_host_not_configured",
+            }
+        ), 400
     try:
         controller = SeestarController(str(host))
         status = controller.get_status()
         if status is None:
-            return jsonify({"connected": False, "status": None}), 503
+            # Telescópio inacessível ou a não reportar estado: o cliente traduz
+            # a chave em vez de mostrar um payload vazio.
+            return jsonify(
+                {"connected": False, "status": None, "error_key": "seestar_unavailable"}
+            ), 503
         return jsonify({"connected": True, "status": status})
     except ValueError as exc:
+        # Erro de validação do endereço (dinâmico): mantém-se a mensagem PT.
         return jsonify({"connected": False, "error": str(exc)}), 400
     except Exception:
         logger.exception("Erro ao consultar estado remoto do Seestar")
-        return jsonify({"connected": False, "error": "Erro ao contactar o Seestar."}), 502
+        return jsonify(
+            {
+                "connected": False,
+                "error": "Erro ao contactar o Seestar.",
+                "error_key": "seestar_contact_error",
+            }
+        ), 502
 
 
 @backup_bp.route("/seestar/action", methods=["POST"])
@@ -800,9 +817,17 @@ def seestar_remote_action():
     host = get_runtime_config("SEESTAR_HOST", "") or current_app.config.get("SEESTAR_HOST", "")
     action = str(data.get("action", "")).strip().lower()
     if not host:
-        return jsonify({"ok": False, "error": "SEESTAR_HOST não configurado."}), 400
+        return jsonify(
+            {
+                "ok": False,
+                "error": "SEESTAR_HOST não configurado.",
+                "error_key": "seestar_host_not_configured",
+            }
+        ), 400
     if action not in {"park", "abort", "slew", "capture"}:
-        return jsonify({"ok": False, "error": "Acção Seestar inválida."}), 400
+        return jsonify(
+            {"ok": False, "error": "Acção Seestar inválida.", "error_key": "seestar_invalid_action"}
+        ), 400
 
     try:
         controller = SeestarController(str(host))
@@ -814,20 +839,48 @@ def seestar_remote_action():
             raw_ra = data.get("ra")
             raw_dec = data.get("dec")
             if raw_ra is None or raw_dec is None:
-                return jsonify({"ok": False, "error": "Coordenadas em falta."}), 400
+                return jsonify(
+                    {
+                        "ok": False,
+                        "error": "Coordenadas em falta.",
+                        "error_key": "seestar_missing_coords",
+                    }
+                ), 400
             ra = float(raw_ra)
             dec = float(raw_dec)
             if not (0.0 <= ra <= 24.0 and -90.0 <= dec <= 90.0):
-                return jsonify({"ok": False, "error": "Coordenadas fora dos limites."}), 400
+                return jsonify(
+                    {
+                        "ok": False,
+                        "error": "Coordenadas fora dos limites.",
+                        "error_key": "seestar_coords_out_of_range",
+                    }
+                ), 400
             ok = controller.slew_to_coordinates(ra, dec)
         else:
             exposure = float(data.get("exposure", 1.0))
             if not 0.001 <= exposure <= 3600.0:
-                return jsonify({"ok": False, "error": "Tempo de exposição inválido."}), 400
+                return jsonify(
+                    {
+                        "ok": False,
+                        "error": "Tempo de exposição inválido.",
+                        "error_key": "seestar_invalid_exposure",
+                    }
+                ), 400
             ok = controller.capture_image(exposure_seconds=exposure)
-        return jsonify({"ok": bool(ok)}), (200 if ok else 502)
+        if ok:
+            return jsonify({"ok": True})
+        # A acção foi aceite mas o telescópio não a confirmou: chave traduzível.
+        return jsonify({"ok": False, "error_key": "seestar_action_failed"}), 502
     except (ValueError, TypeError) as exc:
+        # Conversão numérica inválida (dinâmico): mantém-se a mensagem PT.
         return jsonify({"ok": False, "error": str(exc)}), 400
     except Exception:
         logger.exception("Erro ao executar acção remota no Seestar")
-        return jsonify({"ok": False, "error": "Erro ao comunicar com o Seestar."}), 502
+        return jsonify(
+            {
+                "ok": False,
+                "error": "Erro ao comunicar com o Seestar.",
+                "error_key": "seestar_comm_error",
+            }
+        ), 502
