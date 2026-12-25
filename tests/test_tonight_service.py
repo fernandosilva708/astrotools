@@ -876,8 +876,11 @@ def test_build_tonight_ephemeris_indisponivel_relativa(app, monkeypatch):
     """``EphemerisDataUnavailable`` propaga-se (o caller decide o retry).
 
     A classe é importada de ``app.tonight.service`` (a referência ligada no
-    import) porque outros testes recarregam ``app.ephemeris.service`` com
-    ``importlib.reload``, criando um objeto de classe distinto.
+    import) — é a mesma classe que ``_observer`` lança. Historicamente outros
+    testes recarregavam ``app.ephemeris.service`` com ``importlib.reload``,
+    criando um objeto de classe distinto; esse reload foi eliminado (ver
+    ``tests/test_no_module_reload.py``), mas importar da referência local
+    mantém o teste à prova dessa classe de bugs.
     """
     from unittest.mock import patch
 

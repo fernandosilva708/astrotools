@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Testes de regressão da Etapa 2: efemérides, galeria, segurança e tempo."""
 
-import importlib
+import importlib.util
 import json
 import math
 import subprocess
@@ -67,16 +67,28 @@ def _login(client, username):
 # C-05 / M-07 / M-08: carregamento lazy e validação do kernel DE440
 # ---------------------------------------------------------------------------
 def test_ephemeris_service_import_has_no_io_side_effects():
-    """Importar/recarregar o serviço não cria o Loader nem diretórios."""
+    """Importar o serviço não cria o Loader nem diretórios."""
     import app.ephemeris.service as service
 
     with (
         patch("skyfield.api.Loader", side_effect=AssertionError("Loader criado no import")),
         patch("os.makedirs", side_effect=AssertionError("mkdir no import")),
     ):
-        reloaded = importlib.reload(service)
-        assert reloaded.DE440_KERNEL_FILENAME == "de440.bsp"
-    importlib.reload(service)
+        # O código do módulo corre de novo numa entrada isolada de
+        # ``sys.modules`` (mesmo efeito de deteção de I/O que um reload).
+        # ``importlib.reload`` é proibido aqui: re-executaria o módulo no
+        # lugar, criando objetos de classe novos que as referências já
+        # ligadas noutros módulos (``routes``, ``tonight``, ``planner``) não
+        # conhecem — testes posteriores passariam a criar exceções de uma
+        # classe que os ``except`` não reconhecem (503 → 500) consoante a
+        # ordem de execução da suite.
+        spec = importlib.util.spec_from_file_location(
+            "app.ephemeris.service_import_probe", service.__file__
+        )
+        assert spec is not None and spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        assert module.DE440_KERNEL_FILENAME == "de440.bsp"
 
 
 def test_ephemeris_missing_kernel_raises_without_download(tmp_path, monkeypatch):
