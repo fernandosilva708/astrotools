@@ -1,0 +1,76 @@
+# SPDX-License-Identifier: GPL-2.0-only
+"""Teste de regressão do i18n: os 5 locales têm de ter o mesmo conjunto de
+chaves e nenhum valor vazio (guarda contra traduções em falta adicionadas
+apenas em pt/en)."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+TRANSLATIONS_JS = (
+    Path(__file__).resolve().parent.parent / "app" / "static" / "js" / "translations.js"
+)
+
+EXPECTED_LOCALES = ("pt", "en", "fr", "it", "de")
+
+# Pares chave-valor completos: chave: 'valor' ou chave: "valor" (o JS usa
+# aspas duplas quando o valor contém apóstrofos; valores podem ter escapes).
+_PAIR_RE = re.compile(r"""([A-Za-z0-9_]+)\s*:\s*(?:"((?:[^"\\]|\\.)*)"|'((?:[^'\\]|\\.)*)')""")
+
+
+def _pair_value(match: re.Match[str]) -> str:
+    """Devolve o valor de um par chave-valor (aspas duplas ou simples)."""
+    double, single = match.group(2), match.group(3)
+    return double if double is not None else single
+
+
+_LOCALE_RE = re.compile(r"^\s{2}(pt|en|fr|it|de):\s*\{", re.M)
+
+
+def _locale_blocks() -> dict[str, str]:
+    """Extrai o texto bruto de cada bloco de locale por correspondência de chavetas."""
+    src = TRANSLATIONS_JS.read_text(encoding="utf-8")
+    blocks: dict[str, str] = {}
+    for match in _LOCALE_RE.finditer(src):
+        start = match.end()
+        depth = 1
+        i = start
+        while i < len(src) and depth > 0:
+            if src[i] == "{":
+                depth += 1
+            elif src[i] == "}":
+                depth -= 1
+            i += 1
+        blocks[match.group(1)] = src[start : i - 1]
+    return blocks
+
+
+def test_all_expected_locales_present():
+    """Os 5 locales esperados existem no ficheiro de traduções."""
+    blocks = _locale_blocks()
+    assert set(blocks) == set(EXPECTED_LOCALES)
+
+
+def test_locales_have_identical_key_sets():
+    """Cada locale tem exatamente as mesmas chaves que o locale pt (referência)."""
+    blocks = _locale_blocks()
+    key_sets = {
+        loc: {match.group(1) for match in _PAIR_RE.finditer(block)} for loc, block in blocks.items()
+    }
+    reference = key_sets["pt"]
+    divergent = {
+        loc: sorted(reference ^ keys) for loc, keys in key_sets.items() if keys != reference
+    }
+    assert not divergent, f"Chaves divergentes face ao pt: {divergent}"
+
+
+def test_no_empty_translation_values():
+    """Nenhum valor de tradução está vazio (evita rótulos em branco na UI)."""
+    blocks = _locale_blocks()
+    empty = {
+        loc: [m.group(1) for m in _PAIR_RE.finditer(block) if not _pair_value(m).strip()]
+        for loc, block in blocks.items()
+    }
+    empty = {loc: names for loc, names in empty.items() if names}
+    assert not empty, f"Valores de tradução vazios: {empty}"
