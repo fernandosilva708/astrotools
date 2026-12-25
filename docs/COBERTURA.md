@@ -56,8 +56,8 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 
 ## Estado atual — 25/12/2026
 
-- **Suite:** **903 testes**, todos a passar (Linux e Windows no CI).
-- **Cobertura global:** **99%** (5242/5249 declarações; 99,87%).
+- **Suite:** **907 testes**, todos a passar (Linux e Windows no CI).
+- **Cobertura global:** **99%** (5252/5259 declarações; 99,87%).
 - Todos os módulos do pacote `app/` estão a **100%**, com a única exceção de
   `app/astrometry/services.py` (99%), cujas 7 linhas em falta são ramos
   defensivos **inalcançáveis**:
@@ -79,5 +79,7 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 | 25/12/2026 | 899 testes | 99% | Auditoria i18n: +5 testes de regressão (`tests/test_i18n_consistency.py`) que garantem chaves iguais nos 5 locales, sem valores vazios, e que todas as chaves `data-i18n`/`data-confirm-i18n`/`t()` existem em pt/en/fr/it/de. |
 | 25/12/2026 | 901 testes | 99% | i18n de flash messages: motor `flash_i18n()` (payload `{key, vars, fallback}` com interpolação segura) + `validate_password_policy_items()` como fonte única da política de passwords; 58 flash convertidas em astrometry/observations/auth/backup/gallery/config; +2 testes de regressão (render da flash em dict com vars+fallback). |
 | 25/12/2026 | 903 testes | 99,87% | i18n dos títulos de página (tab do navegador): bloco `title_key` + `data-i18n` no `<title>` da `base.html`; 18 chaves `page_title_*` nos 5 locales; +2 testes (interpolação da fallback em `flash_i18n()` e fase "Gibosa Minguante"). |
+| 25/12/2026 | 904 testes | 99,87% | i18n das validações fixas de `/config` (catálogo, coordenadas, fuso, host Seestar): `_VALIDATION_MESSAGE_PT` + `_flash_validation_errors()`; 17 chaves `config_*` nos 5 locales; +1 teste (chaves dos dicionários de fallback PT). |
+| 25/12/2026 | 907 testes | 99,87% | i18n do painel do dashboard: veredicto "Esta Noite", razões e fases lunares com chaves i18n (`i18n_reason()`, `_MOON_PHASES`, `phase_key`/`label_key`); cartão de saúde com rótulo traduzível (corrige `aria-label` vazio); `base.html` com `data-i18n-vars` em aspas simples (tojson não escapa `"`); 30 chaves `tonight_*`/`moon_phase_*`/`health_*`; +3 testes. |
 
 *Actualize esta tabela sempre que a meta ou a baseline mudarem de forma relevante.*
