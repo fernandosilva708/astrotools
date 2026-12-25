@@ -65,8 +65,8 @@
     <div class="bulk-actions">
         <button type="submit" name="action" value="delete" class="secondary mb-0" data-i18n="delete">Eliminar</button>
         <button type="submit" name="action" value="associate" class="primary mb-0" data-i18n="obs_add_title">Associar a Observação</button>
-        <select name="observation_id" class="select-inline">
-            <option value="" disabled selected data-i18n="obs_target">Selecionar Observação</option>
+        <select name="observation_id" class="select-inline" aria-label="Selecionar Observação" data-i18n-aria-label="obs_select_placeholder">
+            <option value="" disabled selected data-i18n="obs_select_placeholder">Selecionar Observação</option>
             {% for obs in observations %}
             <option value="{{ obs.id }}">{{ obs.target }} ({{ obs.observed_at|localdt('%Y-%m-%d') }})</option>
             {% endfor %}
@@ -87,7 +87,9 @@
 <div class="grid grid-fill-250">
     {% for img in images %}
     <article class="card-flush card-relative {% if not img.backup_status %}card-no-backup{% endif %}">
-        <input type="checkbox" name="image_ids" value="{{ img.id }}" class="checkbox-overlay">
+        {# Checkboxes de seleção em lote: nome acessível é o título da imagem
+           (dados do utilizador, não traduzíveis). #}
+        <input type="checkbox" name="image_ids" value="{{ img.id }}" class="checkbox-overlay" aria-label="{{ img.title or img.filename }}">
         <a href="{{ url_for('gallery.details', image_id=img.id) }}">
             <img src="{{ url_for('gallery.serve_image', image_id=img.id) }}" alt="{{ img.filename }}" class="img-cover">
         </a>

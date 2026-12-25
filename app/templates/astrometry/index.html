@@ -117,12 +117,12 @@
         
         <!-- Formulário de Filtros -->
         <form method="get" action="{{ url_for('astrometry.index') }}" class="filter-form">
-            <select name="method" class="btn-inline">
+            <select name="method" class="btn-inline" aria-label="Método" data-i18n-aria-label="astrometry_filter_method">
                 <option value="" data-i18n="astrometry_all_methods">Todos os Métodos</option>
                 <option value="ASTAP" {% if method_filter == 'ASTAP' %}selected{% endif %}>ASTAP</option>
                 <option value="ASTROMETRY_NET" {% if method_filter == 'ASTROMETRY_NET' %}selected{% endif %}>Astrometry.net</option>
             </select>
-            <select name="status" class="btn-inline">
+            <select name="status" class="btn-inline" aria-label="Estado" data-i18n-aria-label="astrometry_filter_status">
                 <option value="" data-i18n="astrometry_all_statuses">Todos os Estados</option>
                 <option value="SUCESSO" {% if status_filter == 'SUCESSO' %}selected{% endif %}>SUCESSO</option>
                 <option value="FALHOU" {% if status_filter == 'FALHOU' %}selected{% endif %}>FALHOU</option>
