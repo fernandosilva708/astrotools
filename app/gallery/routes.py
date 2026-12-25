@@ -237,9 +237,14 @@ def index():
     solved_filter = request.args.get("solved", "").strip()
     backup_filter = request.args.get("backup", "").strip()
     target_filter = request.args.get("target", "").strip()
+    # Filtro por observação (usado pelo link "Imagens" do diário).
+    obs_filter = request.args.get("obs", type=int)
     per_page = 12
 
     base_query = GalleryImage.query.filter_by(user_id=current_user.id)
+
+    if obs_filter is not None:
+        base_query = base_query.filter(GalleryImage.observation_id == obs_filter)
 
     if query:
         search = f"%{query}%"
@@ -297,6 +302,7 @@ def index():
         solved_filter=solved_filter,
         backup_filter=backup_filter,
         target_filter=target_filter,
+        obs_filter=obs_filter,
         targets=targets,
         observations=observations,
         ingest_status=get_ingest_status(),

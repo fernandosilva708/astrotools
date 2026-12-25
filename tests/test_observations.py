@@ -295,3 +295,88 @@ def test_observation_add_lista_imagens_disponiveis_render(client, app):
     assert "Nebulosa" in body
     # Imagem já associada não volta a aparecer na lista de disponíveis.
     assert f'name="image_ids" value="{associada_id}"' not in body
+
+
+def test_observation_index_coluna_imagens_liga_a_galeria(client, app):
+    """A coluna 'Imagens' do diário mostra a contagem e liga à galeria filtrada."""
+    u_id = create_user(app, "diag_user", "diag_user@example.com")
+    with app.app_context():
+        obs_com = Observation(target="M31", notes="Com imagens.", user_id=u_id)
+        obs_sem = Observation(target="Vénus", notes="Sem imagens.", user_id=u_id)
+        db.session.add_all([obs_com, obs_sem])
+        db.session.commit()
+        db.session.add_all(
+            [
+                GalleryImage(
+                    filename="a.fits",
+                    filepath="uploads/a.fits",
+                    user_id=u_id,
+                    observation_id=obs_com.id,
+                ),
+                GalleryImage(
+                    filename="b.fits",
+                    filepath="uploads/b.fits",
+                    user_id=u_id,
+                    observation_id=obs_com.id,
+                ),
+            ]
+        )
+        db.session.commit()
+        obs_com_id = obs_com.id
+
+    client.post("/auth/login", data={"username": "diag_user", "password": "pass123"})
+    resp = client.get("/observations/")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert 'data-i18n="obs_images_col"' in body
+    # Contagem 2 com link para a galeria filtrada pela observação.
+    assert f'href="/gallery/?obs={obs_com_id}"' in body
+    # Observação sem imagens mostra traço, sem link.
+    assert "Vénus" in body
+
+
+def test_gallery_index_filtro_por_observacao(client, app):
+    """O parâmetro ?obs=<id> restringe a galeria às imagens dessa observação."""
+    u_id = create_user(app, "galfilt_user", "galfilt_user@example.com")
+    outro_id = create_user(app, "galfilt_outro", "galfilt_outro@example.com")
+    with app.app_context():
+        obs = Observation(target="M42", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+        db.session.add_all(
+            [
+                GalleryImage(
+                    filename="minha.fits",
+                    filepath="uploads/minha.fits",
+                    user_id=u_id,
+                    observation_id=obs_id,
+                ),
+                GalleryImage(
+                    filename="sem_obs.fits",
+                    filepath="uploads/sem_obs.fits",
+                    user_id=u_id,
+                ),
+                GalleryImage(
+                    filename="de_outro.fits",
+                    filepath="uploads/de_outro.fits",
+                    user_id=outro_id,
+                    observation_id=obs_id,  # observação de outro utilizador
+                ),
+            ]
+        )
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "galfilt_user", "password": "pass123"})
+    resp = client.get(f"/gallery/?obs={obs_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert "minha.fits" in body
+    assert "sem_obs.fits" not in body
+    # A imagem de outro utilizador nunca aparece, mesmo com a mesma obs_id.
+    assert "de_outro.fits" not in body
+
+    # obs inválido (não numérico) é ignorado: galeria completa.
+    resp2 = client.get("/gallery/?obs=abc")
+    assert resp2.status_code == 200
+    assert "sem_obs.fits" in resp2.data.decode()

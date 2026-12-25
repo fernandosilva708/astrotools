@@ -43,8 +43,23 @@ def index():
         .order_by(Observation.observed_at.desc())
         .paginate(page=page, per_page=25, error_out=False)
     )
+    # Contagem de imagens por observação numa única consulta agrupada
+    # (evita o N+1 do lazy-load ``obs.images`` linha a linha).
+    obs_ids = [obs.id for obs in pagination.items]
+    image_counts: dict[int, int] = {}
+    if obs_ids:
+        rows = (
+            db.session.query(GalleryImage.observation_id, db.func.count(GalleryImage.id))
+            .filter(GalleryImage.observation_id.in_(obs_ids))
+            .group_by(GalleryImage.observation_id)
+            .all()
+        )
+        image_counts = {obs_id: count for obs_id, count in rows}
     return render_template(
-        "observations/index.html", observations=pagination.items, pagination=pagination
+        "observations/index.html",
+        observations=pagination.items,
+        pagination=pagination,
+        image_counts=image_counts,
     )
 
 

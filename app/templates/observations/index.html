@@ -23,6 +23,7 @@
                     <th scope="col" data-i18n="eph_date">Data</th>
                     <th scope="col" data-i18n="eph_target">Alvo</th>
                     <th scope="col" data-i18n="obs_notes">Notas</th>
+                    <th scope="col" data-i18n="obs_images_col">Imagens</th>
                     <th scope="col" data-i18n="astrometry_action">Ações</th>
                 </tr>
             </thead>
@@ -32,6 +33,14 @@
                     <td>{{ obs.observed_at|localdt('%Y-%m-%d %H:%M') }}</td>
                     <td><strong>{{ obs.target }}</strong></td>
                     <td>{{ obs.notes or '—' }}</td>
+                    <td>
+                        {% set n_imagens = image_counts.get(obs.id, 0) %}
+                        {% if n_imagens %}
+                        <a href="{{ url_for('gallery.index', obs=obs.id) }}">{{ n_imagens }}</a>
+                        {% else %}
+                        <span>—</span>
+                        {% endif %}
+                    </td>
                     <td>
                         <form action="{{ url_for('observations.delete', obs_id=obs.id) }}" method="post" data-confirm-i18n="obs_delete_confirm">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
