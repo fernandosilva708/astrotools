@@ -109,7 +109,7 @@
         <details class="mt-sm">
             <summary><span data-i18n="dash_hourly_forecast">Previsão horária detalhada</span> ({{ tonight.weather.hourly|length }} <span data-i18n="dash_dark_hours">horas</span>)</summary>
             <div class="scroll-x">
-                <table role="grid" class="table-sm-wide">
+                <table class="table-sm-wide">
                     <thead>
                         <tr>
                             <th scope="col" data-i18n="eph_time">Hora</th><th scope="col" data-i18n="weather_clouds">Nuvens</th><th scope="col" data-i18n="weather_temp">Temp.</th><th scope="col" data-i18n="weather_humidity">Humidade</th>
@@ -200,7 +200,7 @@
         <article>
             <header data-i18n="dash_iss_passes">🛰 Passes da ISS (acima de 10°)</header>
             {% if tonight.iss_passes %}
-            <table role="grid" class="table-md">
+            <table class="table-md">
                 <thead>
                     <tr><th scope="col" data-i18n="dash_start">Início</th><th scope="col" data-i18n="dash_end">Fim</th><th scope="col" data-i18n="dash_alt_max">Alt. máx.</th><th scope="col" data-i18n="dash_mag_max">Mag. máx.</th><th scope="col" data-i18n="dash_direction">Direção</th><th scope="col" data-i18n="dash_duration">Duração</th></tr>
                 </thead>
@@ -318,7 +318,7 @@
         {% if health.jobs.jobs %}
         <details class="mt-sm">
             <summary><span data-i18n="dash_bg_jobs">Tarefas em segundo plano</span> ({{ health.jobs.jobs|length }})</summary>
-            <table role="grid" class="table-sm">
+            <table class="table-sm">
                 <thead>
                     <tr><th scope="col" data-i18n="dash_job">Tarefa</th><th scope="col" data-i18n="gallery_status">Estado</th><th scope="col" data-i18n="backup_last_run">Última execução</th><th scope="col" data-i18n="dash_result">Resultado</th></tr>
                 </thead>
@@ -388,7 +388,7 @@
         <article>
             <header data-i18n="nav_observations">Últimas Observações</header>
             {% if recent_observations %}
-            <table role="grid">
+            <table>
                 <tbody>
                     {% for obs in recent_observations %}
                     <tr>
