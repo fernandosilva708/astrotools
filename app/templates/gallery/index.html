@@ -118,7 +118,11 @@
         </a>
         <div class="card-body">
             <p class="mb-sm"><strong>{{ img.title or img.filename }}</strong></p>
-            <p class="font-xs mb-sm">{{ img.created_at|localdt('%Y-%m-%d') }}</p>
+            {# A data mostrada corresponde à chave de ordenação activa: com
+               sort=captured usa a data de captura (recorrendo à de upload quando
+               os metadados faltam), para o cartão não contradizer a ordem da lista. #}
+            {% set card_date = (img.captured_at or img.created_at) if sort_filter == 'captured' else img.created_at %}
+            <p class="font-xs mb-sm">{{ card_date|localdt('%Y-%m-%d') }}</p>
             <div class="grid grid-card-row">
                 {% if img.upload_status == 'purged' %}
                     <span class="badge badge-purged" data-i18n="gallery_purged_badge">Original no backup</span>

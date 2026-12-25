@@ -1213,6 +1213,35 @@ def test_gallery_sort_captured_coalesce_fallback(client, app):
     assert body.index(f"/gallery/details/{ids[1]}") < body.index(f"/gallery/details/{ids[0]}")
 
 
+def test_gallery_card_date_matches_sort_key(client, app):
+    """O cartão mostra a data da chave de ordenação activa (captura vs upload)."""
+    user_id = create_user(app, "card_date", "card_date@example.com")
+    with app.app_context():
+        # Captura em 2024, upload em 2026: as datas divergem claramente.
+        img = GalleryImage(
+            filename="cd.jpg",
+            title="CD",
+            filepath="uploads/cd.jpg",
+            created_at=datetime(2026, 12, 20, 12, 0),
+            captured_at=datetime(2024, 6, 15, 12, 0),
+            user_id=user_id,
+        )
+        db.session.add(img)
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "card_date", "password": "password123"})
+
+    # Ordenação por captura: o cartão mostra a data de captura (2024).
+    captured_body = client.get("/gallery/?sort=captured").data.decode()
+    assert "2024-06-15" in captured_body
+    assert "2026-12-20" not in captured_body
+
+    # Ordenação por omissão (upload): o cartão mostra a data de upload (2026).
+    default_body = client.get("/gallery/").data.decode()
+    assert "2026-12-20" in default_body
+    assert "2024-06-15" not in default_body
+
+
 def test_gallery_nav_respects_sort_captured(client, app):
     """A navegação anterior/seguinte na página de detalhes respeita sort=captured."""
     user_id = create_user(app, "sort_nav", "sort_nav@example.com")
