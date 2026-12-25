@@ -171,8 +171,8 @@ def test_planner_index_usa_catalogo_da_bd(auth_client, app):
 @patch("app.planner.routes.ts")
 def test_planner_index_efemerides_indisponiveis(mock_ts, mock_location, auth_client):
     """Se os efemérides estiverem indisponíveis, a lista de objetos fica vazia."""
-    # Importada do módulo sob teste: test_etapa2 recarrega
-    # app.ephemeris.service, criando um objeto de classe distinto.
+    # Importada do módulo sob teste (a referência ligada no import): garante
+    # que a exceção lançada é a mesma que o ``except`` da rota apanha.
     from app.planner.routes import EphemerisDataUnavailable
 
     mock_loc = MagicMock()

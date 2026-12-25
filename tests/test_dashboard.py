@@ -234,8 +234,8 @@ def test_dashboard_tonight_error_fallback(client, app):
 
 def test_dashboard_tonight_kernel_indisponivel(client, app):
     """A falta do kernel DE440 mostra a mensagem específica de efemérides."""
-    # Importada do módulo sob teste: test_etapa2 recarrega
-    # app.ephemeris.service, criando um objeto de classe distinto.
+    # Importada do módulo sob teste (a referência ligada no import): garante
+    # que a exceção lançada é a mesma que o ``except`` da rota apanha.
     from app.dashboard.routes import EphemerisDataUnavailable
 
     _make_user_with_location(app)

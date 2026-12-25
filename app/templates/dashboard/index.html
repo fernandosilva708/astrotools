@@ -249,7 +249,8 @@
     <article>
         <header data-i18n="dash_tonight">🔭 Esta Noite</header>
         {% if tonight_error %}
-        <p>{{ tonight_error }}</p>
+        {# Mensagem traduzível: texto PT visível sem JS; data-i18n traduz no cliente. #}
+        <p{% if tonight_error is mapping and tonight_error.key %} data-i18n="{{ tonight_error.key }}"{% endif %}>{{ tonight_error.text if tonight_error is mapping else tonight_error }}</p>
         {% else %}
         <p data-i18n="dash_panel_unavailable">Painel indisponível.</p>
         {% endif %}

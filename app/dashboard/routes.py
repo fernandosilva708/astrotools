@@ -8,7 +8,7 @@ from app.backup.routes import get_backup_status
 from app.ephemeris.service import EphemerisDataUnavailable
 from app.models import GalleryImage, Observation
 from app.timezone_utils import get_zoneinfo
-from app.utils import LocationService
+from app.utils import LocationService, i18n_reason
 
 logger = logging.getLogger(__name__)
 
@@ -55,13 +55,17 @@ def index():
             local_tz=get_zoneinfo(getattr(loc, "timezone", None)),
         )
     except EphemerisDataUnavailable:
-        tonight_error = (
+        tonight_error = i18n_reason(
             "Os dados de efemérides (kernel DE440) ainda não estão disponíveis. "
-            "Volte mais tarde ou contacte o administrador."
+            "Volte mais tarde ou contacte o administrador.",
+            "tonight_error_no_kernel",
         )
     except Exception:
         logger.exception("Falha ao construir o painel 'Esta Noite' no dashboard.")
-        tonight_error = "Não foi possível calcular o painel 'Esta Noite'."
+        tonight_error = i18n_reason(
+            "Não foi possível calcular o painel 'Esta Noite'.",
+            "tonight_error_generic",
+        )
 
     # Cartão de saúde do servidor: visível apenas para administradores.
     health = None
