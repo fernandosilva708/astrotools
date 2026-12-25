@@ -44,6 +44,8 @@ def test_index_page_renders_form_and_base_url(client, app):
     assert b"telescopius.js" in resp.data
     assert b"telescopius-path" in resp.data
     assert PUBLIC_IP.encode() in resp.data
+    # O título do separador é traduzível (title_key → data-i18n no <title>).
+    assert b'data-i18n="page_title_telescopius"' in resp.data
 
 
 def test_proxy_uses_user_base_url(client, app):
