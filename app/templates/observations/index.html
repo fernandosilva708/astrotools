@@ -31,7 +31,7 @@
                 {% for obs in observations %}
                 <tr>
                     <td>{{ obs.observed_at|localdt('%Y-%m-%d %H:%M') }}</td>
-                    <td><strong>{{ obs.target }}</strong></td>
+                    <td><strong><a href="{{ url_for('ephemeris.index', target=obs.target) }}">{{ obs.target }}</a></strong></td>
                     <td>{{ obs.notes or '—' }}</td>
                     <td>
                         {% set n_imagens = image_counts.get(obs.id, 0) %}

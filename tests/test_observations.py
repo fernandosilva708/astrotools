@@ -429,3 +429,17 @@ def test_delete_observacao_liberta_imagens_sem_as_danar(client, app):
         image = db.session.get(GalleryImage, img_id)
         assert image is not None  # a imagem sobrevive
         assert image.observation_id is None  # o link é libertado
+
+
+def test_observation_index_target_liga_a_efemerides(client, app):
+    """O alvo de cada observação liga às efemérides com o campo pré-preenchido."""
+    u_id = create_user(app, "ephlink_user", "ephlink_user@example.com")
+    with app.app_context():
+        obs = Observation(target="M42", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "ephlink_user", "password": "pass123"})
+    resp = client.get("/observations/")
+    assert resp.status_code == 200
+    assert 'href="/ephemeris/?target=M42"' in resp.data.decode()

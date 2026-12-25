@@ -12,7 +12,7 @@
         <form id="ephemerisForm" data-calculate-url="{{ url_for('ephemeris.calculate') }}">
             <label>
                 <span data-i18n="eph_target">Objeto Alvo</span>
-                <input type="text" id="target" data-i18n="eph_target_placeholder" placeholder="ex.: Marte, M42, 1P/Halley, Ceres" required>
+                <input type="text" id="target" data-i18n="eph_target_placeholder" placeholder="ex.: Marte, M42, 1P/Halley, Ceres" value="{{ prefill_target or '' }}" required>
             </label>
             <div class="grid">
                 <label>

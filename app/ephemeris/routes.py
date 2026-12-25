@@ -62,7 +62,10 @@ def _get_request_coordinates(data: dict[str, Any], loc: Any) -> tuple[float, flo
 def index():
     """Apresenta a página principal de cálculo de efemérides."""
     loc = LocationService.get_current_location()
-    return render_template("ephemeris/index.html", loc=loc)
+    # Pré-preenche o alvo quando chega de um link externo (ex.: diário de
+    # observações: /ephemeris/?target=M31). Limitado para não inflar o DOM.
+    prefill_target = request.args.get("target", "").strip()[:80]
+    return render_template("ephemeris/index.html", loc=loc, prefill_target=prefill_target)
 
 
 @ephemeris_bp.route("/iss")

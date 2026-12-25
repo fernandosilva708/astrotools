@@ -538,3 +538,19 @@ def test_update_ephemeris_erro_externo_devolve_500(
         resp = admin_client.post("/ephemeris/update_ephemeris")
     assert resp.status_code == 500
     assert "interno" in resp.get_json()["message"]
+
+
+def test_ephemeris_index_prefill_target(auth_client):
+    """?target= pré-preenche o campo de alvo (chegando de links, ex.: diário)."""
+    response = auth_client.get("/ephemeris/?target=M31")
+    assert response.status_code == 200
+    assert 'value="M31"' in response.data.decode()
+
+    # Sem parâmetro o campo fica vazio (o placeholder continua visível).
+    response2 = auth_client.get("/ephemeris/")
+    assert response2.status_code == 200
+    assert 'value=""' in response2.data.decode()
+
+    # Autoescapagem: aspas não escapam do atributo value.
+    response3 = auth_client.get('/ephemeris/?target=a"b')
+    assert 'value="a&#34;b"' in response3.data.decode()
