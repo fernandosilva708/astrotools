@@ -25,6 +25,7 @@ from app.gallery.ingest import ingest_seestar_folder
 from app.models import GalleryImage, Location, Observation, SystemSetting, User
 from app.timezone_utils import (
     format_local_datetime,
+    get_zoneinfo,
     local_input_to_utc_naive,
     to_local_time,
     validate_timezone_name,
@@ -530,6 +531,14 @@ def test_timezone_utilities_validate_and_convert():
     assert utc_naive == datetime(2026, 1, 16, 1, 0)
     assert to_local_time(utc_naive, ny) == datetime(2026, 1, 15, 20, 0, tzinfo=ny)
     assert format_local_datetime(utc_naive, ny) == "2026-01-15 20:00"
+
+
+def test_get_zoneinfo_invalido_recorre_a_lisboa():
+    """Um fuso inexistente não rebenta: get_zoneinfo recorre a Europe/Lisbon."""
+    assert get_zoneinfo("Planeta/Invalido").key == "Europe/Lisbon"
+    assert get_zoneinfo(None).key == "Europe/Lisbon"
+    assert get_zoneinfo("").key == "Europe/Lisbon"
+    assert get_zoneinfo("America/New_York").key == "America/New_York"
 
 
 def test_observation_stores_utc_and_displays_local(app, client):

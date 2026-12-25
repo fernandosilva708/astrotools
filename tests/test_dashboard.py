@@ -145,3 +145,43 @@ def test_dashboard_tonight_error_fallback(client, app):
         resp = client.get("/")
     assert resp.status_code == 200
     assert "Não foi possível calcular" in resp.data.decode()
+
+
+def test_dashboard_tonight_kernel_indisponivel(client, app):
+    """A falta do kernel DE440 mostra a mensagem específica de efemérides."""
+    # Importada do módulo sob teste: test_etapa2 recarrega
+    # app.ephemeris.service, criando um objeto de classe distinto.
+    from app.dashboard.routes import EphemerisDataUnavailable
+
+    _make_user_with_location(app)
+    client.post("/auth/login", data={"username": "dash_user", "password": "pass123"})
+
+    with patch(
+        "app.tonight.service.build_tonight",
+        side_effect=EphemerisDataUnavailable("kernel DE440 indisponível"),
+    ):
+        resp = client.get("/")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert "kernel DE440" in body
+    assert "Não foi possível calcular" not in body
+
+
+def test_dashboard_admin_health_falha_nao_quebra(client, app):
+    """Se o relatório de saúde falhar, o admin continua a ver o dashboard."""
+    with app.app_context():
+        u = User(username="dash_admin", email="dash_admin@example.com", is_admin=True)
+        u.set_password("pass123")
+        db.session.add(u)
+        db.session.commit()
+    client.post("/auth/login", data={"username": "dash_admin", "password": "pass123"})
+
+    with (
+        patch("app.tonight.service.build_tonight", return_value=_fake_tonight()),
+        patch("app.health.service.build_health_report", side_effect=RuntimeError("boom")),
+    ):
+        resp = client.get("/")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    # O cartão de saúde simplesmente não é apresentado.
+    assert "Noite propícia" in body

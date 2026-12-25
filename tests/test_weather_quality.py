@@ -111,3 +111,25 @@ def test_average_upper_wind():
     assert average_upper_wind(None, 30.0) == 30.0
     assert average_upper_wind(20.0, None) == 20.0
     assert average_upper_wind(None, None) is None
+
+
+def test_visibility_penalty_ladder():
+    """A pena de visibilidade percorre todos os degraus da escada."""
+    from app.weather.quality import _visibility_penalty
+
+    assert _visibility_penalty(None) == 0.0
+    assert _visibility_penalty(25_000) == 0.0
+    assert _visibility_penalty(15_000) == 8.0
+    assert _visibility_penalty(7_000) == 18.0
+    assert _visibility_penalty(3_000) == 30.0
+    assert _visibility_penalty(1_500) == 45.0
+    assert _visibility_penalty(200) == 60.0
+
+
+def test_dew_penalty_spread_intermedio():
+    """Dispersão de 1,5–3 °C contribui com pena intermédia (15 pontos)."""
+    from app.weather.quality import _dew_penalty
+
+    assert _dew_penalty(10.0, 8.0, 50.0) == 15.0  # dispersão 2.0
+    assert _dew_penalty(10.0, 8.6, 50.0) == 25.0  # dispersão 1.4 (< 1.5)
+    assert _dew_penalty(10.0, 6.0, 50.0) == 0.0  # dispersão 4.0, humidade baixa
