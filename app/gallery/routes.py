@@ -159,6 +159,105 @@ def _remove_image_file(image: GalleryImage) -> None:
         pass
 
 
+def _parse_gallery_filters(args) -> dict:
+    """Extrai os filtros da galeria dos parâmetros de um request.
+
+    Partilhado entre o índice (que filtra a lista) e a página de detalhes
+    (que reinterpreta os mesmos filtros para calcular a vizinhança
+    anterior/seguinte sem sair do contexto visto pelo utilizador).
+    """
+    obs_raw = args.get("obs", "")
+    try:
+        obs_filter = int(obs_raw) if obs_raw not in ("", None) else None
+    except (TypeError, ValueError):
+        obs_filter = None
+    return {
+        "q": (args.get("q") or "").strip(),
+        "solved": (args.get("solved") or "").strip(),
+        "backup": (args.get("backup") or "").strip(),
+        "target": (args.get("target") or "").strip(),
+        "obs": obs_filter,
+    }
+
+
+def _apply_gallery_filters(base_query, filters: dict):
+    """Aplica os filtros da galeria a uma query de ``GalleryImage``."""
+    if filters.get("obs") is not None:
+        base_query = base_query.filter(GalleryImage.observation_id == filters["obs"])
+
+    query = filters.get("q")
+    if query:
+        search = f"%{query}%"
+        base_query = base_query.filter(
+            (GalleryImage.title.ilike(search))
+            | (GalleryImage.filename.ilike(search))
+            | (GalleryImage.target_name.ilike(search))
+        )
+
+    solved = filters.get("solved")
+    if solved == "yes":
+        base_query = base_query.filter_by(plate_solved=True)
+    elif solved == "no":
+        base_query = base_query.filter_by(plate_solved=False)
+
+    backup = filters.get("backup")
+    if backup == "yes":
+        base_query = base_query.filter_by(backup_status=True)
+    elif backup == "no":
+        base_query = base_query.filter_by(backup_status=False)
+
+    target = filters.get("target")
+    if target:
+        base_query = base_query.filter(GalleryImage.target_name.ilike(target))
+
+    return base_query
+
+
+def _gallery_nav_context(image: GalleryImage, filters: dict):
+    """Calcula a imagem anterior e seguinte à ``image`` dentro dos filtros.
+
+    A ordem é a mesma do índice (``created_at`` descendente, com o ``id`` como
+    desempate estável). Devolve ``(prev, next)`` — cada um é uma
+    ``GalleryImage`` ou ``None`` nos extremos. As consultas são limitadas a
+    uma linha, pelo custo é constante mesmo em galerias grandes.
+    """
+    base = _apply_gallery_filters(GalleryImage.query.filter_by(user_id=image.user_id), filters)
+    # "Anterior" (nav_prev) = o vizinho mais recente na lista descendente:
+    # o menor par (created_at, id) estritamente maior que o actual.
+    # "Seguinte" (nav_next) = o vizinho mais antigo: o maior par
+    # estritamente menor. O desempate por id torna a ordem total e coerente
+    # com o índice (created_at desc).
+    prev = (
+        base.filter(
+            db.or_(
+                GalleryImage.created_at > image.created_at,
+                db.and_(
+                    GalleryImage.created_at == image.created_at,
+                    GalleryImage.id > image.id,
+                ),
+            )
+        )
+        .order_by(GalleryImage.created_at.asc(), GalleryImage.id.asc())
+        .limit(1)
+        .first()
+    )
+    next_img = (
+        base.filter(
+            db.or_(
+                GalleryImage.created_at < image.created_at,
+                db.and_(
+                    GalleryImage.created_at == image.created_at,
+                    GalleryImage.id < image.id,
+                ),
+            )
+        )
+        .order_by(GalleryImage.created_at.desc(), GalleryImage.id.desc())
+        .limit(1)
+        .first()
+    )
+    return prev, next_img
+
+
 @gallery_bp.route("/", methods=["GET", "POST"])
 @login_required
 def index():
@@ -233,43 +332,19 @@ def index():
         return redirect(url_for("gallery.index"))
 
     page = request.args.get("page", 1, type=int)
-    query = request.args.get("q", "").strip()
-    solved_filter = request.args.get("solved", "").strip()
-    backup_filter = request.args.get("backup", "").strip()
-    target_filter = request.args.get("target", "").strip()
-    # Filtro por observação (usado pelo link "Imagens" do diário).
-    obs_filter = request.args.get("obs", type=int)
+    filters = _parse_gallery_filters(request.args)
+    query = filters["q"]
+    solved_filter = filters["solved"]
+    backup_filter = filters["backup"]
+    target_filter = filters["target"]
+    obs_filter = filters["obs"]
     per_page = 12
 
-    base_query = GalleryImage.query.filter_by(user_id=current_user.id)
+    base_query = _apply_gallery_filters(
+        GalleryImage.query.filter_by(user_id=current_user.id), filters
+    ).order_by(GalleryImage.created_at.desc())
 
-    if obs_filter is not None:
-        base_query = base_query.filter(GalleryImage.observation_id == obs_filter)
-
-    if query:
-        search = f"%{query}%"
-        base_query = base_query.filter(
-            (GalleryImage.title.ilike(search))
-            | (GalleryImage.filename.ilike(search))
-            | (GalleryImage.target_name.ilike(search))
-        )
-
-    if solved_filter == "yes":
-        base_query = base_query.filter_by(plate_solved=True)
-    elif solved_filter == "no":
-        base_query = base_query.filter_by(plate_solved=False)
-
-    if backup_filter == "yes":
-        base_query = base_query.filter_by(backup_status=True)
-    elif backup_filter == "no":
-        base_query = base_query.filter_by(backup_status=False)
-
-    if target_filter:
-        base_query = base_query.filter(GalleryImage.target_name.ilike(target_filter))
-
-    pagination = base_query.order_by(GalleryImage.created_at.desc()).paginate(
-        page=page, per_page=per_page, error_out=False
-    )
+    pagination = base_query.paginate(page=page, per_page=per_page, error_out=False)
     images = pagination.items
     # Apenas as colunas necessárias ao dropdown de associação (evita carregar
     # ``notes`` e o resto da linha em todas as visitas à página — o Raspberry
@@ -489,6 +564,13 @@ def details(image_id):
         linked_obs = db.session.get(Observation, image.observation_id)
         if linked_obs is not None and linked_obs.user_id == current_user.id:
             observation = linked_obs
+    # Navegação anterior/seguinte dentro do mesmo contexto de filtros do
+    # índice (o índice passa os filtros no link; sem eles, navega por todas
+    # as imagens do utilizador). Os filtros vazios são retirados para os
+    # links do template não levarem parâmetros inúteis.
+    nav_filters = _parse_gallery_filters(request.args)
+    prev_image, next_image = _gallery_nav_context(image, nav_filters)
+    nav_context = {k: v for k, v in nav_filters.items() if v not in ("", None)}
     return render_template(
         "gallery/details.html",
         image=image,
@@ -496,6 +578,9 @@ def details(image_id):
         solve_info=latest_success,
         original_available=original_available,
         observation=observation,
+        prev_image=prev_image,
+        next_image=next_image,
+        nav_filters=nav_context,
     )
 
 

@@ -955,3 +955,142 @@ def test_index_shows_purged_badge(client, app):
     body = resp.data.decode()
     assert 'data-i18n="gallery_purged_badge"' in body
     assert "badge-purged" in body
+
+
+# ---------------------------------------------------------------------------
+# Navegação anterior/seguinte na página de detalhes
+# ---------------------------------------------------------------------------
+
+
+def _nav_user_with_images(app, count=3):
+    """Cria um utilizador com ``count`` imagens em ordem temporal crescente.
+
+    Devolve ``(user_id, [ids do mais antigo ao mais recente])``. O
+    ``created_at`` é controlado explicitamente para fixar a ordenação do
+    índice (descendente) e da navegação.
+    """
+    user_id = create_user(app, f"nav_{count}_{id(app)}", f"nav_{count}_{id(app)}@example.com")
+    base = datetime(2026, 12, 20, 20, 0, 0)
+    ids = []
+    with app.app_context():
+        for i in range(count):
+            img = GalleryImage(
+                filename=f"nav_{i}.jpg",
+                title=f"Imagem {i}",
+                filepath=f"uploads/nav_{i}.jpg",
+                created_at=base.replace(hour=20 + i),
+                user_id=user_id,
+            )
+            db.session.add(img)
+        db.session.commit()
+        rows = (
+            GalleryImage.query.filter_by(user_id=user_id)
+            .order_by(GalleryImage.created_at.asc())
+            .all()
+        )
+        ids = [r.id for r in rows]
+    return user_id, ids
+
+
+def test_gallery_details_navigation_prev_next(client, app):
+    """A página de detalhes liga à imagem anterior e seguinte da mesma lista."""
+    user_id, ids = _nav_user_with_images(app, count=3)
+    client.post("/auth/login", data={"username": f"nav_3_{id(app)}", "password": "password123"})
+
+    # O índice é descendente (mais recente primeiro); a imagem do meio é
+    # ids[1]. "Anterior" = mais recente (ids[2]); "seguinte" = mais antiga (ids[0]).
+    middle = ids[1]
+    resp = client.get(f"/gallery/details/{middle}")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert 'data-i18n="nav_prev"' in body
+    assert 'data-i18n="nav_next"' in body
+    # O link "Anterior" aponta para a imagem mais recente.
+    assert f"/gallery/details/{ids[2]}" in body
+    # O link "Seguinte" aponta para a imagem mais antiga.
+    assert f"/gallery/details/{ids[0]}" in body
+
+
+def test_gallery_details_navigation_boundaries(client, app):
+    """Nos extremos falta um dos links (mais antiga não tem 'seguinte')."""
+    user_id, ids = _nav_user_with_images(app, count=3)
+    client.post("/auth/login", data={"username": f"nav_3_{id(app)}", "password": "password123"})
+
+    # Mais antiga (ids[0]): sem "seguinte", mas com "anterior".
+    oldest_body = client.get(f"/gallery/details/{ids[0]}").data.decode()
+    assert 'data-i18n="nav_prev"' in oldest_body
+    assert 'data-i18n="nav_next"' not in oldest_body
+
+    # Mais recente (ids[2]): sem "anterior", mas com "seguinte".
+    newest_body = client.get(f"/gallery/details/{ids[2]}").data.decode()
+    assert 'data-i18n="nav_next"' in newest_body
+    assert 'data-i18n="nav_prev"' not in newest_body
+
+
+def test_gallery_details_navigation_preserves_filters(client, app):
+    """A navegação reinterpreta os filtros do índice (não sai do contexto)."""
+    user_id = create_user(app, "nav_filt", "nav_filt@example.com")
+    base = datetime(2026, 12, 20, 20, 0, 0)
+    with app.app_context():
+        # Três imagens: duas resolvidas e uma não resolvida no meio.
+        rows = [
+            GalleryImage(
+                filename="a.jpg",
+                title="A",
+                filepath="uploads/a.jpg",
+                plate_solved=True,
+                created_at=base.replace(hour=20),
+                user_id=user_id,
+            ),
+            GalleryImage(
+                filename="b.jpg",
+                title="B",
+                filepath="uploads/b.jpg",
+                plate_solved=False,
+                created_at=base.replace(hour=21),
+                user_id=user_id,
+            ),
+            GalleryImage(
+                filename="c.jpg",
+                title="C",
+                filepath="uploads/c.jpg",
+                plate_solved=True,
+                created_at=base.replace(hour=22),
+                user_id=user_id,
+            ),
+        ]
+        db.session.add_all(rows)
+        db.session.commit()
+        ids = [r.id for r in rows]  # ids[0]=A(20h), ids[1]=B(21h), ids[2]=C(22h)
+
+    client.post("/auth/login", data={"username": "nav_filt", "password": "password123"})
+
+    # Com solved=yes, a imagem C (mais recente resolvida) só navega entre as
+    # resolvidas: "seguinte" deve ser A (ids[0]), saltando a B não resolvida.
+    body = client.get(f"/gallery/details/{ids[2]}?solved=yes").data.decode()
+    assert f"/gallery/details/{ids[0]}" in body
+    assert f"/gallery/details/{ids[1]}" not in body
+    # O link "Voltar à Galeria" preserva o filtro solved=yes.
+    assert "solved=yes" in body
+
+
+def test_gallery_index_details_link_carries_filters(client, app):
+    """O link de detalhes do índice transmite os filtros activos."""
+    user_id = create_user(app, "nav_link", "nav_link@example.com")
+    with app.app_context():
+        img = GalleryImage(
+            filename="l.jpg",
+            title="L",
+            filepath="uploads/l.jpg",
+            plate_solved=True,
+            user_id=user_id,
+        )
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    client.post("/auth/login", data={"username": "nav_link", "password": "password123"})
+    body = client.get("/gallery/?solved=yes").data.decode()
+    assert f"/gallery/details/{img_id}" in body
+    # Os filtros viajam no link para a página de detalhes os reinterpretrar.
+    assert "solved=yes" in body

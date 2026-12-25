@@ -103,7 +103,9 @@
         {# Checkboxes de seleção em lote: nome acessível é o título da imagem
            (dados do utilizador, não traduzíveis). #}
         <input type="checkbox" name="image_ids" value="{{ img.id }}" class="checkbox-overlay" aria-label="{{ img.title or img.filename }}">
-        <a href="{{ url_for('gallery.details', image_id=img.id) }}">
+        {# O link carrega os filtros activos para a página de detalhes poder
+           calcular a vizinhança anterior/seguinte no mesmo contexto. #}
+        <a href="{{ url_for('gallery.details', image_id=img.id, q=search_query, solved=solved_filter, backup=backup_filter, target=target_filter, obs=obs_filter) }}">
             <img src="{{ url_for('gallery.serve_thumb', image_id=img.id) }}" alt="{{ img.title or img.filename }}" class="img-cover" loading="lazy">
         </a>
         <div class="card-body">

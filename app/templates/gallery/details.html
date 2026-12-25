@@ -10,6 +10,26 @@
   </ul>
 </nav>
 
+{# Navegação anterior/seguinte dentro do mesmo contexto de filtros do índice.
+   Os links preservam os filtros (nav_filters) para não sair da lista vista. #}
+<nav aria-label="Navegação entre imagens" data-i18n-aria-label="nav_aria_image_nav">
+  <ul>
+    {% if prev_image %}
+    <li>
+      <a href="{{ url_for('gallery.details', image_id=prev_image.id, **nav_filters) }}" data-i18n="nav_prev">Anterior</a>
+    </li>
+    {% endif %}
+    <li>
+      <a href="{{ url_for('gallery.index', **nav_filters) }}" data-i18n="gallery_back">Voltar à Galeria</a>
+    </li>
+    {% if next_image %}
+    <li>
+      <a href="{{ url_for('gallery.details', image_id=next_image.id, **nav_filters) }}" data-i18n="nav_next">Próximo</a>
+    </li>
+    {% endif %}
+  </ul>
+</nav>
+
 <div class="grid">
     <section>
         <article class="card-flush">
