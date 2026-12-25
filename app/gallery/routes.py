@@ -283,19 +283,25 @@ def index():
 
         elif action == "associate":
             obs_id = request.form.get("observation_id", type=int)
-            if obs_id:
-                obs = Observation.query.get_or_404(obs_id)
-                if obs.user_id != current_user.id:
-                    abort(403)
-                images = GalleryImage.query.filter(
-                    GalleryImage.id.in_(image_ids), GalleryImage.user_id == current_user.id
-                ).all()
-                for img in images:
-                    img.observation_id = obs.id
-                db.session.commit()
+            if not obs_id:
+                # Sem observação seleccionada o botão enviaria o formulário e a
+                # acção seria um no-op silencioso — aviso o utilizador.
                 flash_i18n(
-                    "gallery_images_associated", "Imagens associadas à observação.", "success"
+                    "gallery_no_observation_selected",
+                    "Selecione uma observação para associar as imagens.",
+                    "warning",
                 )
+                return redirect(url_for("gallery.index"))
+            obs = Observation.query.get_or_404(obs_id)
+            if obs.user_id != current_user.id:
+                abort(403)
+            images = GalleryImage.query.filter(
+                GalleryImage.id.in_(image_ids), GalleryImage.user_id == current_user.id
+            ).all()
+            for img in images:
+                img.observation_id = obs.id
+            db.session.commit()
+            flash_i18n("gallery_images_associated", "Imagens associadas à observação.", "success")
 
         elif action == "update":
             # Edição de metadados em lote: apenas os campos preenchidos no

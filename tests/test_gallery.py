@@ -462,6 +462,30 @@ def test_index_post_associate_action(client, app):
         assert img_b is not None and img_b.observation_id is None
 
 
+def test_index_post_associate_sem_observacao_avisa(client, app):
+    """Associar sem observação seleccionada mostra aviso (não é um no-op silencioso)."""
+    dono_id = create_user(app, "gal_assoc_vazio", "gal_assoc_vazio@example.com")
+    client.post("/auth/login", data={"username": "gal_assoc_vazio", "password": "password123"})
+
+    with app.app_context():
+        img = GalleryImage(filename="c.jpg", title="C", filepath="uploads/c.jpg", user_id=dono_id)
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.post(
+        "/gallery/",
+        data={"action": "associate", "image_ids": [str(img_id)], "observation_id": ""},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert "Selecione uma observação" in resp.data.decode()
+    # A imagem não foi associada a nada.
+    with app.app_context():
+        img_c = db.session.get(GalleryImage, img_id)
+        assert img_c is not None and img_c.observation_id is None
+
+
 def test_index_post_update_with_description(client, app):
     """A acção 'update' aplica também a descrição quando preenchida."""
     user_id = create_user(app, "gal_upd_desc", "gal_upd_desc@example.com")
