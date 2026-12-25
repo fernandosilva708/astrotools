@@ -213,3 +213,304 @@ def test_update_ephemeris_requires_admin(auth_client):
     """Utilizadores não-admin não podem atualizar os ficheiros partilhados de efemérides."""
     response = auth_client.post("/ephemeris/update_ephemeris")
     assert response.status_code == 403
+
+
+# -- /calculate: coordenadas, datas e ramos de erro ------------------------------
+
+
+@patch("app.ephemeris.routes.get_body_object", return_value=(None, None))
+def test_ephemeris_calculate_coordenadas_invalidas(mock_get_body, auth_client):
+    """Latitude/longitude/altitude fora de intervalo devolvem 400."""
+    for payload, campo in (
+        ({"lat": 95.0, "lon": 0}, "latitude"),
+        ({"lat": 0, "lon": -181}, "longitude"),
+        ({"lat": 0, "lon": 0, "elevation": -600}, "altitude"),
+    ):
+        resp = auth_client.post("/ephemeris/calculate", json={"target": "mars", **payload})
+        assert resp.status_code == 400
+        assert campo in resp.get_json()["message"]
+
+
+@patch("app.ephemeris.routes.get_body_object", return_value=(None, None))
+def test_ephemeris_calculate_valor_nao_numerico(mock_get_body, auth_client):
+    """Um valor não numérico na latitude devolve 400 com mensagem clara."""
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "mars", "lat": "banana"})
+    assert resp.status_code == 400
+    assert "latitude" in resp.get_json()["message"]
+
+
+@patch("app.ephemeris.routes.earth")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.get_body_object")
+def test_ephemeris_calculate_data_com_fuso_converte_utc(
+    mock_get_body, mock_ts, mock_earth, auth_client
+):
+    """Data com fuso horário é convertida para UTC antes do cálculo."""
+    mock_get_body.return_value = (MagicMock(), "planet")
+    mock_ts.utc.return_value = MagicMock()
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 10.0
+    mock_dist = MagicMock()
+    mock_dist.au = 1.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, mock_dist)
+    mock_ra = MagicMock()
+    mock_ra.hours = 1.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 2.0
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    # observer.at(t).observe(body).apparent() → mock_apparent.
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+    resp = auth_client.post(
+        "/ephemeris/calculate",
+        json={"target": "mars", "date": "2026-06-28T12:00:00+02:00"},
+    )
+    assert resp.status_code == 200
+    # 12:00+02:00 → 10:00 UTC.
+    mock_ts.utc.assert_called_once_with(2026, 6, 28, 10, 0, 0)
+
+
+@patch("app.ephemeris.routes.get_body_object")
+def test_ephemeris_calculate_data_invalida(mock_get_body, auth_client):
+    """Formato de data inválido devolve 400."""
+    mock_get_body.return_value = (MagicMock(), "planet")
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "mars", "date": "28-06-2026"})
+    assert resp.status_code == 400
+    assert "data" in resp.get_json()["message"].lower()
+
+
+@patch("app.ephemeris.routes.get_body_object", side_effect=Exception("falha"))
+def test_ephemeris_calculate_erro_interno(mock_get_body, auth_client):
+    """Falha inesperada no cálculo devolve 500."""
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "mars"})
+    assert resp.status_code == 500
+
+
+@patch("app.ephemeris.routes.get_body_object")
+def test_ephemeris_calculate_ephemeris_indisponivel(mock_get_body, auth_client):
+    """Sem kernel DE440 local devolve 503."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_get_body.side_effect = EphemerisDataUnavailable("kernel em falta")
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "mars"})
+    assert resp.status_code == 503
+    assert "kernel" in resp.get_json()["message"]
+
+
+# -- /calculate: ramo satélite ----------------------------------------------------
+
+
+@patch("app.ephemeris.routes.earth")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.get_body_object")
+def test_ephemeris_calculate_satelite_usa_distancia_km(
+    mock_get_body, mock_ts, mock_earth, auth_client
+):
+    """Satélites reportam distância em km (não em AU)."""
+    mock_get_body.return_value = (MagicMock(), "satellite")
+    mock_ts.utc.return_value = MagicMock()
+    mock_topo = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 30.0
+    mock_dist = MagicMock()
+    mock_dist.km = 420.0
+    mock_topo.altaz.return_value = (mock_alt, mock_alt, mock_dist)
+    mock_ra = MagicMock()
+    mock_ra.hours = 5.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = -10.0
+    mock_topo.radec.return_value = (mock_ra, mock_dec, None)
+    mock_body = MagicMock()
+    mock_body.__sub__.return_value.at.return_value.apparent.return_value = mock_topo
+    mock_get_body.return_value = (mock_body, "satellite")
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "iss"})
+    assert resp.status_code == 200
+    assert resp.get_json()["distance"] == "420.00 km"
+
+
+# -- /calculate_iss e /calculate_satellite: ramos de erro -------------------------
+
+
+def test_ephemeris_calculate_iss_ephemeris_indisponivel(auth_client):
+    """Sem kernel DE440, o cálculo ISS devolve 503."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    with patch("app.ephemeris.routes.get_iss", return_value=MagicMock()):
+        with patch("app.ephemeris.routes.planets") as mock_planets:
+            mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("kernel em falta")
+            resp = auth_client.post("/ephemeris/calculate_iss", json={"target": "mars"})
+    assert resp.status_code == 503
+    assert "kernel" in resp.get_json()["message"]
+
+
+def test_ephemeris_calculate_iss_erro_interno(auth_client):
+    """Falha inesperada no cálculo ISS devolve 500."""
+    with patch("app.ephemeris.routes.get_iss", return_value=MagicMock()):
+        with patch("app.ephemeris.routes.planets") as mock_planets:
+            mock_planets.__getitem__.side_effect = RuntimeError("falha")
+            resp = auth_client.post("/ephemeris/calculate_iss", json={"target": "mars"})
+    assert resp.status_code == 500
+
+
+def test_ephemeris_calculate_satellite_erro_interno(auth_client):
+    """Falha inesperada no cálculo de satélite devolve 500."""
+    with patch("app.ephemeris.routes.get_satellite", return_value=MagicMock()):
+        with patch("app.ephemeris.routes.planets") as mock_planets:
+            mock_planets.__getitem__.side_effect = RuntimeError("falha")
+            resp = auth_client.post("/ephemeris/calculate_satellite", json={"target": "mars"})
+    assert resp.status_code == 500
+
+
+def test_ephemeris_calculate_satellite_alvo_invalido(auth_client):
+    """Alvo fora do PLANET_KEYS devolve 400."""
+    with patch("app.ephemeris.routes.get_satellite", return_value=MagicMock()):
+        resp = auth_client.post("/ephemeris/calculate_satellite", json={"target": "nao-existe"})
+    assert resp.status_code == 400
+
+
+# -- /update_ephemeris: falhas parciais --------------------------------------------
+
+
+@patch("app.ephemeris.routes.loader")
+@patch("app.ephemeris.routes.update_mpc_data", return_value=False)
+@patch("app.ephemeris.routes.update_de440_kernel")
+def test_update_ephemeris_mpc_falha_reporta_erro(
+    mock_update_kernel, mock_mpc, mock_loader, admin_client
+):
+    """Se o MPC não devolver dados, o erro é reportado mas o resto continua."""
+    resp = admin_client.post("/ephemeris/update_ephemeris")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["results"]["mpc"] is False
+    assert "mpc" in data["errors"]
+    assert data["results"]["ephem"] is True
+
+
+@patch("app.ephemeris.routes.loader")
+@patch("app.ephemeris.routes.update_mpc_data", side_effect=RuntimeError("sem rede"))
+@patch("app.ephemeris.routes.update_de440_kernel")
+def test_update_ephemeris_excecao_mpc_capturada(
+    mock_update_kernel, mock_mpc, mock_loader, admin_client
+):
+    """Uma exceção no MPC é capturada e reportada sem rebentar o endpoint."""
+    resp = admin_client.post("/ephemeris/update_ephemeris")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["results"]["mpc"] is False
+    assert "sem rede" in data["errors"]["mpc"]
+
+
+@patch("app.ephemeris.routes.loader")
+@patch("app.ephemeris.routes.update_mpc_data", return_value=True)
+@patch("app.ephemeris.routes.update_de440_kernel", side_effect=RuntimeError(" disco cheio"))
+def test_update_ephemeris_kernel_falha_e_tle_falha(
+    mock_update_kernel, mock_mpc, mock_loader, admin_client
+):
+    """Falha no kernel e nos TLEs: apenas o MPC é marcado como atualizado."""
+    mock_loader.download.side_effect = OSError("tle em falta")
+    # download_delta_t/download_iers também falham (ramo de warning).
+    mock_loader.download_delta_t.side_effect = OSError("delta-t")
+    mock_loader.download_iers.side_effect = OSError("iers")
+    resp = admin_client.post("/ephemeris/update_ephemeris")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["results"] == {"ephem": False, "tle": False, "mpc": True}
+    assert (
+        "kernel" in data["message"] or "MPC" in data["message"] or "mpc" in data["message"].lower()
+    )
+
+
+# -- ramos remanescentes -----------------------------------------------------------
+
+
+@patch("app.ephemeris.routes.list_satellites")
+def test_ephemeris_satellites_page(mock_list, auth_client):
+    """A página de satélites lista o grupo stations da Celestrak."""
+    mock_list.return_value = [{"name": "ISS (ZARYA)"}]
+    resp = auth_client.get("/ephemeris/satellites")
+    assert resp.status_code == 200
+    assert b"ISS" in resp.data
+
+
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.get_body_object")
+def test_ephemeris_calculate_valueerror_no_ts(mock_get_body, mock_ts, auth_client):
+    """Um ValueError em ``ts.utc`` (data fora de intervalo) devolve 400."""
+    mock_get_body.return_value = (MagicMock(), "planet")
+    mock_ts.utc.side_effect = ValueError("ano fora de intervalo")
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "mars"})
+    assert resp.status_code == 400
+
+
+@patch("app.ephemeris.routes.earth")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.get_satellite")
+@patch("app.ephemeris.routes.calculate_iss_distance_au", return_value=0.5)
+def test_ephemeris_calculate_satellite_sucesso(
+    mock_dist, mock_get_sat, mock_ts, mock_earth, auth_client
+):
+    """Cálculo de satélite com sucesso devolve a distância em AU."""
+    mock_get_sat.return_value = MagicMock()
+    with patch("app.ephemeris.routes.planets") as mock_planets:
+        mock_planets.__getitem__.return_value = MagicMock()
+        resp = auth_client.post(
+            "/ephemeris/calculate_satellite", json={"satellite": "NOAA 19", "target": "mars"}
+        )
+    assert resp.status_code == 200
+    assert resp.get_json()["distance_au"] == "0.5000"
+
+
+@patch("app.ephemeris.routes.earth")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.get_satellite")
+def test_ephemeris_calculate_satellite_ephemeris_indisponivel(
+    mock_get_sat, mock_ts, mock_earth, auth_client
+):
+    """Sem kernel DE440 o cálculo de satélite devolve 503."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_get_sat.return_value = MagicMock()
+    with patch("app.ephemeris.routes.planets") as mock_planets:
+        mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("kernel em falta")
+        resp = auth_client.post("/ephemeris/calculate_satellite", json={"target": "mars"})
+    assert resp.status_code == 503
+
+
+@patch("app.ephemeris.routes.loader")
+@patch("app.ephemeris.routes.update_mpc_data", return_value=True)
+@patch("app.ephemeris.routes.update_de440_kernel")
+def test_update_ephemeris_delta_t_e_iers_falham_com_warning(
+    mock_update_kernel, mock_mpc, mock_loader, admin_client
+):
+    """Kernel ok mas delta-t/iers em falha: apenas um warning, ephem = True."""
+    mock_loader.download_delta_t.side_effect = OSError("delta-t indisponível")
+    mock_loader.download_iers.side_effect = OSError("iers indisponível")
+    resp = admin_client.post("/ephemeris/update_ephemeris")
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["results"]["ephem"] is True
+    assert data["results"]["tle"] is True
+
+
+@patch("app.ephemeris.routes.loader")
+@patch("app.ephemeris.routes.update_mpc_data", return_value=True)
+@patch("app.ephemeris.routes.update_de440_kernel")
+def test_update_ephemeris_erro_externo_devolve_500(
+    mock_update_kernel, mock_mpc, mock_loader, admin_client
+):
+    """Se a resposta falhar na serialização, o endpoint devolve 500 controlado."""
+    from flask import jsonify as real_jsonify
+
+    # Primeira chamada (caminho de sucesso) rebenta; a segunda (erro) passa.
+    with patch(
+        "app.ephemeris.routes.jsonify",
+        side_effect=[
+            RuntimeError("falha"),
+            real_jsonify({"status": "error", "message": "Erro interno ao atualizar efemérides."}),
+        ],
+    ):
+        resp = admin_client.post("/ephemeris/update_ephemeris")
+    assert resp.status_code == 500
+    assert "interno" in resp.get_json()["message"]
