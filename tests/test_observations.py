@@ -215,3 +215,40 @@ def test_observation_add_from_image_preenche_ra_dec(client, app):
     body = resp.get_data(as_text=True)
     assert 'value="10.1234"' in body
     assert 'value="-5.6789"' in body
+
+
+def test_observation_add_lista_imagens_disponiveis_render(client, app):
+    """A lista de seleção de imagens renderiza id/título/ficheiro via named tuples.
+
+    A rota consulta apenas ``id``/``title``/``filename`` (não carrega
+    ``description``); este teste garante que o template continua a receber
+    linhas com esses atributos e exclui imagens já associadas.
+    """
+    from app.models import GalleryImage
+
+    u_id = create_user(app, "imgs_user", "imgs@example.com")
+    client.post("/auth/login", data={"username": "imgs_user", "password": "pass123"})
+
+    with app.app_context():
+        livre = GalleryImage(
+            filename="livre.fits", filepath="uploads/livre.fits", title="Nebulosa", user_id=u_id
+        )
+        associada = GalleryImage(
+            filename="usada.fits", filepath="uploads/usada.fits", title="Já usada", user_id=u_id
+        )
+        db.session.add_all([livre, associada])
+        db.session.commit()
+        livre_id, associada_id = livre.id, associada.id
+        obs = Observation(target="M31", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        associada.observation_id = obs.id
+        db.session.commit()
+
+    resp = client.get("/observations/add")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert f'name="image_ids" value="{livre_id}"' in body
+    assert "Nebulosa" in body
+    # Imagem já associada não volta a aparecer na lista de disponíveis.
+    assert f'name="image_ids" value="{associada_id}"' not in body

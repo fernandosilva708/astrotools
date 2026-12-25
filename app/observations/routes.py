@@ -102,9 +102,14 @@ def add():
                 "danger",
             )
 
-    available_images = GalleryImage.query.filter_by(
-        user_id=current_user.id, observation_id=None
-    ).all()
+    # Apenas as colunas necessárias à lista de seleção (id/título/ficheiro);
+    # evita carregar ``description`` e o resto da linha numa página que pode
+    # ter muitas imagens por associar (Raspberry Pi com diário longo).
+    available_images = (
+        db.session.query(GalleryImage.id, GalleryImage.title, GalleryImage.filename)
+        .filter(GalleryImage.user_id == current_user.id, GalleryImage.observation_id.is_(None))
+        .all()
+    )
     user_tz = get_user_timezone(current_user)
     now_local = to_local_time(datetime.now(UTC), user_tz)
     now_str = now_local.strftime("%Y-%m-%dT%H:%M") if now_local else ""
