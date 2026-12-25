@@ -146,8 +146,14 @@ def test_build_weather_summary_uses_quality_model():
     assert first["transparency"] == "Excelente"
     assert second["seeing"] == "Médio"
     assert second["transparency"] == "Pobre"
+    # Chaves i18n dos rótulos (traduzíveis na interface).
+    assert first["seeing_key"] == "seeing_good"
+    assert first["transparency_key"] == "transparency_excellent"
+    assert second["seeing_key"] == "seeing_average"
+    assert second["transparency_key"] == "transparency_poor"
     assert summary["avg_clouds"] is not None
     assert summary["status"] == "Nuvens intermitentes"
+    assert summary["status_key"] == "weather_status_intermittent"
 
 
 def test_build_weather_summary_tolerates_legacy_cache():
@@ -172,6 +178,9 @@ def test_build_weather_summary_tolerates_legacy_cache():
     row = summary["hourly"][0]
     assert row["seeing"] == "Bom"
     assert row["transparency"] == "Excelente"
+    # Mesmo com cache antigo, as chaves i18n são sempre derivadas dos rótulos.
+    assert row["seeing_key"] == "seeing_good"
+    assert row["transparency_key"] == "transparency_excellent"
 
 
 def test_build_weather_summary_without_data():
@@ -180,6 +189,7 @@ def test_build_weather_summary_without_data():
 
     summary = _build_weather_summary(None, UTC)
     assert summary["status"] == "Sem dados"
+    assert summary["status_key"] == "weather_status_no_data"
     assert summary["hourly"] == []
 
 

@@ -220,6 +220,26 @@ def test_service_i18n_keys_exist_in_all_locales():
     assert not missing, f"Chaves de serviços em falta nos locales: {missing}"
 
 
+def test_quality_label_keys_exist_in_all_locales():
+    """As chaves i18n dos rótulos de seeing/transparência existem nos 5 locales.
+
+    Os rótulos PT (``SEEING_KEYS``/``TRANSPARENCY_KEYS`` em
+    ``app/weather/quality.py``) são emitidos como ``*_key`` nos payloads de
+    meteorologia e do painel; a interface traduz a chave quando disponível.
+    """
+    from app.weather.quality import SEEING_KEYS, TRANSPARENCY_KEYS
+
+    used = set(SEEING_KEYS.values()) | set(TRANSPARENCY_KEYS.values())
+    assert len(used) == 6, f"mapeamento de rótulos inesperado: {used}"
+
+    blocks = _locale_blocks()
+    key_sets = {
+        loc: {m.group(1) for m in _PAIR_RE.finditer(block)} for loc, block in blocks.items()
+    }
+    missing = {loc: sorted(used - keys) for loc, keys in key_sets.items() if used - keys}
+    assert not missing, f"chaves de qualidade em falta nos locales: {missing}"
+
+
 # Respostas JSON que expõem um error_key para o cliente traduzir (ex.:
 # jsonify({"error": "...", "error_key": "..."})): o literal tem de existir
 # nos 5 locales, caso contrário o cliente mostra a própria chave.

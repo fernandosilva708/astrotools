@@ -86,7 +86,8 @@
             {# Meteorologia #}
             <div>
                 <small><strong data-i18n="dash_weather">☁️ Meteorologia</strong></small><br>
-                <strong>{{ tonight.weather.status }}</strong>
+                {# Caches antigos podem não ter a chave; o rótulo PT fica visível. #}
+                <strong{% if tonight.weather.status_key %} data-i18n="{{ tonight.weather.status_key }}"{% endif %}>{{ tonight.weather.status }}</strong>
                 {% if tonight.weather.avg_clouds is not none %}
                     — <span data-i18n="dash_avg_clouds">nuvens média</span> {{ tonight.weather.avg_clouds }}%
                 {% endif %}
@@ -123,8 +124,10 @@
                             <td>{{ h.temp }}</td>
                             <td>{{ h.humidity }}</td>
                             <td>{{ h.wind }}</td>
-                            <td>{{ h.seeing }}</td>
-                            <td>{{ h.transparency }}</td>
+                            {# Caches antigos podem não ter as chaves i18n; o
+                               rótulo PT fica como fallback visível. #}
+                            <td{% if h.seeing_key %} data-i18n="{{ h.seeing_key }}"{% endif %}>{{ h.seeing }}</td>
+                            <td{% if h.transparency_key %} data-i18n="{{ h.transparency_key }}"{% endif %}>{{ h.transparency }}</td>
                         </tr>
                         {% endfor %}
                     </tbody>

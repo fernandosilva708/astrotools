@@ -16,8 +16,10 @@ baseados em factores meteorológicos reconhecidos:
 As funções aceitam ``None`` em qualquer campo em falta (dados em cache
 antigos ou API degradada) e degradam graciosamente: cada factor em falta
 contribui com pena zero. Os rótulos devolvidos ("Bom"/"Médio"/"Pobre" e
-"Excelente"/"Boa"/"Pobre") são os já usados na interface e chegam ao
-client-side sem tradução.
+"Excelente"/"Boa"/"Pobre") são os já usados na interface; as tabelas
+``SEEING_KEYS``/``TRANSPARENCY_KEYS`` mapeiam cada rótulo para a chave i18n
+correspondente, para a interface poder traduzir mantendo o rótulo PT como
+fallback (caches antigos não trazem a chave).
 """
 
 from __future__ import annotations
@@ -29,6 +31,18 @@ SEEING_POOR = "Pobre"
 TRANSPARENCY_EXCELLENT = "Excelente"
 TRANSPARENCY_GOOD = "Boa"
 TRANSPARENCY_POOR = "Pobre"
+
+# Rótulo → chave i18n (a interface traduz a chave quando disponível).
+SEEING_KEYS: dict[str, str] = {
+    SEEING_GOOD: "seeing_good",
+    SEEING_FAIR: "seeing_average",
+    SEEING_POOR: "seeing_poor",
+}
+TRANSPARENCY_KEYS: dict[str, str] = {
+    TRANSPARENCY_EXCELLENT: "transparency_excellent",
+    TRANSPARENCY_GOOD: "transparency_good",
+    TRANSPARENCY_POOR: "transparency_poor",
+}
 
 
 def _ground_wind_penalty(speed: float | None) -> float:

@@ -22,7 +22,7 @@
         </label>
         <button type="button" id="btn-calc-iss" data-calc-url="{{ url_for('ephemeris.calculate_iss') }}" data-i18n="eph_calculate">Calcular Distância</button>
     </div>
-    <div id="results" data-i18n="eph_waiting">
+    <div id="results" role="status" aria-live="polite" data-i18n="eph_waiting">
         Aguardando cálculo...
     </div>
 </article>

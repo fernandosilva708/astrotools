@@ -10,7 +10,13 @@ from app.jobs import ExternalCacheService
 from app.models import Location, SystemSetting
 from app.timezone_utils import get_zoneinfo, to_local_time
 from app.utils import LocationService, safe_get
-from app.weather.quality import average_upper_wind, estimate_seeing, estimate_transparency
+from app.weather.quality import (
+    SEEING_KEYS,
+    TRANSPARENCY_KEYS,
+    average_upper_wind,
+    estimate_seeing,
+    estimate_transparency,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -57,6 +63,14 @@ def _build_weather_forecast(
         if f_time_utc >= now_utc and len(forecast) < 24:
             f_time_local = to_local_time(f_time_utc, local_tz)
             wind_upper = average_upper_wind(_safe_get(wind_120m, i), _safe_get(wind_180m, i))
+            seeing = estimate_seeing(_safe_get(wind_speed, i), wind_upper)
+            transparency = estimate_transparency(
+                _safe_get(clouds, i),
+                _safe_get(visibility, i),
+                _safe_get(humidity, i),
+                _safe_get(temps, i),
+                _safe_get(dew_point, i),
+            )
             forecast.append(
                 {
                     "time": f_time_local.strftime("%H:%M") if f_time_local else "—",
@@ -68,14 +82,12 @@ def _build_weather_forecast(
                     "dew_point": f"{dew_point[i]}°C",
                     "wind": f"{wind_speed[i]} km/h",
                     "clouds": clouds[i],
-                    "seeing": estimate_seeing(_safe_get(wind_speed, i), wind_upper),
-                    "transparency": estimate_transparency(
-                        _safe_get(clouds, i),
-                        _safe_get(visibility, i),
-                        _safe_get(humidity, i),
-                        _safe_get(temps, i),
-                        _safe_get(dew_point, i),
-                    ),
+                    "seeing": seeing,
+                    "transparency": transparency,
+                    # Chaves i18n dos rótulos acima (a interface traduz quando
+                    # disponível; os rótulos PT ficam como fallback).
+                    "seeing_key": SEEING_KEYS.get(seeing),
+                    "transparency_key": TRANSPARENCY_KEYS.get(transparency),
                     "status": "Céu Limpo" if clouds[i] < 20 else "Nublado",
                 }
             )

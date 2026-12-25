@@ -30,7 +30,7 @@
         </label>
     </div>
     <button type="button" id="btn-calc-satellite" data-calc-url="{{ url_for('ephemeris.calculate_satellite') }}" data-i18n="eph_calculate">Calcular Distância</button>
-    <div id="results" data-i18n="eph_waiting">
+    <div id="results" role="status" aria-live="polite" data-i18n="eph_waiting">
         Aguardando cálculo...
     </div>
     {% else %}

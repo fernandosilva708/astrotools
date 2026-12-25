@@ -47,6 +47,12 @@
                     progress.value = f.clouds;
                     progress.max = 100;
                     cloudsCell.append(progress, document.createTextNode(` ${f.clouds}%`));
+                    // Rótulos de seeing/transparência traduzíveis via chave i18n
+                    // (caches antigos sem chave mantêm o rótulo PT devolvido).
+                    const seeingLabel = f.seeing_key ? t(f.seeing_key) : f.seeing;
+                    const transparencyLabel = f.transparency_key
+                        ? t(f.transparency_key)
+                        : f.transparency;
                     tr.append(
                         createCell(f.time),
                         cloudsCell,
@@ -55,13 +61,16 @@
                         createCell(f.humidity),
                         createCell(f.pressure),
                         createCell(f.wind),
-                        createCell(f.seeing),
-                        createCell(f.transparency)
+                        createCell(seeingLabel),
+                        createCell(transparencyLabel)
                     );
                     tbody.appendChild(tr);
 
                     // Alerta simples: céu limpo e seeing bom
-                    if (f.clouds < 20 && f.seeing === "Bom") {
+                    if (
+                        f.clouds < 20 &&
+                        (f.seeing_key === "seeing_good" || f.seeing === "Bom")
+                    ) {
                         document.getElementById("weather-alerts").hidden = false;
                         document.getElementById("alert-text").textContent = t(
                             "weather_alert_clear",
@@ -69,6 +78,12 @@
                         );
                     }
                 });
+            })
+            .catch(() => {
+                // Falha de rede (servidor/local inacessível): o fetch rejeita
+                // antes de haver JSON; sem catch o utilizador ficava sem feedback.
+                loading.hidden = false;
+                loading.textContent = `${t("generic_error")}: ${t("generic_error_comm")}`;
             });
     }
 

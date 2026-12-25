@@ -86,6 +86,9 @@ def test_weather_api_data_mock(mock_safe_get, client, app):
     assert f0["humidity"] == "65%"
     assert f0["seeing"] == "Bom"
     assert f0["transparency"] == "Excelente"
+    # Chaves i18n dos rótulos (traduzíveis no cliente).
+    assert f0["seeing_key"] == "seeing_good"
+    assert f0["transparency_key"] == "transparency_excellent"
     assert f0["status"] == "Céu Limpo"
 
     # O pedido à API inclui os campos novos para seeing/transparência.

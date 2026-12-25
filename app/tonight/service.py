@@ -28,7 +28,13 @@ from app.ephemeris.service import (
 )
 from app.jobs import ExternalCacheService
 from app.utils import i18n_reason
-from app.weather.quality import average_upper_wind, estimate_seeing, estimate_transparency
+from app.weather.quality import (
+    SEEING_KEYS,
+    TRANSPARENCY_KEYS,
+    average_upper_wind,
+    estimate_seeing,
+    estimate_transparency,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -307,6 +313,7 @@ def _build_weather_summary(weather: dict | None, local_tz) -> dict:
         "hourly": [],
         "avg_clouds": None,
         "status": "Sem dados",
+        "status_key": "weather_status_no_data",
         "source": "Open-Meteo",
     }
     if not weather:
@@ -349,6 +356,14 @@ def _build_weather_summary(weather: dict | None, local_tz) -> dict:
             float(wind_180m[i]) if i < len(wind_180m) else None,
         )
         local_hour = hour_utc.astimezone(local_tz)
+        seeing = estimate_seeing(wind_val, wind_upper)
+        transparency = estimate_transparency(
+            clouds,
+            float(visibility[i]) if i < len(visibility) else None,
+            float(humidity[i]) if i < len(humidity) else None,
+            float(temps[i]) if i < len(temps) else None,
+            float(dew_point[i]) if i < len(dew_point) else None,
+        )
         summary["hourly"].append(
             {
                 "time": local_hour.strftime("%H:%M"),
@@ -356,14 +371,12 @@ def _build_weather_summary(weather: dict | None, local_tz) -> dict:
                 "temp": f"{temps[i]}°C" if i < len(temps) else "—",
                 "humidity": f"{humidity[i]}%" if i < len(humidity) else "—",
                 "wind": f"{wind_val:.0f} km/h",
-                "seeing": estimate_seeing(wind_val, wind_upper),
-                "transparency": estimate_transparency(
-                    clouds,
-                    float(visibility[i]) if i < len(visibility) else None,
-                    float(humidity[i]) if i < len(humidity) else None,
-                    float(temps[i]) if i < len(temps) else None,
-                    float(dew_point[i]) if i < len(dew_point) else None,
-                ),
+                "seeing": seeing,
+                "transparency": transparency,
+                # Chaves i18n dos rótulos acima (caches antigos podem não as
+                # ter; o template mantém o rótulo PT como fallback).
+                "seeing_key": SEEING_KEYS.get(seeing),
+                "transparency_key": TRANSPARENCY_KEYS.get(transparency),
             }
         )
         if len(summary["hourly"]) >= 14:
@@ -374,10 +387,13 @@ def _build_weather_summary(weather: dict | None, local_tz) -> dict:
         summary["avg_clouds"] = round(avg)
         if avg < 25:
             summary["status"] = "Céu propício"
+            summary["status_key"] = "weather_status_favorable"
         elif avg < 55:
             summary["status"] = "Nuvens intermitentes"
+            summary["status_key"] = "weather_status_intermittent"
         else:
             summary["status"] = "Céu encoberto"
+            summary["status_key"] = "weather_status_overcast"
     return summary
 
 
