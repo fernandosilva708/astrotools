@@ -8,7 +8,7 @@
     <div class="grid">
         <h1 data-i18n="nav_observations">Diário de Observações</h1>
         <div class="text-right">
-            <a href="{{ url_for('observations.export_csv') }}" role="button" class="secondary outline" data-i18n="obs_export_csv">Exportar CSV</a>
+            <a href="{{ url_for('observations.export_csv', q=search_query) }}" role="button" class="secondary outline" data-i18n="obs_export_csv">Exportar CSV</a>
             <a href="{{ url_for('observations.add') }}" role="button" data-i18n="obs_add_btn">Nova Observação</a>
         </div>
     </div>

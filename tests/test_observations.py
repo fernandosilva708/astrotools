@@ -602,3 +602,42 @@ def test_observation_index_botao_editar(client, app):
     resp = client.get("/observations/")
     assert resp.status_code == 200
     assert f'href="/observations/edit/{obs_id}"' in resp.data.decode()
+
+
+def test_observation_export_csv_respeita_pesquisa(client, app):
+    """A exportação CSV aplica o filtro de pesquisa activo (mesmo ilike do índice)."""
+    u_id = create_user(app, "autor_filt", "autor_filt@example.com")
+    with app.app_context():
+        db.session.add_all(
+            [
+                Observation(target="M42", notes="Céu limpo.", user_id=u_id),
+                Observation(target="Saturno", notes="Anéis visíveis.", user_id=u_id),
+            ]
+        )
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "autor_filt", "password": "pass123"})
+    resp = client.get("/observations/export.csv?q=M42")
+    assert resp.status_code == 200
+    content = resp.data.decode("utf-8")
+    assert "M42" in content
+    # A observação fora do filtro não é exportada.
+    assert "Saturno" not in content
+
+    # Sem filtro, volta ao histórico completo.
+    resp_full = client.get("/observations/export.csv")
+    content_full = resp_full.data.decode("utf-8")
+    assert "M42" in content_full
+    assert "Saturno" in content_full
+
+
+def test_observation_export_button_passa_filtro(client, app):
+    """O botão Exportar do índice transmite o filtro de pesquisa activo."""
+    u_id = create_user(app, "autor_btn", "autor_btn@example.com")
+    with app.app_context():
+        db.session.add(Observation(target="M31", notes="Galáxia.", user_id=u_id))
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "autor_btn", "password": "pass123"})
+    body = client.get("/observations/?q=M31").data.decode()
+    assert "export.csv?q=M31" in body

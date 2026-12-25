@@ -244,11 +244,16 @@ def export_csv():
     valores de RA/Dec são incluídos em graus decimais quando existem.
     """
     user_tz = get_user_timezone(current_user)
-    observations = (
-        Observation.query.filter_by(user_id=current_user.id)
-        .order_by(Observation.observed_at.desc())
-        .all()
-    )
+    base_query = Observation.query.filter_by(user_id=current_user.id)
+    # Respeita o filtro de pesquisa activo (mesmo ilike do índice), para que
+    # "Exportar CSV" exporte o que o utilizador vê e não o histórico completo.
+    query = request.args.get("q", "").strip()
+    if query:
+        search = f"%{query}%"
+        base_query = base_query.filter(
+            (Observation.target.ilike(search)) | (Observation.notes.ilike(search))
+        )
+    observations = base_query.order_by(Observation.observed_at.desc()).all()
 
     # Contagem de imagens por observação numa única consulta agrupada (evita
     # o N+1 de ``obs.images.count()`` por linha — relevante no Raspberry Pi
