@@ -124,7 +124,8 @@ def get_chart_data(object_name):
             None,
         )
         if not obj_data:
-            return {"error": "Objeto não encontrado"}, 404
+            # error_key permite ao cliente (planner.js) traduzir o erro.
+            return {"error": "Objeto não encontrado", "error_key": "planner_object_not_found"}, 404
         ra_val = obj_data["ra"]
         dec_val = obj_data["dec"]
 

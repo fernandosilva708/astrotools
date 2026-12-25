@@ -16,11 +16,26 @@
         title.innerText = `${typeof t === "function" ? t("planner_altitude_chart") : "Altitude"}: ${objName}`;
         modal.showModal();
 
-        const response = await fetch(`/planner/chart/${encodeURIComponent(objName)}`);
-        const data = await response.json();
-
         const ctx = document.getElementById("altitudeChart").getContext("2d");
+        try {
+            const response = await fetch(`/planner/chart/${encodeURIComponent(objName)}`);
+            const data = await response.json();
+            if (!response.ok || !Array.isArray(data.labels)) {
+                // Erro do servidor (ex.: objeto não encontrado): mostra a
+                // mensagem devolvida em vez de rebentar com data.labels.
+                throw new Error(data.error || response.status);
+            }
+            renderChart(ctx, data, objName);
+        } catch (err) {
+            title.innerText = `${t("planner_chart_error")}: ${objName}`;
+            if (myChart) {
+                myChart.destroy();
+                myChart = null;
+            }
+        }
+    }
 
+    function renderChart(ctx, data, objName) {
         if (myChart) {
             myChart.destroy();
         }
