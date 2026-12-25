@@ -686,6 +686,7 @@ def test_backup_index_remote_control_admin_only(app, client):
     _login(client, "viewer_remote")
     html = client.get("/backup/").get_data(as_text=True)
     assert 'id="seestar-remote-status"' not in html
+    assert 'id="seestar-remote-details"' not in html
     assert "seestar_remote.js" not in html
 
     client.get("/auth/logout")
@@ -693,6 +694,7 @@ def test_backup_index_remote_control_admin_only(app, client):
     _login(client, "admin_remote")
     html = client.get("/backup/").get_data(as_text=True)
     assert 'id="seestar-remote-status"' in html
+    assert 'id="seestar-remote-details"' in html
     assert 'id="seestar-remote-check"' in html
     assert 'data-seestar-action="park"' in html
     assert 'data-seestar-action="abort"' in html

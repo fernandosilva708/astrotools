@@ -9,6 +9,7 @@
     "use strict";
 
     const statusEl = document.getElementById("seestar-remote-status");
+    const detailsEl = document.getElementById("seestar-remote-details");
     const resultEl = document.getElementById("seestar-remote-result");
     const checkBtn = document.getElementById("seestar-remote-check");
     if (!statusEl || !resultEl || !checkBtn) {
@@ -31,6 +32,38 @@
         return data.error || "";
     }
 
+    // Linha de detalhes do estado: movimento, rastreamento e coordenadas
+    // atuais devolvidos por /backup/seestar/status. O elemento é opcional
+    // (cartões antigos sem esta linha continuam a funcionar); sem status
+    // (desligado/erro) a linha é limpa. DOM seguro: apenas textContent.
+    function renderDetails(status) {
+        if (!detailsEl) {
+            return;
+        }
+        if (!status) {
+            detailsEl.textContent = "";
+            return;
+        }
+        const parts = [];
+        if (status.slewing) {
+            parts.push(t("seestar_remote_slewing"));
+        }
+        parts.push(
+            status.tracking
+                ? t("seestar_remote_tracking_on")
+                : t("seestar_remote_tracking_off")
+        );
+        if (typeof status.ra === "number" && typeof status.dec === "number") {
+            parts.push(
+                t("seestar_remote_coords", {
+                    ra: status.ra.toFixed(2),
+                    dec: status.dec.toFixed(2),
+                })
+            );
+        }
+        detailsEl.textContent = parts.join(" · ");
+    }
+
     async function refreshStatus() {
         checkBtn.setAttribute("aria-busy", "true");
         try {
@@ -38,13 +71,16 @@
             const data = await res.json();
             if (data.connected) {
                 statusEl.textContent = t("seestar_remote_connected");
+                renderDetails(data.status);
             } else {
                 statusEl.textContent =
                     serverMessage(data) || t("seestar_remote_disconnected");
+                renderDetails(null);
             }
         } catch (e) {
             // Falha de rede ou resposta não JSON: o telescópio não respondeu.
             statusEl.textContent = t("seestar_remote_disconnected");
+            renderDetails(null);
         } finally {
             checkBtn.removeAttribute("aria-busy");
         }

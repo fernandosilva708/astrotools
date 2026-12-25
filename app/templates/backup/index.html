@@ -61,6 +61,7 @@
         <p>
             <strong><span data-i18n="backup_status_label">Estado</span>:</strong>
             <span id="seestar-remote-status" role="status" aria-live="polite" data-i18n="seestar_remote_unknown">Desconhecido</span><br>
+            <small id="seestar-remote-details" aria-live="polite"></small><br>
             <button type="button" id="seestar-remote-check" class="secondary outline"
                     data-status-url="{{ url_for('backup.seestar_remote_status') }}"
                     data-i18n="seestar_remote_check">Verificar estado</button>

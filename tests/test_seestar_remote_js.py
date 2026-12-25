@@ -81,7 +81,8 @@ globalThis.fetch = (url, options) => {{
 
 // Stub do motor t() do i18n.js: traduz as chaves usadas pelo módulo,
 // marcando a tradução para o teste poder distingui-la dos literais PT.
-globalThis.t = (key) => {{
+// Suporta interpolação {{nome}} como o motor real (split/join por chave).
+globalThis.t = (key, vars) => {{
     const dict = {{
         seestar_remote_connected: "Ligado (traduzido)",
         seestar_remote_disconnected: "Desligado ou inacessível (traduzido)",
@@ -91,8 +92,18 @@ globalThis.t = (key) => {{
         seestar_unavailable: "O telescópio está inacessível. (traduzido)",
         seestar_host_not_configured: "Endereço não configurado. (traduzido)",
         seestar_invalid_exposure: "Tempo de exposição inválido. (traduzido)",
+        seestar_remote_slewing: "Em movimento (traduzido)",
+        seestar_remote_tracking_on: "A rastrear (traduzido)",
+        seestar_remote_tracking_off: "Sem rastreamento (traduzido)",
+        seestar_remote_coords: "AR {{ra}} h · Dec {{dec}}° (traduzido)",
     }};
-    return dict[key] !== undefined ? dict[key] : key;
+    let value = dict[key] !== undefined ? dict[key] : key;
+    if (vars && typeof vars === "object") {{
+        for (const name in vars) {{
+            value = value.split("{{" + name + "}}").join(String(vars[name]));
+        }}
+    }}
+    return value;
 }};
 
 global.document = {{
@@ -145,6 +156,7 @@ require({json.dumps(str(SEESTAR_JS))});
 # Setup completo do cartão de controlo remoto (elementos + meta CSRF).
 _FULL_SETUP = """
 __nodes["seestar-remote-status"] = new FakeNode("SPAN");
+__nodes["seestar-remote-details"] = new FakeNode("SMALL");
 __nodes["seestar-remote-result"] = new FakeNode("SPAN");
 __nodes["seestar-remote-check"] = (() => {
     const n = new FakeNode("BUTTON");
@@ -365,3 +377,77 @@ def test_acao_falha_de_rede_usa_chave_de_comunicacao(node, tmp_path):
         tmp_path,
     )
     assert result == {"result": "Erro ao comunicar com o Seestar. (traduzido)"}
+
+
+def test_verificar_estado_detalhes_rastreamento_e_coords(node, tmp_path):
+    """Ligado mostra rastreamento e coordenadas atuais na linha de detalhes."""
+    result = _run_seestar_js(
+        node,
+        {
+            "extra_setup": _FULL_SETUP,
+            "evaluate": """(async () => {
+                __fetchData = {connected: true, status: {connected: true,
+                               slewing: false, tracking: true, ra: 12.5, dec: -30}};
+                __nodes["seestar-remote-check"].listeners.click();
+                await __flush();
+                return {
+                    status: __nodes["seestar-remote-status"].textContent,
+                    details: __nodes["seestar-remote-details"].textContent,
+                };
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == {
+        "status": "Ligado (traduzido)",
+        "details": "A rastrear (traduzido) · AR 12.50 h · Dec -30.00° (traduzido)",
+    }
+
+
+def test_verificar_estado_detalhes_slewing(node, tmp_path):
+    """Telescópio em movimento mostra a chave de slewing antes do rastreamento."""
+    result = _run_seestar_js(
+        node,
+        {
+            "extra_setup": _FULL_SETUP,
+            "evaluate": """(async () => {
+                __fetchData = {connected: true, status: {slewing: true,
+                               tracking: false, ra: 1, dec: 2}};
+                __nodes["seestar-remote-check"].listeners.click();
+                await __flush();
+                return {details: __nodes["seestar-remote-details"].textContent};
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == {
+        "details": "Em movimento (traduzido) · Sem rastreamento (traduzido)"
+        " · AR 1.00 h · Dec 2.00° (traduzido)",
+    }
+
+
+def test_verificar_estado_detalhes_limpos_quando_desligado(node, tmp_path):
+    """Depois de ligado, uma resposta desligada limpa a linha de detalhes."""
+    result = _run_seestar_js(
+        node,
+        {
+            "extra_setup": _FULL_SETUP,
+            "evaluate": """(async () => {
+                __fetchData = {connected: true, status: {tracking: true, ra: 5, dec: 5}};
+                __nodes["seestar-remote-check"].listeners.click();
+                await __flush();
+                __fetchData = {connected: false, error_key: "seestar_unavailable"};
+                __nodes["seestar-remote-check"].listeners.click();
+                await __flush();
+                return {
+                    status: __nodes["seestar-remote-status"].textContent,
+                    details: __nodes["seestar-remote-details"].textContent,
+                };
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == {
+        "status": "O telescópio está inacessível. (traduzido)",
+        "details": "",
+    }
