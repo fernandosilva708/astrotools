@@ -56,8 +56,8 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 
 ## Estado atual — 25/12/2026
 
-- **Suite:** **910 testes**, todos a passar (Linux e Windows no CI).
-- **Cobertura global:** **99%** (5252/5259 declarações; 99,87%).
+- **Suite:** **912 testes**, todos a passar (Linux e Windows no CI).
+- **Cobertura global:** **99%** (5263/5270 declarações; 99,87%).
 - Todos os módulos do pacote `app/` estão a **100%**, com a única exceção de
   `app/astrometry/services.py` (99%), cujas 7 linhas em falta são ramos
   defensivos **inalcançáveis**:
@@ -82,5 +82,6 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 | 25/12/2026 | 904 testes | 99,87% | i18n das validações fixas de `/config` (catálogo, coordenadas, fuso, host Seestar): `_VALIDATION_MESSAGE_PT` + `_flash_validation_errors()`; 17 chaves `config_*` nos 5 locales; +1 teste (chaves dos dicionários de fallback PT). |
 | 25/12/2026 | 907 testes | 99,87% | i18n do painel do dashboard: veredicto "Esta Noite", razões e fases lunares com chaves i18n (`i18n_reason()`, `_MOON_PHASES`, `phase_key`/`label_key`); cartão de saúde com rótulo traduzível (corrige `aria-label` vazio); `base.html` com `data-i18n-vars` em aspas simples (tojson não escapa `"`); 30 chaves `tonight_*`/`moon_phase_*`/`health_*`; +3 testes. |
 | 25/12/2026 | 910 testes | 99,87% | Melhorias pós-auditoria i18n: aria-label do gráfico de altitude traduzível (`dash_chart_aria`); erro meteorológico com `error_key` traduzível (+1 teste); labels acessíveis nos filtros do astrometry e seleção em lote da galeria (corrige opção "Selecionar Observação" que mostrava "Objeto Alvo" com JS); paginação unificada no diário de observações (+1 teste); eliminação em lote da galeria com query única. |
+| 25/12/2026 | 912 testes | 99,87% | Conclusão da auditoria i18n: erros JSON com `error_key` (rotas consumidas por JS) + teste `test_error_keys_exist_in_all_locales`; motor `t(key, vars)` com fallback string; rótulos de seeing/transparência e estado meteorológico traduzíveis (`SEEING_KEYS`/`TRANSPARENCY_KEYS`, payloads com `*_key`, `.catch()` no `weather.js`, +1 teste de chaves); acessibilidade `role="status" aria-live="polite"` nos contentores de resultados; +1 teste de cache antigo do dashboard. |
 
 *Actualize esta tabela sempre que a meta ou a baseline mudarem de forma relevante.*
