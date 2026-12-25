@@ -101,6 +101,7 @@ globalThis.t = (key, vars) => {{
         weather_alert_clear: "Alerta: Céu limpo e seeing bom às {{time}}!",
         seeing_good: "Bom",
         transparency_good: "Boa",
+        weather_sky_clear: "Céu Limpo",
     }};
     let value = dict[key] !== undefined ? dict[key] : key;
     if (vars) {{
@@ -203,6 +204,8 @@ _FORECAST_ROW = {
     "seeing_key": "seeing_good",
     "transparency": "Boa",
     "transparency_key": "transparency_good",
+    "status": "Céu Limpo",
+    "status_key": "weather_sky_clear",
 }
 
 
@@ -263,6 +266,7 @@ def test_arranque_via_domcontentloaded_preenche_tabela(node, tmp_path):
         [
             "22:00",
             "10%",
+            "Céu Limpo",
             "12°C",
             "5°C",
             "60%",
@@ -303,7 +307,7 @@ def test_celula_de_nuvens_inclui_barra_de_progresso(node, tmp_path):
 
 
 def test_rotulos_sem_chave_i18n_regressam_para_pt(node, tmp_path):
-    """Caches antigos sem seeing_key/transparency_key mantêm os rótulos PT."""
+    """Caches antigos sem seeing_key/transparency_key/status_key mantêm os rótulos PT."""
     legacy = {k: v for k, v in _FORECAST_ROW.items() if not k.endswith("_key")}
     result = _run_weather_js(
         node,
@@ -313,12 +317,59 @@ def test_rotulos_sem_chave_i18n_regressam_para_pt(node, tmp_path):
                 __fireDOM();
                 await __flush();
                 const cells = __nodes["weather-tbody"].children[0].children;
-                return {seeing: cells[7].textContent, transparency: cells[8].textContent};
+                return {
+                    sky: cells[2].textContent,
+                    seeing: cells[8].textContent,
+                    transparency: cells[9].textContent,
+                };
             })()""",
         },
         tmp_path,
     )
-    assert result == {"seeing": "Bom", "transparency": "Boa"}
+    assert result == {"sky": "Céu Limpo", "seeing": "Bom", "transparency": "Boa"}
+
+
+def test_ceu_traduzido_via_chave_i18n(node, tmp_path):
+    """A célula de céu traduz a chave quando disponível (stub t() do harness)."""
+    row = dict(_FORECAST_ROW, status_key="weather_sky_clear")
+    result = _run_weather_js(
+        node,
+        {
+            "extra_setup": _setup() + _forecast_setup([row]),
+            "evaluate": """(async () => {
+                __fireDOM();
+                await __flush();
+                const cells = __nodes["weather-tbody"].children[0].children;
+                return {
+                    sky: cells[2].textContent,
+                    tCalls: __tCalls.map((c) => c.key),
+                };
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result["sky"] == "Céu Limpo"
+    assert "weather_sky_clear" in result["tCalls"]
+
+
+def test_ceu_sem_estado_fica_celula_vazia(node, tmp_path):
+    """Cache antigo sem status/status_key: a célula de céu fica vazia (não inventa)."""
+    row = {k: v for k, v in _FORECAST_ROW.items() if k not in ("status", "status_key")}
+    result = _run_weather_js(
+        node,
+        {
+            "extra_setup": _setup() + _forecast_setup([row]),
+            "evaluate": """(async () => {
+                __fireDOM();
+                await __flush();
+                const cells = __nodes["weather-tbody"].children[0].children;
+                return {sky: cells[2].textContent, cellCount: cells.length};
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result["sky"] == ""
+    assert result["cellCount"] == 10
 
 
 def test_erro_da_api_com_chave_e_traduzido(node, tmp_path):

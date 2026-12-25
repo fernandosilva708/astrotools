@@ -90,6 +90,7 @@ def test_weather_api_data_mock(mock_safe_get, client, app):
     assert f0["seeing_key"] == "seeing_good"
     assert f0["transparency_key"] == "transparency_excellent"
     assert f0["status"] == "Céu Limpo"
+    assert f0["status_key"] == "weather_sky_clear"
 
     # O pedido à API inclui os campos novos para seeing/transparência.
     params = mock_safe_get.call_args.kwargs["params"]

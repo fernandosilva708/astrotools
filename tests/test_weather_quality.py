@@ -10,6 +10,10 @@ from app.weather.quality import (
     SEEING_GOOD,
     SEEING_KEYS,
     SEEING_POOR,
+    SKY_CLEAR,
+    SKY_KEYS,
+    SKY_OVERCAST,
+    SKY_PARTLY,
     TRANSPARENCY_EXCELLENT,
     TRANSPARENCY_GOOD,
     TRANSPARENCY_KEYS,
@@ -17,6 +21,7 @@ from app.weather.quality import (
     average_upper_wind,
     estimate_seeing,
     estimate_transparency,
+    sky_status,
 )
 
 # Ordem de qualidade (índice menor = melhor) para testes de monotonicidade.
@@ -138,16 +143,18 @@ def test_dew_penalty_spread_intermedio():
 
 
 def test_quality_label_keys_mapping_is_complete():
-    """Cada rótulo devolvido por ``estimate_seeing``/``estimate_transparency`` tem chave i18n.
+    """Cada rótulo devolvido por ``estimate_seeing``/``estimate_transparency``/``sky_status`` tem chave i18n.
 
-    As funções só devolvem as constantes ``SEEING_*``/``TRANSPARENCY_*``; se
-    alguém adicionar um rótulo novo sem o registar em ``SEEING_KEYS``/
-    ``TRANSPARENCY_KEYS``, a interface deixaria de o conseguir traduzir (o
-    ``.get()`` devolvia ``None`` e o rótulo PT ficava por traduzir). Este teste
-    falha nesse caso, garantindo que o mapeamento rótulo→chave está completo.
+    As funções só devolvem as constantes ``SEEING_*``/``TRANSPARENCY_*``/
+    ``SKY_*``; se alguém adicionar um rótulo novo sem o registar em
+    ``SEEING_KEYS``/``TRANSPARENCY_KEYS``/``SKY_KEYS``, a interface deixaria de
+    o conseguir traduzir (o ``.get()`` devolvia ``None`` e o rótulo PT ficava
+    por traduzir). Este teste falha nesse caso, garantindo que o mapeamento
+    rótulo→chave está completo.
     """
     seeing_labels = {SEEING_GOOD, SEEING_FAIR, SEEING_POOR}
     transparency_labels = {TRANSPARENCY_EXCELLENT, TRANSPARENCY_GOOD, TRANSPARENCY_POOR}
+    sky_labels = {SKY_CLEAR, SKY_PARTLY, SKY_OVERCAST}
 
     assert set(SEEING_KEYS) == seeing_labels, (
         f"SEEING_KEYS não cobre todos os rótulos: faltam {seeing_labels - set(SEEING_KEYS)}, "
@@ -157,6 +164,27 @@ def test_quality_label_keys_mapping_is_complete():
         f"TRANSPARENCY_KEYS não cobre todos os rótulos: faltam "
         f"{transparency_labels - set(TRANSPARENCY_KEYS)}, sobram {set(TRANSPARENCY_KEYS) - transparency_labels}"
     )
+    assert set(SKY_KEYS) == sky_labels, (
+        f"SKY_KEYS não cobre todos os rótulos: faltam {sky_labels - set(SKY_KEYS)}, "
+        f"sobram {set(SKY_KEYS) - sky_labels}"
+    )
     # Cada chave mapeada é uma string não vazia (formato de chave i18n).
-    for key in list(SEEING_KEYS.values()) + list(TRANSPARENCY_KEYS.values()):
+    for key in (
+        list(SEEING_KEYS.values()) + list(TRANSPARENCY_KEYS.values()) + list(SKY_KEYS.values())
+    ):
         assert isinstance(key, str) and key, f"chave i18n inválida: {key!r}"
+
+
+def test_sky_status_levels():
+    """``sky_status`` dá três níveis coerentes com o resumo "Esta Noite"."""
+    assert sky_status(0) == SKY_CLEAR
+    assert sky_status(19) == SKY_CLEAR  # limiar < 20
+    assert sky_status(20) == SKY_PARTLY
+    assert sky_status(69) == SKY_PARTLY
+    assert sky_status(70) == SKY_OVERCAST
+    assert sky_status(100) == SKY_OVERCAST
+
+
+def test_sky_status_missing_data_degrades_to_none():
+    """Sem dados de nuvens (cache antigo) não se inventa um estado."""
+    assert sky_status(None) is None

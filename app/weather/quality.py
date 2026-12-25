@@ -32,6 +32,12 @@ TRANSPARENCY_EXCELLENT = "Excelente"
 TRANSPARENCY_GOOD = "Boa"
 TRANSPARENCY_POOR = "Pobre"
 
+# Rótulos do estado do céu na previsão horária (veredicto rápido de um
+# olho só, complementar à barra de nuvens).
+SKY_CLEAR = "Céu Limpo"
+SKY_PARTLY = "Parcialmente Nublado"
+SKY_OVERCAST = "Nublado"
+
 # Rótulo → chave i18n (a interface traduz a chave quando disponível).
 SEEING_KEYS: dict[str, str] = {
     SEEING_GOOD: "seeing_good",
@@ -43,6 +49,28 @@ TRANSPARENCY_KEYS: dict[str, str] = {
     TRANSPARENCY_GOOD: "transparency_good",
     TRANSPARENCY_POOR: "transparency_poor",
 }
+SKY_KEYS: dict[str, str] = {
+    SKY_CLEAR: "weather_sky_clear",
+    SKY_PARTLY: "weather_sky_partly",
+    SKY_OVERCAST: "weather_sky_overcast",
+}
+
+
+def sky_status(clouds: float | None) -> str | None:
+    """Veredicto rápido do céu a partir da cobertura de nuvens (%).
+
+    Três níveis (limiares alinhados com o resumo "Esta Noite": <20 propício,
+    ≥70 encoberto): ``Céu Limpo``/``Parcialmente Nublado``/``Nublado``.
+    Devolve ``None`` quando a nuvem não está disponível (cache antigo), para
+    a coluna degradar graciosamente em vez de inventar um estado.
+    """
+    if clouds is None:
+        return None
+    if clouds < 20:
+        return SKY_CLEAR
+    if clouds < 70:
+        return SKY_PARTLY
+    return SKY_OVERCAST
 
 
 def _ground_wind_penalty(speed: float | None) -> float:

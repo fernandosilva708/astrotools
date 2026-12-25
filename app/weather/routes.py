@@ -12,10 +12,12 @@ from app.timezone_utils import get_zoneinfo, to_local_time
 from app.utils import LocationService, safe_get
 from app.weather.quality import (
     SEEING_KEYS,
+    SKY_KEYS,
     TRANSPARENCY_KEYS,
     average_upper_wind,
     estimate_seeing,
     estimate_transparency,
+    sky_status,
 )
 
 logger = logging.getLogger(__name__)
@@ -71,6 +73,9 @@ def _build_weather_forecast(
                 _safe_get(temps, i),
                 _safe_get(dew_point, i),
             )
+            # Veredicto rápido do céu (3 níveis) — coluna própria da tabela;
+            # None quando a nuvem falta (cache antigo) esconde a célula.
+            sky = sky_status(_safe_get(clouds, i))
             forecast.append(
                 {
                     "time": f_time_local.strftime("%H:%M") if f_time_local else "—",
@@ -88,7 +93,8 @@ def _build_weather_forecast(
                     # disponível; os rótulos PT ficam como fallback).
                     "seeing_key": SEEING_KEYS.get(seeing),
                     "transparency_key": TRANSPARENCY_KEYS.get(transparency),
-                    "status": "Céu Limpo" if clouds[i] < 20 else "Nublado",
+                    "status": sky,
+                    "status_key": SKY_KEYS.get(sky) if sky else None,
                 }
             )
 

@@ -53,9 +53,13 @@
                     const transparencyLabel = f.transparency_key
                         ? t(f.transparency_key)
                         : f.transparency;
+                    // Veredicto do céu: célula vazia quando o estado falta
+                    // (cache antigo sem dados de nuvens).
+                    const skyLabel = f.status_key ? t(f.status_key) : f.status;
                     tr.append(
                         createCell(f.time),
                         cloudsCell,
+                        createCell(skyLabel),
                         createCell(f.temp),
                         createCell(f.dew_point),
                         createCell(f.humidity),
