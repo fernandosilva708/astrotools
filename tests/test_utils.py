@@ -15,6 +15,7 @@ from app import db
 from app.models import Location, User
 from app.utils import (
     LocationService,
+    flash_i18n,
     get_gallery_upload_dir,
     get_min_free_gb,
     get_project_root,
@@ -276,3 +277,29 @@ def test_location_service_utilizador_autenticado_com_local(app):
         login_user(user)
         actual = LocationService.get_current_location()
         assert actual.name == "Serra"
+
+
+# -- flash_i18n ----------------------------------------------------------------------
+
+
+def test_flash_i18n_interpola_fallback_com_variaveis(app):
+    """A fallback PT é interpolada com as variáveis (marcadores {nome})."""
+    with app.test_request_context("/"):
+        flash_i18n("chave_teste", "Alvo {nome} criado.", nome="M31")
+        from flask import session
+
+        payload = session["_flashes"][-1][1]
+        assert payload["key"] == "chave_teste"
+        assert payload["fallback"] == "Alvo M31 criado."
+        assert payload["vars"] == {"nome": "M31"}
+
+
+def test_flash_i18n_fallback_com_chaves_literais_mantem_se_sem_interpolar(app):
+    """Fallback com chaves de dicionário literais (ex.: JSON) não rebenta:
+    o ``str.format`` levanta KeyError e a fallback é apresentada tal qual."""
+    with app.test_request_context("/"):
+        flash_i18n("chave_teste", "Valor inválido: {'campo': 'x'}", campo="y")
+        from flask import session
+
+        payload = session["_flashes"][-1][1]
+        assert payload["fallback"] == "Valor inválido: {'campo': 'x'}"

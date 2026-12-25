@@ -331,6 +331,7 @@ def test_moon_phase_names_ramos_intermedios():
 
     assert _moon_phase_name(3.0) == "Crescente Côncava"  # < 5.54
     assert _moon_phase_name(10.0) == "Gibosa Crescente"  # < 12.92
+    assert _moon_phase_name(18.0) == "Gibosa Minguante"  # < 20.30
     assert _moon_phase_name(25.0) == "Minguante Côncava"  # < 27.68
 
 
