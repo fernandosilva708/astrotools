@@ -173,8 +173,12 @@
             </small>
             {% if t.chart %}
             {% set n = t.chart|length - 1 %}
+            {# aria-label traduzível: o nome do alvo vai em data-i18n-vars
+               (tojson escapa < > & ' — seguro entre aspas simples). #}
             <svg viewBox="0 0 200 62" class="moon-svg" role="img"
-                 aria-label="Gráfico de altitude de {{ t.name }} ao longo da noite">
+                 aria-label="Gráfico de altitude de {{ t.name }} ao longo da noite"
+                 data-i18n-aria-label="dash_chart_aria"
+                 data-i18n-vars='{"name": {{ t.name | tojson }}}'>
                 <line x1="0" y1="55" x2="200" y2="55" stroke="currentColor" stroke-width="0.5" opacity="0.5"/>
                 <polyline fill="none" stroke="#4fc3f7" stroke-width="1.5" points="{% for pt in t.chart %}{{ (loop.index0 * 200 / (n if n > 0 else 1))|round(1) }},{{ (55 - pt[1] / 90 * 50)|round(1) }} {% endfor %}"/>
             </svg>

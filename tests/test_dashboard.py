@@ -153,6 +153,9 @@ def test_dashboard_renders_i18n_verdict_and_moon(client, app):
     assert 'data-i18n="tonight_verdict_green"' in html
     assert 'data-i18n="tonight_reason_dark_hours"' in html
     assert 'data-i18n="moon_phase_waning_gibbous"' in html
+    # aria-label do gráfico de altitude traduzível, com o nome do alvo em vars.
+    assert 'data-i18n-aria-label="dash_chart_aria"' in html
+    assert '{"name": "M42"}' in html
     # Fallback PT visível sem JS.
     assert "Noite propícia" in html
     assert "Gibosa Minguante" in html
