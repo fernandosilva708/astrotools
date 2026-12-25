@@ -24,6 +24,29 @@ def test_weather_index_page(client, app):
 
 
 @patch("app.weather.routes.safe_get")
+def test_weather_api_data_erro_retorna_chave_i18n(mock_safe_get, client, app):
+    """Falha na busca meteorológica devolve 500 com error_key traduzível.
+
+    Garante o contrato com weather.js: o cliente mostra t(error_key) quando
+    disponível; sem a chave, usaria a fallback PT em "error".
+    """
+    with app.app_context():
+        u = User(username="meteo_fail", email="fail@example.com")
+        u.set_password("pass123")
+        db.session.add(u)
+        db.session.commit()
+
+    mock_safe_get.side_effect = ConnectionError("sem rede")
+    client.post("/auth/login", data={"username": "meteo_fail", "password": "pass123"})
+    with patch("app.weather.routes.ExternalCacheService.get", return_value=None):
+        resp = client.get("/weather/api_data")
+    assert resp.status_code == 500
+    data = resp.get_json()
+    assert data["error_key"] == "weather_fetch_error"
+    assert "meteorológicos" in data["error"]
+
+
+@patch("app.weather.routes.safe_get")
 def test_weather_api_data_mock(mock_safe_get, client, app):
     """Testa o endpoint api_data com resposta simulada da API Open-Meteo."""
     with app.app_context():
