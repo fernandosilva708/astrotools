@@ -29,15 +29,26 @@ def app():
         yield app
         _db.session.remove()
 
-        # No SQLite, desativa as chaves forasteiras na ligação direta antes de eliminar as tabelas
-        raw_conn = _db.engine.raw_connection()
+        # No SQLite, desativa as chaves forasteiras na ligação direta antes de
+        # eliminar as tabelas (o listener de ligação ativa-as por omissão).
+        # A limpeza é best-effort: a base em memória desaparece com a ligação,
+        # por isso um falha no DROP não pode rebentar o teardown (flake de CI
+        # com cursores finalizados pelo GC durante a limpeza).
         try:
-            cursor = raw_conn.cursor()
-            cursor.execute("PRAGMA foreign_keys=OFF")
-            cursor.close()
+            raw_conn = _db.engine.raw_connection()
+            try:
+                cursor = raw_conn.cursor()
+                cursor.execute("PRAGMA foreign_keys=OFF")
+                cursor.close()
+            finally:
+                raw_conn.close()
             _db.drop_all()
+        except Exception:  # pragma: no cover - limpeza best-effort
+            pass
         finally:
-            raw_conn.close()
+            # Garante que nenhuma ligação sobrevive ao teste (evita fugas de
+            # conexões entre fixtures e warnings de GC no meio do teardown).
+            _db.engine.dispose()
 
     # Restaura ambiente original
     if orig_db_url is not None:
