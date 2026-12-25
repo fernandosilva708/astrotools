@@ -135,5 +135,52 @@ def test_details_page_shows_linked_note(client, app):
 
     resp = client.get(f"/gallery/details/{img_id}")
     assert resp.status_code == 200
+    # Observação do próprio utilizador: resumo em linha (alvo + link ao diário).
+    assert b"obs_linked_to" in resp.data
+    assert b"obs_view_in_journal" in resp.data
+    assert b"obs_create_from_image" not in resp.data
+    assert b"obs_already_linked" not in resp.data
+
+
+def test_details_page_linked_observation_summary_shows_notes(client, app):
+    """O resumo da observação associada mostra notas e data, não só o link."""
+    user_id = _create_user(app, "obs_img7")
+    client.post("/auth/login", data={"username": "obs_img7", "password": "password123"})
+    img_id = _create_image(app, user_id)
+    with app.app_context():
+        obs = Observation(target="NGC 7000", notes="Regiao larga, filtro UV.", user_id=user_id)
+        db.session.add(obs)
+        db.session.commit()
+        img = db.session.get(GalleryImage, img_id)
+        assert img is not None
+        img.observation_id = obs.id
+        db.session.commit()
+
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert "NGC 7000" in body
+    assert "Regiao larga" in body
+
+
+def test_details_page_observation_de_outro_utilizador_fallback(client, app):
+    """Se a observação ligada não pertence ao utilizador, mostra a nota genérica."""
+    user_id = _create_user(app, "obs_img8")
+    outro_id = _create_user(app, "obs_img8_outro")
+    client.post("/auth/login", data={"username": "obs_img8", "password": "password123"})
+    img_id = _create_image(app, user_id)
+    with app.app_context():
+        # Dados incoerentes: observação de outro utilizador ligada à imagem.
+        obs = Observation(target="Z", user_id=outro_id)
+        db.session.add(obs)
+        db.session.commit()
+        img = db.session.get(GalleryImage, img_id)
+        assert img is not None
+        img.observation_id = obs.id
+        db.session.commit()
+
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
     assert b"obs_already_linked" in resp.data
+    assert b"obs_linked_to" not in resp.data
     assert b"obs_create_from_image" not in resp.data

@@ -64,6 +64,25 @@
                 <!-- R1-6: criar observação no diário a partir desta imagem -->
                 {% if image.observation_id is none %}
                 <a href="{{ url_for('observations.add', from_image=image.id) }}" role="button" class="secondary btn-full mt-sm" data-i18n="obs_create_from_image">Criar Observação</a>
+                {% elif observation %}
+                {# Observação associada: resumo em linha (o diário não tem
+                   página de detalhes e a observação pode estar em qualquer
+                   página da paginação, por isso um âncora não bastaria). #}
+                <div class="mt-sm">
+                    <p class="mb-0">
+                        <small data-i18n="obs_linked_to">Associada à observação</small>
+                    </p>
+                    <p class="mb-0">
+                        <strong>{{ observation.target }}</strong>
+                        · {{ observation.observed_at|localdt('%Y-%m-%d %H:%M') }}
+                    </p>
+                    {% if observation.notes %}
+                    <p class="mb-0"><small>{{ observation.notes }}</small></p>
+                    {% endif %}
+                    <p class="mb-0">
+                        <a href="{{ url_for('observations.index') }}" data-i18n="obs_view_in_journal">ver no diário</a>
+                    </p>
+                </div>
                 {% else %}
                 <p class="mt-sm mb-0">
                     <small data-i18n="obs_already_linked">Esta imagem já está associada a uma observação no diário.</small>

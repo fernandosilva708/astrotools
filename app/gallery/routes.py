@@ -482,12 +482,20 @@ def details(image_id):
     if not source.is_absolute():
         source = upload_dir / source.name
     original_available = source.is_file()
+    # Observação associada (se existir): permite o link inverso imagem → diário.
+    # Só se mostra quando a observação pertence ao utilizador actual.
+    observation = None
+    if image.observation_id is not None:
+        linked_obs = db.session.get(Observation, image.observation_id)
+        if linked_obs is not None and linked_obs.user_id == current_user.id:
+            observation = linked_obs
     return render_template(
         "gallery/details.html",
         image=image,
         attempts=attempts,
         solve_info=latest_success,
         original_available=original_available,
+        observation=observation,
     )
 
 
