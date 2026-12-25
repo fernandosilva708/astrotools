@@ -28,14 +28,22 @@ def node():
     return shutil.which("node")
 
 
-def _run_weather_js(node: str, script: dict[str, object], tmp_path) -> dict:
+def _run_weather_js(
+    node: str, script: dict[str, object], tmp_path, extra_vars: dict | None = None
+) -> dict:
     """Executa ``script`` num DOM simulado com weather.js carregado.
 
     O harness é gravado num ficheiro ``.js`` temporário (e não passado por
     ``-e``) porque o conteúdo inclui aspas, newlines e acentos; o resultado
     é devolvido como JSON. ``evaluate`` é um IIFE assíncrono (o fluxo de
-    dados do weather.js é baseado em promessas).
+    dados do weather.js é baseado em promessas). ``extra_vars`` permite
+    pré-definir variáveis globais do harness (ex.: payloads de previsão).
     """
+    extra_setup = ""
+    if extra_vars:
+        extra_setup = "\n".join(
+            f"globalThis.{name} = {json.dumps(value)};" for name, value in extra_vars.items()
+        )
     harness = f"""
 const docListeners = {{}};
 
@@ -128,6 +136,7 @@ globalThis.__flush = () => new Promise((resolve) => setTimeout(resolve, 0));
 
 // O DOM tem de existir antes do require: weather.js lê #location-select no
 // carregamento (IIFE com early return) e regista os listeners de imediato.
+{extra_setup}
 {script.get("extra_setup", "")}
 require({json.dumps(str(WEATHER_JS))});
 (async () => {{
@@ -480,6 +489,67 @@ def test_sem_alerta_com_nuvens_altas(node, tmp_path):
         tmp_path,
     )
     assert result["alertsHidden"] is True
+
+
+def test_alerta_usa_o_primeiro_horario_limpo(node, tmp_path):
+    """Vários horários limpos: o alerta mostra o primeiro (o mais próximo)."""
+    row2 = dict(_FORECAST_ROW, time="23:00")
+    result = _run_weather_js(
+        node,
+        {
+            "extra_setup": _setup() + _forecast_setup([_FORECAST_ROW, row2]),
+            "evaluate": """(async () => {
+                __fireDOM();
+                await __flush();
+                return {
+                    alertsHidden: __nodes["weather-alerts"].hidden,
+                    alertText: __nodes["alert-text"].textContent,
+                };
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result["alertsHidden"] is False
+    # Primeiro horário limpo (22:00), não o último (23:00).
+    assert result["alertText"] == "Alerta: Céu limpo e seeing bom às 22:00!"
+
+
+def test_trocar_localizacao_esconde_alerta_anterior(node, tmp_path):
+    """Ao mudar para uma localidade nublada o alerta anterior é escondido."""
+    clear = dict(_FORECAST_ROW, clouds=10)
+    cloudy = dict(_FORECAST_ROW, time="23:00", clouds=80)
+    result = _run_weather_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    source: "Open-Meteo",
+                    last_update_local: "x",
+                    forecast: __clearForecast,
+                };
+                __fireDOM();
+                await __flush();
+                const afterClear = __nodes["weather-alerts"].hidden;
+                __fetchData = {
+                    source: "Open-Meteo",
+                    last_update_local: "x",
+                    forecast: __cloudyForecast,
+                };
+                __nodes["location-select"].listeners.change();
+                await __flush();
+                return {
+                    afterClear,
+                    afterCloudy: __nodes["weather-alerts"].hidden,
+                };
+            })()""",
+        },
+        tmp_path,
+        extra_vars={"__clearForecast": [clear], "__cloudyForecast": [cloudy]},
+    )
+    # Primeira localidade limpa: alerta visível; localidade nublada: escondido.
+    assert result["afterClear"] is False
+    assert result["afterCloudy"] is True
 
 
 def test_mudar_localizacao_recarrega_com_novo_id(node, tmp_path):
