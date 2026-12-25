@@ -68,6 +68,43 @@ Para detetar também falhas de rede/elétrica da própria RPi:
 - **Uptime Kuma** (auto-hospedado): possível instalar noutra máquina da rede
   local; mesma limitação de acessibilidade.
 
+## Monitorização do pipeline de backup (`/backup/status.json`)
+
+O endpoint `GET /backup/status.json` (exige autenticação e perfil de
+administração) devolve um resumo JSON do pipeline de cópia em duas fases,
+útil para monitorização externa (Uptime Kuma, scripts de vigilância na rede
+local):
+
+```json
+{
+  "running": false,
+  "last_result": "Sucesso: 12 imagens verificadas no remoto.",
+  "last_run": "25/12/2026 22:10:00",
+  "counts": {"pending": 3, "uploaded": 40, "purged": 37},
+  "rclone_installed": true,
+  "disk_free_gb": 21.4,
+  "last_session": {
+    "id": 7,
+    "status": "completed",
+    "triggered_by": "ui",
+    "started_at": "25/12/2026 22:05:00",
+    "finished_at": "25/12/2026 22:10:00",
+    "verified_files": 12,
+    "copied_files": 12,
+    "total_files": 12
+  }
+}
+```
+
+Campos: `running` (há tarefa de cópia em curso), `last_result`/`last_run`
+(da última execução da Fase B), `counts` (imagens por enviar/já no remoto/
+já purgadas localmente), `rclone_installed` (binário disponível na RPi),
+`disk_free_gb` (espaço livre no disco da aplicação) e `last_session`
+(resumo da última sessão de backup: ficheiros copiados/verificados e
+janela temporal; `null` se ainda não houve sessões). Como o endpoint exige
+sessão de admin, a monitorização externa precisa de credenciais próprias ou
+de usar o cartão de saúde do dashboard (`/`) como alternativa.
+
 ## Verificação periódica do serviço (humano)
 
 - `systemctl status astrotools.service` — estado e últimas linhas de log.
