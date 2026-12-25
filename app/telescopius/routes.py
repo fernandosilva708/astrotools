@@ -43,7 +43,17 @@ def proxy():
 
     try:
         resp = safe_get(url, params=params)
-        excluded_headers = ["content-encoding", "content-length", "transfer-encoding", "connection"]
+        # Headers de transporte (recalculados pela Response) e cookies do
+        # serviço remoto: um "Set-Cookie" do Telescopius (ex.: "session")
+        # seria aplicado ao domínio AstroTools e podia sobrescrever o cookie
+        # de sessão local, desligando o utilizador.
+        excluded_headers = [
+            "content-encoding",
+            "content-length",
+            "transfer-encoding",
+            "connection",
+            "set-cookie",
+        ]
         headers = [
             (name, value)
             for (name, value) in resp.headers.items()

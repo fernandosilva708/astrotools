@@ -63,6 +63,31 @@ def test_proxy_uses_user_base_url(client, app):
     assert called_url == f"{PUBLIC_IP}/targets/M31"
 
 
+def test_proxy_does_not_forward_remote_cookies(client, app):
+    """Set-Cookie do serviço remoto não é reencaminhado ao browser.
+
+    Um cookie "session" do Telescopius seria aplicado ao domínio AstroTools
+    e podia sobrescrever o cookie de sessão local, desligando o utilizador.
+    """
+    _create_user(app, "tel_cookie", telescopius_url=PUBLIC_IP)
+    _login(client, "tel_cookie")
+
+    fake_resp = SimpleNamespace(
+        content=b"ok",
+        status_code=200,
+        headers={
+            "content-type": "text/plain",
+            "set-cookie": "session=remoto; Path=/",
+        },
+    )
+    with patch("app.telescopius.routes.safe_get", return_value=fake_resp):
+        resp = client.get("/telescopius/proxy?path=/M31")
+    assert resp.status_code == 200
+    assert resp.headers.getlist("Set-Cookie") == []
+    # Headers legítimos continuam a ser reencaminhados.
+    assert resp.headers.get("content-type") == "text/plain"
+
+
 def test_proxy_falls_back_to_global_config(client, app):
     """Sem URL do utilizador, usa a configuração global (runtime)."""
     _create_user(app, "tel_global", telescopius_url=None)
