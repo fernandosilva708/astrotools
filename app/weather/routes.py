@@ -166,4 +166,10 @@ def api_data():
         )
     except Exception:
         logger.exception("Erro ao obter dados meteorológicos para (%s, %s)", lat, lon)
-        return jsonify({"error": "Não foi possível obter os dados meteorológicos."}), 500
+        # error_key permite ao cliente traduzir o erro (fallback PT no "error").
+        return jsonify(
+            {
+                "error": "Não foi possível obter os dados meteorológicos.",
+                "error_key": "weather_fetch_error",
+            }
+        ), 500

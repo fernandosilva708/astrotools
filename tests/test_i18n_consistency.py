@@ -216,6 +216,27 @@ def test_service_i18n_keys_exist_in_all_locales():
     assert not missing, f"Chaves de serviços em falta nos locales: {missing}"
 
 
+# Respostas JSON que expõem um error_key para o cliente traduzir (ex.:
+# jsonify({"error": "...", "error_key": "..."})): o literal tem de existir
+# nos 5 locales, caso contrário o cliente mostra a própria chave.
+_APP_DIR = Path(__file__).resolve().parent.parent / "app"
+_ERROR_KEY_RE = re.compile(r"""error_key["']?\s*[:=]\s*["']([a-z0-9_]+)["']""")
+
+
+def test_error_keys_exist_in_all_locales():
+    """Todos os error_key das rotas JSON existem nos 5 locales."""
+    used: set[str] = set()
+    for py_file in _APP_DIR.rglob("*.py"):
+        used.update(_ERROR_KEY_RE.findall(py_file.read_text(encoding="utf-8")))
+
+    blocks = _locale_blocks()
+    key_sets = {
+        loc: {m.group(1) for m in _PAIR_RE.finditer(block)} for loc, block in blocks.items()
+    }
+    missing = {loc: sorted(used - keys) for loc, keys in key_sets.items() if used - keys}
+    assert not missing, f"error_keys em falta nos locales: {missing}"
+
+
 def test_flash_i18n_dict_renders_translatable_span(app, client):
     """Uma flash em dict (flash_i18n) renderiza span com data-i18n, vars e fallback.
 

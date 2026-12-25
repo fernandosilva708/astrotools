@@ -22,7 +22,10 @@
             .then((response) => response.json())
             .then((data) => {
                 if (data.error) {
-                    loading.textContent = `${t("generic_error")}: ${data.error}`;
+                    // error_key traduzível (i18n); sem ele mantém-se a fallback PT.
+                    loading.textContent = data.error_key
+                        ? t(data.error_key)
+                        : `${t("generic_error")}: ${data.error}`;
                     return;
                 }
                 loading.hidden = true;
