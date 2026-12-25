@@ -232,3 +232,14 @@ def flash_i18n(key: str, fallback: str, category: str = "info", **variables: obj
     # O stub do Flask tipa message como str, mas o runtime aceita qualquer
     # payload serializável na sessão (o dicionário é convertido para JSON).
     flash(cast(Any, {"key": key, "vars": variables, "fallback": fallback}), category)
+
+
+def i18n_reason(text: str, key: str, **variables: object) -> dict:
+    """Constrói uma razão traduzível para relatórios (veredictos e saúde).
+
+    ``text`` é o fallback visível em PT; ``key`` e ``variables`` permitem ao
+    motor i18n do cliente traduzir e interpolar os marcadores ``{nome}``
+    (atribuídos via ``data-i18n``/``data-i18n-vars`` nos templates). Os
+    consumidores que só precisam do texto (alertas ntfy) leem ``text``.
+    """
+    return {"text": text, "key": key, "vars": variables}

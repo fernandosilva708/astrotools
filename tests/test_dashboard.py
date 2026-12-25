@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import json
+import re
 from unittest.mock import patch
 
 from app import db
@@ -116,6 +118,48 @@ def test_dashboard_authenticated_content(client, app):
     assert resp.status_code == 200
     assert b"Lua Crescente" in resp.data
     assert b"Jupiter" in resp.data
+
+
+def test_dashboard_renders_i18n_verdict_and_moon(client, app):
+    """Veredicto/fase lunar em formato i18n renderizam data-i18n com fallback PT.
+
+    Garante o novo formato do painel: razões como dicts ``{text, key, vars}``
+    produzem ``data-i18n``/``data-i18n-vars`` bem formados (aspas simples, JSON
+    válido) mantendo o texto PT visível sem JS; caches antigos (strings) não
+    regressam porque o payload aqui reflete o ``build_tonight`` atual.
+    """
+    _make_user_with_location(app)
+    client.post("/auth/login", data={"username": "dash_user", "password": "pass123"})
+
+    payload = _fake_tonight()
+    payload["moon"]["phase_key"] = "moon_phase_waning_gibbous"
+    payload["verdict"] = {
+        "level": "green",
+        "label": "Noite propícia",
+        "label_key": "tonight_verdict_green",
+        "reasons": [
+            {
+                "text": "8.0 horas de escuridão astronómica (Sol < −18°).",
+                "key": "tonight_reason_dark_hours",
+                "vars": {"hours": "8.0"},
+            }
+        ],
+    }
+
+    with patch("app.tonight.service.build_tonight", return_value=payload):
+        resp = client.get("/")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'data-i18n="tonight_verdict_green"' in html
+    assert 'data-i18n="tonight_reason_dark_hours"' in html
+    assert 'data-i18n="moon_phase_waning_gibbous"' in html
+    # Fallback PT visível sem JS.
+    assert "Noite propícia" in html
+    assert "Gibosa Minguante" in html
+    # data-i18n-vars é JSON válido dentro de aspas simples (regressão de
+    # quoting); podem existir outros atributos (flashes), daí findall.
+    vars_list = [json.loads(m) for m in re.findall(r"data-i18n-vars='([^']+)'", html)]
+    assert {"hours": "8.0"} in vars_list
 
 
 def test_dashboard_tonight_panel(client, app):

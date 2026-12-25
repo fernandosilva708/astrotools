@@ -52,13 +52,16 @@ def test_verdict_green_when_healthy():
 def test_verdict_red_when_disk_critical():
     verdict = _verdict(_base_health(disk={"percent": 95.0}))
     assert verdict["level"] == "red"
-    assert any("Disco cheio" in r for r in verdict["reasons"])
+    # Razões são dicts i18n ({text, key, vars}); rótulo e chave também presentes.
+    assert any("Disco cheio" in r["text"] for r in verdict["reasons"])
+    assert verdict["label"] == "Servidor com problemas"
+    assert verdict["label_key"] == "health_verdict_red"
 
 
 def test_verdict_red_when_kernel_missing():
     verdict = _verdict(_base_health(kernel={"exists": False}))
     assert verdict["level"] == "red"
-    assert any("DE440" in r for r in verdict["reasons"])
+    assert any("DE440" in r["text"] for r in verdict["reasons"])
 
 
 def test_verdict_red_when_stale_jobs():
@@ -263,4 +266,4 @@ def test_build_health_report_structure(app, monkeypatch, tmp_path):
     assert report["jobs"]["stale_running"] == 0
     # Sem kernel DE440 o veredicto tem de ser vermelho.
     assert report["verdict"]["level"] == "red"
-    assert any("DE440" in r for r in report["verdict"]["reasons"])
+    assert any("DE440" in r["text"] for r in report["verdict"]["reasons"])

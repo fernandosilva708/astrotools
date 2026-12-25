@@ -69,9 +69,12 @@
                     {% set cat = 'danger' if category in ['error', 'danger'] else category %}
                     {% if message is mapping %}
                         {# Mensagem traduzível (flash_i18n): a fallback é o texto
-                           visível sem JS; o motor i18n troca pela tradução. #}
+                           visível sem JS; o motor i18n troca pela tradução.
+                           Aspas simples em data-i18n-vars porque tojson escapa
+                           ' (→ \u0027) mas não " — com aspas duplas o atributo
+                           partia e JSON.parse falhava. #}
                         <div class="alert alert-{{ cat }}" role="alert">
-                            <span data-i18n="{{ message.key }}" data-i18n-vars="{{ message.vars | tojson }}">{{ message.fallback }}</span>
+                            <span data-i18n="{{ message.key }}" data-i18n-vars='{{ message.vars | tojson }}'>{{ message.fallback }}</span>
                         </div>
                     {% else %}
                         <div class="alert alert-{{ cat }}" role="alert">{{ message }}</div>

@@ -54,7 +54,10 @@ def build_alert_message(tonight: dict) -> str:
         lines.append(f"Iluminação lunar: {illumination}%")
     reasons = (tonight.get("verdict") or {}).get("reasons") or []
     for reason in reasons[:3]:
-        lines.append(f"• {reason}")
+        # Razão pode ser dict i18n ({text, key, vars}) ou string de cache
+        # antigo; a mensagem ntfy usa sempre o texto visível.
+        text = reason.get("text", "") if isinstance(reason, dict) else reason
+        lines.append(f"• {text}")
     return "\n".join(lines)
 
 

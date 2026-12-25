@@ -24,6 +24,7 @@ from app.ephemeris.service import (
 )
 from app.jobs import BackgroundJobService
 from app.models import BackgroundJob
+from app.utils import i18n_reason
 
 logger = logging.getLogger(__name__)
 
@@ -105,9 +106,24 @@ def _jobs_snapshot() -> dict[str, Any]:
     return {"jobs": jobs, "stale_running": stale_running}
 
 
+# Chaves i18n dos rótulos do semáforo de saúde (corrige o aria-label vazio
+# que o cartão de saúde apresentava antes, pois o veredicto não tinha label).
+_HEALTH_LABEL_KEYS: dict[str, str] = {
+    "green": "health_verdict_green",
+    "yellow": "health_verdict_yellow",
+    "red": "health_verdict_red",
+}
+
+_HEALTH_LABEL_PT: dict[str, str] = {
+    "green": "Servidor saudável",
+    "yellow": "Servidor com avisos",
+    "red": "Servidor com problemas",
+}
+
+
 def _verdict(health: dict[str, Any]) -> dict[str, Any]:
     """Semáforo global do servidor a partir dos sub-relatórios."""
-    reasons: list[str] = []
+    reasons: list[dict] = []
     level = "green"
 
     disk = health["disk"]["percent"]
@@ -116,30 +132,64 @@ def _verdict(health: dict[str, Any]) -> dict[str, Any]:
 
     if disk is not None and disk >= DISK_CRITICAL_PERCENT:
         level = "red"
-        reasons.append(f"Disco cheio: {disk}% usado.")
+        reasons.append(
+            i18n_reason(
+                f"Disco cheio: {disk}% usado.",
+                "health_reason_disk_critical",
+                percent=disk,
+            )
+        )
     if not kernel["exists"]:
         level = "red"
-        reasons.append("Kernel DE440 em falta — efemérides indisponíveis.")
+        reasons.append(
+            i18n_reason(
+                "Kernel DE440 em falta — efemérides indisponíveis.",
+                "health_reason_kernel_missing",
+            )
+        )
     if health["jobs"]["stale_running"] > 0:
         level = "red"
+        stale = health["jobs"]["stale_running"]
         reasons.append(
-            f"{health['jobs']['stale_running']} tarefa(s) em curso sem heartbeat recente."
+            i18n_reason(
+                f"{stale} tarefa(s) em curso sem heartbeat recente.",
+                "health_reason_stale_jobs",
+                count=stale,
+            )
         )
 
     if level != "red":
         if disk is not None and disk >= DISK_WARN_PERCENT:
             level = "yellow"
-            reasons.append(f"Disco com {disk}% usado.")
+            reasons.append(
+                i18n_reason(f"Disco com {disk}% usado.", "health_reason_disk_warn", percent=disk)
+            )
         if tle["exists"] and tle["age_hours"] is not None and tle["age_hours"] > TLE_STALE_HOURS:
             level = "yellow"
-            reasons.append(f"TLE da ISS com {tle['age_hours']} h — actualizar.")
+            reasons.append(
+                i18n_reason(
+                    f"TLE da ISS com {tle['age_hours']} h — actualizar.",
+                    "health_reason_tle_stale",
+                    hours=tle["age_hours"],
+                )
+            )
         if not health["backup"]["last_run"]:
             level = "yellow"
-            reasons.append("Nenhum backup efetuado nesta instalação.")
+            reasons.append(
+                i18n_reason(
+                    "Nenhum backup efetuado nesta instalação.",
+                    "health_reason_no_backup",
+                )
+            )
 
     if not reasons:
-        reasons.append("Todos os serviços saudáveis.")
-    result: dict[str, Any] = {"level": level, "reasons": reasons}
+        reasons.append(i18n_reason("Todos os serviços saudáveis.", "health_reason_all_healthy"))
+    result: dict[str, Any] = {
+        "level": level,
+        "label": _HEALTH_LABEL_PT.get(level, "—"),
+        "label_key": _HEALTH_LABEL_KEYS.get(level),
+        "reasons": reasons,
+    }
     return result
 
 

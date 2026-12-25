@@ -27,6 +27,7 @@ from app.ephemeris.service import (
     ts,
 )
 from app.jobs import ExternalCacheService
+from app.utils import i18n_reason
 from app.weather.quality import average_upper_wind, estimate_seeing, estimate_transparency
 
 logger = logging.getLogger(__name__)
@@ -200,6 +201,7 @@ def _moon_info(observer, t_start, t_end, local_tz) -> dict:
     """Calcula fase, iluminação, idade, nascer/pôr da Lua e se está visível."""
     info: dict = {
         "phase_name": "—",
+        "phase_key": None,
         "illumination": None,
         "age_days": None,
         "rise": None,
@@ -222,6 +224,7 @@ def _moon_info(observer, t_start, t_end, local_tz) -> dict:
         age = (float(mid.tt) - (_NEW_MOON_EPOCH_JD - 2451545.0)) % _SYNODIC_MONTH_DAYS
         info["age_days"] = round(age, 1)
         info["phase_name"] = _moon_phase_name(age)
+        info["phase_key"] = _moon_phase_key(age)
 
         # Nascer/pôr da Lua (cruzamentos de 0° de altitude).
         def moon_alt(t):
@@ -245,25 +248,35 @@ def _moon_info(observer, t_start, t_end, local_tz) -> dict:
     return info
 
 
+# Tabela única das fases lunares: (idade máxima em dias, nome PT, chave i18n).
+# Fonte única para ``_moon_phase_name`` e ``_moon_phase_key`` — evita duplicar
+# os limites do ciclo sinódico em dois sítios.
+_MOON_PHASES: tuple[tuple[float, str, str], ...] = (
+    (1.85, "Lua Nova", "moon_phase_new"),
+    (5.54, "Crescente Côncava", "moon_phase_waxing_concave"),
+    (9.23, "Quarto Crescente", "moon_phase_first_quarter"),
+    (12.92, "Gibosa Crescente", "moon_phase_waxing_gibbous"),
+    (16.61, "Lua Cheia", "moon_phase_full"),
+    (20.30, "Gibosa Minguante", "moon_phase_waning_gibbous"),
+    (23.99, "Quarto Minguante", "moon_phase_last_quarter"),
+    (27.68, "Minguante Côncava", "moon_phase_waning_concave"),
+)
+
+
 def _moon_phase_name(age_days: float) -> str:
     """Nome da fase lunar a partir da idade em dias (ciclo sinódico)."""
-    if age_days < 1.85:
-        return "Lua Nova"
-    if age_days < 5.54:
-        return "Crescente Côncava"
-    if age_days < 9.23:
-        return "Quarto Crescente"
-    if age_days < 12.92:
-        return "Gibosa Crescente"
-    if age_days < 16.61:
-        return "Lua Cheia"
-    if age_days < 20.30:
-        return "Gibosa Minguante"
-    if age_days < 23.99:
-        return "Quarto Minguante"
-    if age_days < 27.68:
-        return "Minguante Côncava"
-    return "Lua Nova"
+    for limit, name, _key in _MOON_PHASES:
+        if age_days < limit:
+            return name
+    return _MOON_PHASES[0][1]  # fim do ciclo → recomeça em Lua Nova
+
+
+def _moon_phase_key(age_days: float) -> str:
+    """Chave i18n da fase lunar (mesma tabela que ``_moon_phase_name``)."""
+    for limit, _name, key in _MOON_PHASES:
+        if age_days < limit:
+            return key
+    return _MOON_PHASES[0][2]
 
 
 def _fetch_weather(lat: float, lon: float) -> dict | None:
@@ -624,41 +637,89 @@ def _active_meteor_showers(local_date: datetime) -> list[dict]:
     return active
 
 
+# Chaves i18n dos rótulos do veredicto (uma por nível do semáforo).
+_VERDICT_LABEL_KEYS: dict[str, str] = {
+    "green": "tonight_verdict_green",
+    "yellow": "tonight_verdict_yellow",
+    "red": "tonight_verdict_red",
+}
+
+
 def _verdict(dark: dict, weather_summary: dict, moon: dict) -> dict:
     """Semáforo rápido: verde (propício), amarelo (regular), vermelho (ruim)."""
-    reasons: list[str] = []
+    reasons: list[dict] = []
     if dark["start"] is None or dark["hours"] <= 0:
         return {
             "level": "red",
             "label": "Sem escuridão",
-            "reasons": ["Não há janela escura astronómica nas próximas 24 horas."],
+            "label_key": "tonight_label_no_dark",
+            "reasons": [
+                i18n_reason(
+                    "Não há janela escura astronómica nas próximas 24 horas.",
+                    "tonight_reason_no_dark_window",
+                )
+            ],
         }
 
-    reasons.append(f"{dark['hours']:.1f} horas de escuridão astronómica (Sol < −18°).")
+    hours_txt = f"{dark['hours']:.1f}"
+    reasons.append(
+        i18n_reason(
+            f"{hours_txt} horas de escuridão astronómica (Sol < −18°).",
+            "tonight_reason_dark_hours",
+            hours=hours_txt,
+        )
+    )
     avg_clouds = weather_summary.get("avg_clouds")
     if avg_clouds is None:
         level = "yellow"
-        reasons.append("Sem dados meteorológicos disponíveis.")
+        reasons.append(
+            i18n_reason("Sem dados meteorológicos disponíveis.", "tonight_reason_no_weather")
+        )
     elif avg_clouds < 25:
         level = "green"
-        reasons.append("Céu mayoritariamente desimpedido.")
+        reasons.append(i18n_reason("Céu mayoritariamente desimpedido.", "tonight_reason_clear_sky"))
     elif avg_clouds < 55:
         level = "yellow"
-        reasons.append(f"Cobertura de nuvens média de {avg_clouds}%.")
+        reasons.append(
+            i18n_reason(
+                f"Cobertura de nuvens média de {avg_clouds}%.",
+                "tonight_reason_avg_clouds",
+                clouds=avg_clouds,
+            )
+        )
     else:
         level = "red"
-        reasons.append(f"Céu encoberto ({avg_clouds}% de nuvens).")
+        reasons.append(
+            i18n_reason(
+                f"Céu encoberto ({avg_clouds}% de nuvens).",
+                "tonight_reason_overcast",
+                clouds=avg_clouds,
+            )
+        )
 
     if moon.get("illumination") is not None and moon["illumination"] > 85:
         if moon.get("up_during_dark"):
             reasons.append(
-                "Lua muito iluminada durante a noite — favorece planetares, penaliza galáxias."
+                i18n_reason(
+                    "Lua muito iluminada durante a noite — favorece planetares, penaliza galáxias.",
+                    "tonight_reason_bright_moon_up",
+                )
             )
             if level == "green":
                 level = "yellow"
         else:
-            reasons.append("Lua Cheia mas abaixo do horizonte — noite boa para céu profundo.")
-    return {"level": level, "label": _verdict_label(level), "reasons": reasons}
+            reasons.append(
+                i18n_reason(
+                    "Lua Cheia mas abaixo do horizonte — noite boa para céu profundo.",
+                    "tonight_reason_bright_moon_down",
+                )
+            )
+    return {
+        "level": level,
+        "label": _verdict_label(level),
+        "label_key": _VERDICT_LABEL_KEYS.get(level),
+        "reasons": reasons,
+    }
 
 
 def _verdict_label(level: str) -> str:
@@ -733,6 +794,7 @@ def build_tonight(
             },
             "moon": {
                 "phase_name": moon["phase_name"],
+                "phase_key": moon.get("phase_key"),
                 "illumination": moon["illumination"],
                 "age_days": moon["age_days"],
                 "rise": _fmt_hm(moon["rise"], tz) if moon["rise"] is not None else "—",

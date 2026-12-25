@@ -47,6 +47,8 @@ def test_verdict_no_darkness_is_red():
     verdict = _verdict(dark, {"avg_clouds": None}, {"illumination": None, "up_during_dark": False})
     assert verdict["level"] == "red"
     assert "Sem escuridão" in verdict["label"]
+    assert verdict["label_key"] == "tonight_label_no_dark"
+    assert verdict["reasons"][0]["key"] == "tonight_reason_no_dark_window"
 
 
 def test_verdict_clear_sky_is_green():
@@ -333,6 +335,22 @@ def test_moon_phase_names_ramos_intermedios():
     assert _moon_phase_name(10.0) == "Gibosa Crescente"  # < 12.92
     assert _moon_phase_name(18.0) == "Gibosa Minguante"  # < 20.30
     assert _moon_phase_name(25.0) == "Minguante Côncava"  # < 27.68
+
+
+def test_moon_phase_key_matches_name():
+    """A chave i18n da fase lunar acompanha o nome (mesma tabela)."""
+    from app.tonight.service import _moon_phase_key, _moon_phase_name
+
+    pares = {
+        0.5: ("Lua Nova", "moon_phase_new"),
+        7.4: ("Quarto Crescente", "moon_phase_first_quarter"),
+        14.8: ("Lua Cheia", "moon_phase_full"),
+        22.0: ("Quarto Minguante", "moon_phase_last_quarter"),
+        29.0: ("Lua Nova", "moon_phase_new"),  # fim do ciclo recomeça
+    }
+    for idade, (nome, chave) in pares.items():
+        assert _moon_phase_name(idade) == nome
+        assert _moon_phase_key(idade) == chave
 
 
 # -- _moon_info --------------------------------------------------------------------
@@ -717,7 +735,10 @@ def test_verdict_lua_cheia_abaixo_do_horizonte():
     dark = {"start": "a", "end": "b", "hours": 8.0}
     verdict = _verdict(dark, {"avg_clouds": 10}, {"illumination": 95, "up_during_dark": False})
     assert verdict["level"] == "green"
-    assert any("abaixo do horizonte" in r for r in verdict["reasons"])
+    # Razões são dicts i18n ({text, key, vars}); o texto visível está em "text".
+    assert any("abaixo do horizonte" in r["text"] for r in verdict["reasons"])
+    assert all(r["key"].startswith("tonight_reason_") for r in verdict["reasons"])
+    assert verdict["label_key"] == "tonight_verdict_green"
 
 
 # -- build_tonight ------------------------------------------------------------------

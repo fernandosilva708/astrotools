@@ -5,6 +5,7 @@ apenas em pt/en)."""
 
 from __future__ import annotations
 
+import json
 import re
 from pathlib import Path
 
@@ -189,6 +190,32 @@ def test_message_pt_dicts_keys_exist_in_all_locales():
             assert not missing, f"Chaves {nome} em falta no locale {loc}: {missing}"
 
 
+# Serviços que emitem chaves i18n dinamicamente (razões/rótulos de veredictos
+# e fases lunares): os literais são procurados diretamente na fonte.
+_SERVICE_KEY_RE = re.compile(r"""['"]((?:tonight|moon_phase|health)_[a-z0-9_]+)['"]""")
+_TONIGHT_SERVICE = Path(__file__).resolve().parent.parent / "app" / "tonight" / "service.py"
+_HEALTH_SERVICE = Path(__file__).resolve().parent.parent / "app" / "health" / "service.py"
+
+
+def test_service_i18n_keys_exist_in_all_locales():
+    """As chaves i18n dos serviços tonight/health existem em todos os locales.
+
+    Estas chaves são emitidas via dicts (``i18n_reason``) e tabelas
+    (``_VERDICT_LABEL_KEYS``, ``_MOON_PHASES``), pelo que o regex de
+    ``flash_i18n("literal")`` não as apanha.
+    """
+    used: set[str] = set()
+    for service in (_TONIGHT_SERVICE, _HEALTH_SERVICE):
+        used.update(_SERVICE_KEY_RE.findall(service.read_text(encoding="utf-8")))
+
+    blocks = _locale_blocks()
+    key_sets = {
+        loc: {m.group(1) for m in _PAIR_RE.finditer(block)} for loc, block in blocks.items()
+    }
+    missing = {loc: sorted(used - keys) for loc, keys in key_sets.items() if used - keys}
+    assert not missing, f"Chaves de serviços em falta nos locales: {missing}"
+
+
 def test_flash_i18n_dict_renders_translatable_span(app, client):
     """Uma flash em dict (flash_i18n) renderiza span com data-i18n, vars e fallback.
 
@@ -207,4 +234,8 @@ def test_flash_i18n_dict_renders_translatable_span(app, client):
     html = resp.get_data(as_text=True)
     assert 'data-i18n="dash_tonight"' in html
     assert "Texto visível" in html
-    assert "Mundo" in html  # variáveis serializadas em data-i18n-vars
+    # O atributo data-i18n-vars tem de ser JSON válido: tojson escapa ' mas
+    # não ", pelo que o atributo usa aspas simples (regressão de quoting).
+    # Podem existir outros atributos i18n na página, daí findall + membership.
+    found = [json.loads(m) for m in re.findall(r"data-i18n-vars='([^']+)'", html)]
+    assert {"nome": "Mundo"} in found

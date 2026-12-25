@@ -33,17 +33,19 @@
             </small>
         </header>
 
-        {# Veredicto com semáforo #}
+        {# Veredicto com semáforo: rótulo e razões traduzíveis via i18n.
+           Caches antigos (sem label_key/chave nas razões) mantêm o texto PT. #}
         {% set v = tonight.verdict %}
         {% set dot_classes = {'green': 'dot-green', 'yellow': 'dot-yellow', 'red': 'dot-red'} %}
         <div class="flex-gap-center">
             <span role="img" aria-label="{{ v.label }}"
+                  {% if v.label_key %}data-i18n-aria-label="{{ v.label_key }}"{% endif %}
                   class="dot dot-lg {{ dot_classes.get(v.level, 'dot-muted') }}"></span>
             <div>
-                <strong>{{ v.label }}</strong>
+                <strong {% if v.label_key %}data-i18n="{{ v.label_key }}"{% endif %}>{{ v.label }}</strong>
                 <ul class="list-tight">
                     {% for razao in v.reasons %}
-                    <li>{{ razao }}</li>
+                    <li{% if razao is mapping and razao.key %} data-i18n="{{ razao.key }}"{% if razao.vars %} data-i18n-vars='{{ razao.vars | tojson }}'{% endif %}{% endif %}>{{ razao.text if razao is mapping else razao }}</li>
                     {% endfor %}
                 </ul>
             </div>
@@ -69,7 +71,7 @@
             {# Lua #}
             <div>
                 <small><strong data-i18n="dash_moon">🌗 Lua</strong></small><br>
-                <strong>{{ tonight.moon.phase_name }}</strong>
+                <strong {% if tonight.moon.phase_key %}data-i18n="{{ tonight.moon.phase_key }}"{% endif %}>{{ tonight.moon.phase_name }}</strong>
                 — {{ tonight.moon.illumination }}% <span data-i18n="dash_moon_illum">iluminada</span>
                 <br><small>
                     <span data-i18n="dash_moon_age">Idade:</span> {{ tonight.moon.age_days }} <span data-i18n="dash_days">dias</span>
@@ -257,9 +259,11 @@
             {% set v = health.verdict %}
             {% set dot_classes = {'green': 'dot-green', 'yellow': 'dot-yellow', 'red': 'dot-red'} %}
             <small>
+                {# Rótulo e razões traduzíveis; caches antigos mantêm o texto PT. #}
                 <span role="img" aria-label="{{ v.label }}"
+                      {% if v.label_key %}data-i18n-aria-label="{{ v.label_key }}"{% endif %}
                       class="dot dot-sm {{ dot_classes.get(v.level, 'dot-muted') }}"></span>
-                {% for razao in v.reasons %}{{ razao }}{% if not loop.last %} · {% endif %}{% endfor %}
+                {% for razao in v.reasons %}<span{% if razao is mapping and razao.key %} data-i18n="{{ razao.key }}"{% if razao.vars %} data-i18n-vars='{{ razao.vars | tojson }}'{% endif %}{% endif %}>{{ razao.text if razao is mapping else razao }}</span>{% if not loop.last %} · {% endif %}{% endfor %}
             </small>
         </header>
         <div class="grid grid-fit-200-sm">
