@@ -15,6 +15,10 @@
             <span data-i18n="auth_password">Password</span>
             <input type="password" name="password" required>
         </label>
+        <label>
+            <input type="checkbox" name="remember" value="1">
+            <span data-i18n="auth_remember">Lembrar-me</span>
+        </label>
         <button type="submit" data-i18n="auth_login">Entrar</button>
     </form>
     <p><span data-i18n="auth_no_account">Sem conta?</span> <a href="{{ url_for('auth.register') }}" data-i18n="auth_register">Criar nova conta</a></p>

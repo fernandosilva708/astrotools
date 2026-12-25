@@ -18,7 +18,7 @@
         </p>
         <form method="post" action="{{ url_for('backup.run_backup') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" {% if status.running %}disabled{% endif %} data-i18n="backup_run">Backup para a Cloud</button>
+            <button type="submit" {% if status.running %}disabled{% endif %} data-confirm-i18n="backup_confirm" data-confirm="Iniciar cópia agora?" data-i18n="backup_run">Backup para a Cloud</button>
         </form>
     </article>
 

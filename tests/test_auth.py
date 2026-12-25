@@ -89,6 +89,40 @@ def test_login_and_logout(client, app):
     assert "login" in resp.request.path or b"Iniciar" in resp.data
 
 
+def test_login_lembrar_me_autentica_sessao_nova(client, app):
+    """O checkbox 'Lembrar-me' cria cookie de remember e reautentica sessões novas.
+
+    Sem o checkbox não é criado nenhum cookie de remember; com ele, uma
+    sessão sem cookie (browser novo) é reautenticada a partir do remember.
+    """
+    _criar_user(app, username="lembrar_user")
+
+    # Login sem 'Lembrar-me': não deve criar cookie de remember.
+    resp = client.post(
+        "/auth/login",
+        data={"username": "lembrar_user", "password": "ceu_estrelado"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert client.get_cookie("remember_token") is None
+    client.get("/auth/logout")
+
+    # Login com 'Lembrar-me': cookie de remember criado.
+    resp = client.post(
+        "/auth/login",
+        data={"username": "lembrar_user", "password": "ceu_estrelado", "remember": "1"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert client.get_cookie("remember_token") is not None
+
+    # Browser novo (sessão apagada): a página protegida reautentica via remember.
+    client.delete_cookie("session")
+    resp = client.get("/", follow_redirects=True)
+    assert resp.status_code == 200
+    assert b"/auth/logout" in resp.data  # dashboard autenticado, não o login
+
+
 # ---------------------------------------------------------------------------
 # Ramos defensivos e de fronteira de app/auth/routes.py
 # ---------------------------------------------------------------------------

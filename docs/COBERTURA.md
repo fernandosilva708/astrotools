@@ -56,7 +56,7 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 
 ## Estado atual — 25/12/2026
 
-- **Suite:** **914 testes**, todos a passar (Linux e Windows no CI).
+- **Suite:** **915 testes**, todos a passar (Linux e Windows no CI).
 - **Cobertura global:** **99%** (5263/5270 declarações; 99,87%).
 - Todos os módulos do pacote `app/` estão a **100%**, com a única exceção de
   `app/astrometry/services.py` (99%), cujas 7 linhas em falta são ramos
@@ -85,5 +85,6 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 | 25/12/2026 | 912 testes | 99,87% | Conclusão da auditoria i18n: erros JSON com `error_key` (rotas consumidas por JS) + teste `test_error_keys_exist_in_all_locales`; motor `t(key, vars)` com fallback string; rótulos de seeing/transparência e estado meteorológico traduzíveis (`SEEING_KEYS`/`TRANSPARENCY_KEYS`, payloads com `*_key`, `.catch()` no `weather.js`, +1 teste de chaves); acessibilidade `role="status" aria-live="polite"` nos contentores de resultados; +1 teste de cache antigo do dashboard. |
 | 25/12/2026 | 913 testes | 99,87% | Reforço da completude do mapeamento rótulo→chave: `test_quality_label_keys_mapping_is_complete` garante que todo rótulo devolvido por `estimate_seeing`/`estimate_transparency` tem chave i18n (falha se um rótulo novo for adicionado sem registo). |
 | 25/12/2026 | 914 testes | 99,87% | i18n do rótulo "ficheiros verificados" na última sessão de backup (chave `backup_verified_files` já existia); +1 teste de regressão `test_no_jinja_string_literals_with_visible_text` (literais Jinja `{{ 'texto' }}` com texto visível ficam invisíveis ao scanner HTML). |
+| 25/12/2026 | 915 testes | 99,87% | Limpeza de chaves de tradução mortas (20 chaves × 5 locales removidas, p. ex. `weather_clear`/`obs_target`/`dash_*` de designs antigos); funcionalidade "Lembrar-me" no login ligada à rota (checkbox `name="remember"` já suportado por `login_user`) com teste de regressão `test_login_lembrar_me_autentica_sessao_nova`; botão de backup ganhou `data-confirm-i18n="backup_confirm"` (chave já existente nos 5 locales). |
 
 *Actualize esta tabela sempre que a meta ou a baseline mudarem de forma relevante.*
