@@ -647,8 +647,11 @@ _VERDICT_LABELS: dict[str, tuple[str, str]] = {
 
 
 def _verdict_label(level: str) -> str:
-    entry = _VERDICT_LABELS.get(level)
-    return entry[0] if entry else "—"
+    return _VERDICT_LABELS[level][0]
+
+
+def _verdict_label_key(level: str) -> str:
+    return _VERDICT_LABELS[level][1]
 
 
 def _verdict(dark: dict, weather_summary: dict, moon: dict) -> dict:
@@ -723,15 +726,9 @@ def _verdict(dark: dict, weather_summary: dict, moon: dict) -> dict:
     return {
         "level": level,
         "label": _verdict_label(level),
-        "label_key": _VERDICT_LABELS.get(level, (None, None))[1],
+        "label_key": _verdict_label_key(level),
         "reasons": reasons,
     }
-
-
-def _verdict_label(level: str) -> str:
-    return {"green": "Noite propícia", "yellow": "Noite regular", "red": "Noite desfavorável"}.get(
-        level, "—"
-    )
 
 
 def build_tonight(
