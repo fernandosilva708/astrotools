@@ -53,7 +53,13 @@
                 </form>
 
                 <!-- Descarregar o ficheiro original (a pré-visualização é com perdas) -->
+                {% if original_available %}
                 <a href="{{ url_for('gallery.serve_image', image_id=image.id) }}" role="button" class="secondary outline btn-full mt-sm" download data-i18n="gallery_download_original">Descarregar original</a>
+                {% else %}
+                <p class="mt-sm mb-0">
+                    <small data-i18n="gallery_purged_note">Original removido após backup verificado; a pré-visualização mantém-se disponível.</small>
+                </p>
+                {% endif %}
 
                 <!-- R1-6: criar observação no diário a partir desta imagem -->
                 {% if image.observation_id is none %}

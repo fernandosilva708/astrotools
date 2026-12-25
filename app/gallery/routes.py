@@ -462,8 +462,20 @@ def details(image_id):
     attempts = image.plate_solve_attempts.order_by(PlateSolveAttempt.started_at.desc()).all()
     # Última resolução bem sucedida: fornece escala, orientação e campo
     latest_success = next((att for att in attempts if att.status == "SUCESSO"), None)
+    # O ficheiro original pode já ter sido purgado localmente após backup
+    # verificado: nesse esconder o download (a pré-visualização em cache
+    # mantém-se visível através de /gallery/thumb/).
+    upload_dir = get_gallery_upload_dir()
+    source = Path(str(image.filepath))
+    if not source.is_absolute():
+        source = upload_dir / source.name
+    original_available = source.is_file()
     return render_template(
-        "gallery/details.html", image=image, attempts=attempts, solve_info=latest_success
+        "gallery/details.html",
+        image=image,
+        attempts=attempts,
+        solve_info=latest_success,
+        original_available=original_available,
     )
 
 

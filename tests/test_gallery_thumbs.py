@@ -328,3 +328,23 @@ def test_remove_image_file_remove_miniatura(client, app, tmp_path, monkeypatch):
 
         assert not thumb.is_file()
         assert not fits_path.is_file()
+
+
+def test_ensure_thumbnail_cache_sobrevive_ao_purge(app, tmp_path):
+    """Após o purge local (origem ausente), a miniatura em cache mantém-se."""
+    fits_path = _create_fits(tmp_path / "purge.fits")
+    user_id = _create_user(app, "purge_user", "purge@example.com")
+    image_id = _create_image(app, user_id, fits_path)
+
+    with app.app_context():
+        image = GalleryImage.query.get(image_id)
+        assert image is not None
+        thumb = thumbs_module.ensure_thumbnail(image, tmp_path)
+        assert thumb is not None and thumb.is_file()
+
+        # Simula a Fase C do backup: o ficheiro original é eliminado.
+        fits_path.unlink()
+        cached = thumbs_module.ensure_thumbnail(image, tmp_path)
+
+    assert cached is not None and cached.is_file()
+    assert cached == thumb

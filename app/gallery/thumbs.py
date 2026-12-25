@@ -152,17 +152,20 @@ def ensure_thumbnail(image: GalleryImage, upload_dir: Path) -> Path | None:
     """Devolve o caminho da miniatura em cache, gerando-a se necessário.
 
     Devolve ``None`` quando a miniatura não é necessária (formato nativo do
-    browser), quando o ficheiro de origem não existe ou quando a geração
-    falha — nesses casos a rota de servir recorre ao ficheiro original.
+    browser) ou quando a geração falha — nesses casos a rota de servir
+    recorre ao ficheiro original. Se o ficheiro de origem já não existe
+    (ex.: purge local após backup verificado), a miniatura em cache é
+    mantida: a galeria continua a mostrar a pré-visualização.
     """
     source = _resolve_source(image, upload_dir)
     ext = source.suffix.lower()
     if ext in BROWSER_FORMATS:
         return None
     try:
-        if not source.is_file():
-            return None
         dest = thumbnail_path_for(upload_dir, int(image.id))
+        if not source.is_file():
+            # Origem ausente: sem regeneração possível; mantém o cache.
+            return dest if dest.is_file() else None
         if _is_fresh(source, dest):
             return dest
         if ext in FITS_FORMATS:

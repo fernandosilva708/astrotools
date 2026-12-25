@@ -905,3 +905,31 @@ def test_details_page_has_download_original_link(client, app, tmp_path, monkeypa
     assert f'href="/gallery/image/{image_id}"' in body
     assert "download" in body
     assert 'data-i18n="gallery_download_original"' in body
+
+
+def test_details_purged_image_hides_download_and_shows_note(client, app, tmp_path, monkeypatch):
+    """Imagem com o original purgado: sem link de download, com nota explicativa."""
+    import app.gallery.routes as gallery_routes
+
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", lambda: upload_dir)
+
+    user_id = create_user(app, "purged_user", "purged@example.com")
+    client.post("/auth/login", data={"username": "purged_user", "password": "password123"})
+    with app.app_context():
+        image = GalleryImage(
+            filename="sumido.fits",
+            title="Sumido",
+            filepath=str(upload_dir / "sumido.fits"),  # ficheiro nunca existiu
+            user_id=user_id,
+        )
+        db.session.add(image)
+        db.session.commit()
+        image_id = image.id
+
+    resp = client.get(f"/gallery/details/{image_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert f'href="/gallery/image/{image_id}"' not in body
+    assert 'data-i18n="gallery_purged_note"' in body
