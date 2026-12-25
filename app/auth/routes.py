@@ -5,7 +5,6 @@ from urllib.parse import urlparse
 from flask import (
     Blueprint,
     current_app,
-    flash,
     make_response,
     redirect,
     render_template,
@@ -16,7 +15,8 @@ from flask_login import current_user, login_required, login_user, logout_user
 
 from app import db
 from app.models import User
-from app.security import rate_limiter, validate_password_policy
+from app.security import password_policy_message, rate_limiter, validate_password_policy_items
+from app.utils import flash_i18n
 
 auth_bp = Blueprint("auth", __name__)
 
@@ -59,9 +59,11 @@ def login():
             _client_rate_key("login_ip"), limit=limit * 3, window_seconds=window
         )
         if not allowed_ip:
-            flash(
+            flash_i18n(
+                "auth_rate_limit_login",
                 f"Demasiadas tentativas de início de sessão. Aguarde {retry_ip} segundos.",
                 "danger",
+                seconds=retry_ip,
             )
             response = make_response(render_template("auth/login.html"), 429)
             response.headers["Retry-After"] = str(retry_ip)
@@ -70,9 +72,11 @@ def login():
             _client_rate_key("login", username), limit=limit, window_seconds=window
         )
         if not allowed:
-            flash(
+            flash_i18n(
+                "auth_rate_limit_login",
                 f"Demasiadas tentativas de início de sessão. Aguarde {retry_after} segundos.",
                 "danger",
+                seconds=retry_after,
             )
             response = make_response(render_template("auth/login.html"), 429)
             response.headers["Retry-After"] = str(retry_after)
@@ -86,7 +90,11 @@ def login():
             if next_page and not is_safe_url(next_page):
                 return redirect(url_for("dashboard.index"))
             return redirect(next_page or url_for("dashboard.index"))
-        flash("Nome de utilizador ou palavra-passe inválidos.", "danger")
+        flash_i18n(
+            "auth_invalid_credentials",
+            "Nome de utilizador ou palavra-passe inválidos.",
+            "danger",
+        )
     return render_template("auth/login.html")
 
 
@@ -105,41 +113,48 @@ def register():
             _client_rate_key("register"), limit=limit, window_seconds=window
         )
         if not allowed:
-            flash(
+            flash_i18n(
+                "auth_rate_limit_register",
                 f"Demasiadas tentativas de registo. Aguarde {retry_after} segundos.",
                 "danger",
+                seconds=retry_after,
             )
             response = make_response(render_template("auth/register.html"), 429)
             response.headers["Retry-After"] = str(retry_after)
             return response
 
         email_regex = r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$"
-        password_errors = validate_password_policy(password, username=username, email=email)
+        policy_violations = validate_password_policy_items(password, username=username, email=email)
 
         if not username or not email or not password:
-            flash("Todos os campos são obrigatórios.", "warning")
+            flash_i18n("auth_all_fields_required", "Todos os campos são obrigatórios.", "warning")
         elif (
             len(username) < 3 or len(username) > 64 or not re.match(r"^[a-zA-Z0-9_.-]+$", username)
         ):
-            flash(
+            flash_i18n(
+                "auth_username_invalid",
                 "Nome de utilizador inválido (use 3 a 64 caracteres alfanuméricos, '.', '_' ou '-').",
                 "warning",
             )
         elif not re.match(email_regex, email):
-            flash("Endereço de e-mail inválido.", "warning")
-        elif password_errors:
-            for err in password_errors:
-                flash(err, "warning")
+            flash_i18n("auth_email_invalid", "Endereço de e-mail inválido.", "warning")
+        elif policy_violations:
+            for key, params in policy_violations:
+                flash_i18n(key, password_policy_message(key, params), "warning", **params)
         elif User.query.filter_by(username=username).first():
-            flash("Nome de utilizador já em uso.", "warning")
+            flash_i18n("auth_username_taken", "Nome de utilizador já em uso.", "warning")
         elif User.query.filter_by(email=email).first():
-            flash("E-mail já registado.", "warning")
+            flash_i18n("auth_email_registered", "E-mail já registado.", "warning")
         else:
             user = User(username=username, email=email)
             user.set_password(password)
             db.session.add(user)
             db.session.commit()
-            flash("Conta criada com sucesso. Por favor inicie sessão.", "success")
+            flash_i18n(
+                "auth_account_created",
+                "Conta criada com sucesso. Por favor inicie sessão.",
+                "success",
+            )
             return redirect(url_for("auth.login"))
     return render_template("auth/register.html")
 
@@ -148,5 +163,5 @@ def register():
 @login_required
 def logout():
     logout_user()
-    flash("Sessão terminada.", "info")
+    flash_i18n("auth_logged_out", "Sessão terminada.", "info")
     return redirect(url_for("auth.login"))

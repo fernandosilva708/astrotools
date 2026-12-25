@@ -34,6 +34,55 @@ if TYPE_CHECKING:
     from flask import Flask
 
 
+def validate_password_policy_items(
+    password: str | None,
+    *,
+    username: str | None = None,
+    email: str | None = None,
+) -> list[tuple[str, dict[str, object]]]:
+    """Valida a política e devolve ``(chave i18n, variáveis)`` por violação.
+
+    Fonte única das violações da política: ``validate_password_policy``
+    deriva as strings PT a partir daqui (mantendo a API antiga) e as rotas
+    usam estas chaves com ``flash_i18n`` para mensagens traduzíveis.
+    """
+    items: list[tuple[str, dict[str, object]]] = []
+    if not password:
+        return [("password_required", {})]
+
+    if len(password) < MIN_PASSWORD_LENGTH:
+        items.append(("password_too_short", {"min": MIN_PASSWORD_LENGTH}))
+    if len(password) > MAX_PASSWORD_LENGTH:
+        items.append(("password_too_long", {"max": MAX_PASSWORD_LENGTH}))
+    if password.lower() in COMMON_WEAK_PASSWORDS:
+        items.append(("password_too_common", {}))
+    if username and username.strip() and password.strip().lower() == username.strip().lower():
+        items.append(("password_equals_username", {}))
+    if email and email.strip() and password.strip().lower() == email.strip().lower():
+        items.append(("password_equals_email", {}))
+    if not any(ch.isalpha() for ch in password) or not any(ch.isdigit() for ch in password):
+        items.append(("password_needs_letter_digit", {}))
+    return items
+
+
+# Mensagens PT (fallback visível e API antiga) por chave de violação.
+_PASSWORD_MESSAGE_PT: dict[str, str] = {
+    "password_required": "A palavra-passe é obrigatória.",
+    "password_too_short": f"A palavra-passe deve ter pelo menos {MIN_PASSWORD_LENGTH} caracteres.",
+    "password_too_long": f"A palavra-passe não pode exceder {MAX_PASSWORD_LENGTH} caracteres.",
+    "password_too_common": "A palavra-passe escolhida é demasiado comum.",
+    "password_equals_username": "A palavra-passe não pode ser igual ao nome de utilizador.",
+    "password_equals_email": "A palavra-passe não pode ser igual ao endereço de e-mail.",
+    "password_needs_letter_digit": "A palavra-passe deve combinar pelo menos uma letra e um algarismo.",
+}
+
+
+def password_policy_message(key: str, params: dict[str, object] | None = None) -> str:
+    """Devolve a mensagem PT de uma violação da política (fallback i18n)."""
+    template = _PASSWORD_MESSAGE_PT[key]
+    return template.format(**params) if params else template
+
+
 def validate_password_policy(
     password: str | None,
     *,
@@ -41,23 +90,10 @@ def validate_password_policy(
     email: str | None = None,
 ) -> list[str]:
     """Valida a força mínima de uma palavra-passe segundo a política do AstroTools."""
-    errors: list[str] = []
-    if not password:
-        return ["A palavra-passe é obrigatória."]
-
-    if len(password) < MIN_PASSWORD_LENGTH:
-        errors.append(f"A palavra-passe deve ter pelo menos {MIN_PASSWORD_LENGTH} caracteres.")
-    if len(password) > MAX_PASSWORD_LENGTH:
-        errors.append(f"A palavra-passe não pode exceder {MAX_PASSWORD_LENGTH} caracteres.")
-    if password.lower() in COMMON_WEAK_PASSWORDS:
-        errors.append("A palavra-passe escolhida é demasiado comum.")
-    if username and username.strip() and password.strip().lower() == username.strip().lower():
-        errors.append("A palavra-passe não pode ser igual ao nome de utilizador.")
-    if email and email.strip() and password.strip().lower() == email.strip().lower():
-        errors.append("A palavra-passe não pode ser igual ao endereço de e-mail.")
-    if not any(ch.isalpha() for ch in password) or not any(ch.isdigit() for ch in password):
-        errors.append("A palavra-passe deve combinar pelo menos uma letra e um algarismo.")
-    return errors
+    return [
+        password_policy_message(key, params)
+        for key, params in validate_password_policy_items(password, username=username, email=email)
+    ]
 
 
 class SlidingWindowRateLimiter:
