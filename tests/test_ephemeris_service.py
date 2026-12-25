@@ -226,6 +226,56 @@ def test_update_de440_kernel_kernel_incompleto_preserva_anterior(data_dir):
     assert not staged.exists()
 
 
+def test_update_de440_kernel_falha_ao_fechar_nao_interrompe(data_dir):
+    """Uma falha ao fechar o kernel temporário é registada e não aborta a instalação."""
+    loader = MagicMock()
+    staged = data_dir / "de440.bsp.download"
+    kernel = _fake_spice_kernel(data_dir)
+    kernel.close.side_effect = OSError("falha ao fechar")
+
+    def fake_download(_kernel_name, **kwargs):
+        staged.write_bytes(b"kernel fake")
+        return str(staged)
+
+    loader.download.side_effect = fake_download
+    with (
+        patch("skyfield.jpllib.SpiceKernel", return_value=kernel),
+        patch.object(service, "validate_de440_kernel"),
+        patch.object(service, "reset_ephemeris_cache"),
+    ):
+        service.update_de440_kernel(loader)
+
+    # A instalação conclui-se apesar do close() falhar.
+    assert (data_dir / service.DE440_KERNEL_FILENAME).is_file()
+    assert not staged.exists()
+
+
+def test_update_de440_kernel_limpa_staged_residual(data_dir):
+    """Se o download devolve outro caminho, o staged residual é limpo no fim."""
+    loader = MagicMock()
+    staged = data_dir / "de440.bsp.download"
+    outro = data_dir / "outro.bsp"
+
+    def fake_download(_kernel_name, **kwargs):
+        # O loader escreve no staged E devolve um caminho diferente: o
+        # candidato é ``outro`` e o staged sobrevive até ao bloco finally.
+        staged.write_bytes(b"kernel fake")
+        outro.write_bytes(b"kernel fake")
+        return str(outro)
+
+    loader.download.side_effect = fake_download
+    with (
+        patch("skyfield.jpllib.SpiceKernel", return_value=_fake_spice_kernel(data_dir)),
+        patch.object(service, "validate_de440_kernel"),
+        patch.object(service, "reset_ephemeris_cache"),
+    ):
+        service.update_de440_kernel(loader)
+
+    assert (data_dir / service.DE440_KERNEL_FILENAME).is_file()
+    assert not outro.exists()  # movido para o destino
+    assert not staged.exists()  # limpo pelo bloco finally
+
+
 # -- update_mpc_data / update_mpcorb_data --------------------------------------
 
 

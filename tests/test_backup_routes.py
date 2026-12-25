@@ -1063,6 +1063,39 @@ def test_detect_seestar_usb_udisks_mount_reinspecting_mounts(tmp_path, monkeypat
     assert by_us is True
 
 
+def test_detect_seestar_usb_udisks_excecao_cai_no_fallback(app, tmp_path, monkeypatch):
+    """Se udisksctl lança OSError a exceção é capturada e tenta-se a montagem directa."""
+    import shutil as real_shutil
+
+    by_label = tmp_path / "by-label"
+    by_label.mkdir()
+    (by_label / "SEESTAR").write_bytes(b"")
+
+    media = tmp_path / "media"
+    media.mkdir()
+    _patch_fake_paths(
+        monkeypatch, tmp_path, {"/media": str(media), "/dev/disk/by-label": str(by_label)}
+    )
+    _patch_fake_mounts(monkeypatch, [""])
+    monkeypatch.setattr(backup_routes.shutil, "which", lambda name: "/usr/bin/udisksctl")
+
+    def fake_run(command, **kwargs):
+        if command[0] == "udisksctl":
+            raise OSError("udisksctl indisponível")
+        return SimpleNamespace(returncode=1, stdout=b"", stderr=b"")
+
+    monkeypatch.setattr(backup_routes.subprocess, "run", fake_run)
+
+    mount_point = Path(app.root_path).parent / "instance" / "seestar_usb"
+    try:
+        mnt, by_us = detect_seestar_usb()
+        # O mount directo também falhou (returncode=1) → telescópio não detetado.
+        assert mnt is None
+        assert by_us is False
+    finally:
+        real_shutil.rmtree(mount_point, ignore_errors=True)
+
+
 def test_detect_seestar_usb_direct_mount_fallback(app, tmp_path, monkeypatch):
     """Sem udisksctl a app tenta montar directamente em instance/seestar_usb."""
     import shutil as real_shutil
@@ -1268,6 +1301,103 @@ def test_usb_task_rollback_unlinks_pending(app, tmp_path, monkeypatch):
         assert db.session.query(GalleryImage).filter_by(user_id=user.id).count() == 0
         # A cópia pendente em uploads foi removida
         assert list(uploads.iterdir()) == []
+
+    status = BackgroundJobService.get_status(SEESTAR_USB_JOB_KEY, default_result="x")
+    assert status["status"] == "failed"
+    assert "Falha interna" in status["last_result"]
+
+
+def test_usb_task_erro_por_ficheiro_com_unlink_bloqueado(app, tmp_path, monkeypatch):
+    """Falha ao processar um ficheiro cujo destino não pode ser removido não aborta."""
+    _patch_usb_env(monkeypatch, tmp_path)
+
+    class _DestinoInunlinkavel:
+        """Simula um destino cujas remoções lançam OSError (ex.: permissões)."""
+
+        name = "foto.jpg"
+        stem = "foto"
+
+        def __str__(self) -> str:
+            return "foto.jpg"
+
+        def unlink(self, missing_ok: bool = False) -> None:
+            raise OSError("unlink bloqueado")
+
+    monkeypatch.setattr(
+        backup_routes, "unique_destination_path", lambda _d, _f: _DestinoInunlinkavel()
+    )
+
+    def _copy_fails(_src, _dest):
+        raise RuntimeError("cópia simulada falhou")
+
+    monkeypatch.setattr(backup_routes, "_copy_and_fsync", _copy_fails)
+
+    mount = tmp_path / "seestar"
+    mount.mkdir()
+    (mount / "foto.jpg").write_bytes(b"x")
+    monkeypatch.setattr(backup_routes, "detect_seestar_usb", lambda: (str(mount), False))
+
+    user = _create_user("unlinkfail")
+    run_seestar_usb_task(app.app_context(), user_id=user.id)
+
+    # O erro por ficheiro é registado e tolerado; a tarefa conclui sem imagens.
+    with app.app_context():
+        assert db.session.query(GalleryImage).filter_by(user_id=user.id).count() == 0
+        status = BackgroundJobService.get_status(SEESTAR_USB_JOB_KEY, default_result="x")
+    assert status["status"] == "completed"
+    assert status["last_count"] == 0
+
+
+def test_usb_task_rollback_limpeza_com_unlink_bloqueado(app, tmp_path, monkeypatch):
+    """Falha após lote pendente: a limpeza dos destinos também falha, mas é tolerada."""
+    uploads = tmp_path / "uploads"
+    uploads.mkdir()
+    monkeypatch.setattr(backup_routes, "get_gallery_upload_dir", lambda: uploads)
+    monkeypatch.setattr(backup_routes, "get_min_free_gb", lambda: 0.0)
+
+    calls = {"n": 0}
+
+    def space_then_fail(_p):
+        calls["n"] += 1
+        if calls["n"] == 3:
+            raise RuntimeError("disco desapareceu")
+        return 100.0
+
+    monkeypatch.setattr(backup_routes, "free_space_gb", space_then_fail)
+    monkeypatch.setattr(backup_routes, "extract_image_metadata", lambda _p: {})
+
+    class _DestinoInunlinkavel:
+        """Destino simulado cuja remoção lança OSError (ex.: permissões)."""
+
+        name = "a.jpg"
+        stem = "a"
+
+        def __str__(self) -> str:
+            return "a.jpg"
+
+        def unlink(self, missing_ok: bool = False) -> None:
+            raise OSError("unlink bloqueado")
+
+    monkeypatch.setattr(
+        backup_routes, "unique_destination_path", lambda _d, _f: _DestinoInunlinkavel()
+    )
+    # A cópia "simulada" devolve o mesmo hash/tamanho do stream de origem para
+    # passar na verificação de integridade antes do commit do lote.
+    monkeypatch.setattr(backup_routes, "_hash_stream", lambda _p: ("deadbeef", 3))
+    monkeypatch.setattr(backup_routes, "_copy_and_fsync", lambda _s, _d: ("deadbeef", 3))
+
+    mount = tmp_path / "seestar"
+    mount.mkdir()
+    (mount / "a.jpg").write_bytes(b"aaa")
+    (mount / "b.jpg").write_bytes(b"bbb")
+    monkeypatch.setattr(backup_routes, "detect_seestar_usb", lambda: (str(mount), False))
+
+    user = _create_user("rollbackunlink")
+    run_seestar_usb_task(app.app_context(), user_id=user.id)
+
+    with app.app_context():
+        # Rollback: nenhuma linha confirmada mesmo com a limpeza a falhar
+        assert db.session.query(GalleryImage).filter_by(user_id=user.id).count() == 0
 
     status = BackgroundJobService.get_status(SEESTAR_USB_JOB_KEY, default_result="x")
     assert status["status"] == "failed"

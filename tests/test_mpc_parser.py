@@ -16,6 +16,7 @@ from skyfield.timelib import julian_day
 from app.ephemeris.mpc_parser import (
     CometElements,
     _designation_matches,
+    _parse_float,
     comet_to_orbit,
     decode_epoch_packed,
     find_comet,
@@ -188,6 +189,35 @@ def test_parse_mpcorb_line_short_is_none():
     assert parse_mpcorb_line(CERES_LINE[:100]) is None
 
 
+def test_parse_float_rejeita_valor_nao_numerico():
+    """Campo numérico não vazio mas inválido devolve None (não rebenta)."""
+    assert _parse_float("banana") is None
+    assert _parse_float("1.2.3") is None
+    # Campos válidos e vazios mantêm o comportamento esperado.
+    assert _parse_float("  2.5  ") == 2.5
+    assert _parse_float("   ") is None
+
+
+def test_parse_mpcorb_line_epoch_em_falta_ou_mal_formado():
+    """Epoch empacotado vazio (coluna 21-25) ou fora do formato rejeita a linha."""
+    # Epoch em falta → None (ramo "not epoch_packed").
+    epoch_vazio = CERES_LINE[:20] + "     " + CERES_LINE[25:]
+    assert parse_mpcorb_line(epoch_vazio) is None
+    # Epoch com formato inválido: 1 carácter + "26XY" não é todo dígitos.
+    epoch_mau = CERES_LINE[:20] + "K26XY" + CERES_LINE[25:]
+    assert parse_mpcorb_line(epoch_mau) is None
+
+
+def test_parse_mpcorb_line_elemento_orbital_em_falta():
+    """Qualquer elemento orbital em falta invalida a linha inteira."""
+    # Anomalia média (colunas 27-35) em falta → None.
+    sem_anomalia = CERES_LINE[:26] + "         " + CERES_LINE[35:]
+    assert parse_mpcorb_line(sem_anomalia) is None
+    # Semieixo maior (colunas 93-103) em falta → None.
+    sem_a = CERES_LINE[:92] + "           " + CERES_LINE[103:]
+    assert parse_mpcorb_line(sem_a) is None
+
+
 # ---------------------------------------------------------------------------
 # Correspondência de designações
 # ---------------------------------------------------------------------------
@@ -248,6 +278,12 @@ def test_find_minor_planet_matching(mpcorb_file):
     assert _minor_planet_designation(mpcorb_file, "00001") == "(1) Ceres"
     assert _minor_planet_designation(mpcorb_file, "00010") == "(10) Hygiea"
     assert _minor_planet_designation(mpcorb_file, "vesta") == "(4) Vesta"
+
+
+def test_find_minor_planet_alvo_vazio(mpcorb_file):
+    """Alvo vazio (ou só espaços) devolve None sem percorrer o ficheiro."""
+    assert find_minor_planet(mpcorb_file, "") is None
+    assert find_minor_planet(mpcorb_file, "   ") is None
     assert find_minor_planet(mpcorb_file, "zzz") is None
 
 

@@ -340,6 +340,44 @@ def test_avatar_upload_replacement_and_serve(app, client):
                 pass
 
 
+def test_avatar_upload_tolera_falha_ao_remover_avatar_anterior(app, client):
+    """Se o avatar anterior não pode ser removido (é um directório), a rota continua."""
+    user = _create_user("cfg_avatar_falha")
+    # Usa o directório real de avatares (git-ignorado) e limpa no fim.
+    avatar_dir = Path(app.root_path).parent / "uploads" / "avatars"
+    avatar_dir.mkdir(parents=True, exist_ok=True)
+    # O "avatar anterior" é um directório: unlink() lança OSError em qualquer SO
+    # (IsADirectoryError no Linux, PermissionError no Windows).
+    dir_avatar = avatar_dir / f"user_{user.id}_diretorio"
+    dir_avatar.mkdir(exist_ok=True)
+    user.avatar_filename = dir_avatar.name
+    db.session.commit()
+    _login(client, "cfg_avatar_falha")
+
+    try:
+        resp = client.post(
+            "/config/",
+            data={"avatar": (io.BytesIO(b"\x89PNG-fake"), "avatar.png")},
+            content_type="multipart/form-data",
+            follow_redirects=True,
+        )
+        assert resp.status_code == 200
+        db.session.refresh(user)
+        new_name = f"user_{user.id}_avatar.png"
+        assert user.avatar_filename == new_name
+        assert (avatar_dir / new_name).exists()
+    finally:
+        gc.collect()
+        for path in (avatar_dir / f"user_{user.id}_avatar.png", dir_avatar):
+            try:
+                if path.is_dir():
+                    path.rmdir()
+                else:
+                    path.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+
 def test_astrometry_key_update_and_mask_ignored(app, client):
     """A chave nova é cifrada/guardada; valores mascarados (com '*') são ignorados."""
     user = _create_user("cfg_key_user")
