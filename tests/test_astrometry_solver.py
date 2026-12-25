@@ -161,6 +161,25 @@ def test_solve_pipeline_auto_observation_exception_is_contained(app, tmp_path):
     assert mock_jobs.finish.call_args.kwargs["status"] == "completed"
 
 
+def test_solve_pipeline_unexpected_exception_marks_failed(app, tmp_path):
+    """Excepção inesperada no solve é contida e marca o job como falhado.
+
+    Teste determinístico do ramo ``except`` do pipeline (antes coberto apenas
+    por corrida de threads nos testes de upload, o que tornava a cobertura
+    não determinística).
+    """
+    _, image = _make_image(tmp_path)
+    with (
+        patch.object(solver_module, "PlateSolveService", side_effect=RuntimeError("boom")),
+        patch.object(solver_module, "BackgroundJobService") as mock_jobs,
+    ):
+        solve_pipeline_background(app, image.id)
+    mock_jobs.finish.assert_called_once()
+    kwargs = mock_jobs.finish.call_args.kwargs
+    assert kwargs["status"] == "failed"
+    assert kwargs["last_result"] == "Erro inesperado: RuntimeError"
+
+
 # ---------------------------------------------------------------------------
 # _max_solve_workers
 # ---------------------------------------------------------------------------

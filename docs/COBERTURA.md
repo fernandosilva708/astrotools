@@ -56,7 +56,7 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 
 ## Estado atual — 25/12/2026
 
-- **Suite:** **930 testes**, todos a passar (Linux e Windows no CI).
+- **Suite:** **1011 testes**, todos a passar (Linux e Windows no CI).
 - **Cobertura global:** **99,87%** (5263/5270 declarações; 7 em falta).
 - Todos os módulos do pacote `app/` estão a **100%**, com a única exceção de
   `app/astrometry/services.py` (99%), cujas 7 linhas em falta são ramos
@@ -93,5 +93,9 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 | 25/12/2026 | 922 testes | 99,87% | Lote de acessibilidade: `scope="col"` em 54 `<th>` + guarda `test_templates_th_exigem_scope`; remoção de `role="grid"` (boilerplate); `aria-current="page"` nas ligações da nav + guarda `test_nav_links_tem_aria_current`; `autocomplete` em campos de credenciais (login/registo/config) + guarda `test_campos_password_tem_autocomplete`; `loading="lazy"` nas miniaturas da galeria; aria-labels de paginação/trilho/fechar traduzíveis (`nav_aria_pagination`/`nav_aria_breadcrumb`/`planner_close_chart`); `lang` nos 5 links do seletor de idioma. |
 | 25/12/2026 | 929 testes | 99,85% | Modo escuro (R2-8): `theme.js` (pré-pintura sem flash como 1.º script `defer`, escolha manual em `localStorage` com precedência sobre `prefers-color-scheme`); tokens dark em `pico.custom.css` (paleta da marca, coerente com o azul do tema claro); botão `#themeToggle` com `aria-pressed` e rótulo i18n (`nav_aria_theme`); CSP mantida sem `unsafe-inline`/`unsafe-hashes` (o tema não requer relaxamento); gráfico do planeador adapta texto/grelha ao tema; +7 testes em `tests/test_theme_js.py` (harness Node com DOM simulado, cross-platform via ficheiro temporário). |
 | 25/12/2026 | 930 testes | 99,87% | `tonight/service.py` atinge 100%: teste determinístico do filtro de altitude mínima em `_build_targets` (alvo nunca observável é excluído via `continue`, linha 489). Restam apenas as 7 linhas defensivas de `astrometry/services.py`. |
+| 25/12/2026 | 960 testes | 99,87% | Testes comportamentais de JS via harness Node (DOM simulado, ficheiro temporário cross-platform): motor i18n `t()`/variantes de atributo/delegação (11), `forms.js` aria-busy+confirmações i18n (10), `layout.js` menu móvel acessível (4), `catalog.js` eliminação com interpolação (5). Harnesses determinísticos: `Object.defineProperty` para `navigator`/`localStorage` (Node ≥21 tem acessores getter-only que faziam a atribuição direta falhar silenciosamente — os runners Windows/EN liam o locale do sistema). |
+| 25/12/2026 | 971 testes | 99,87% | `weather.js` (11 testes): arranque via DOMContentLoaded, construção segura da tabela, célula de nuvens com `<progress>`, regressão PT de caches antigos sem chave i18n, erro da API com/sem `error_key`, `.catch()` de falha de rede, alerta de céu limpo interpolado, recarga ao mudar o select. |
+| 25/12/2026 | 989 testes | 99,87% | `iss.js`+`satellites.js` (18 testes parametrizados): CSRF do `<meta>` (vazio sem ele), payload por script, tradução via `error_key` com fallback `message`→`generic_error_unknown`, `.catch()` de rede, `aria-busy` activo pendente e removido no `finally`. |
+| 25/12/2026 | 1011 testes | 99,87% | `config-page.js` (10 testes: teste da API Astrometry.net com DOM seguro, cores de sucesso/erro, aria-busy+CSRF) e `planner.js` (11 testes: modal de gráfico, cores conformes ao tema escuro R2-8, erro do servidor, destruição do gráfico anterior, fecho acessível). Teste determinístico do ramo `except` de `solve_pipeline_background` (antes coberto apenas por corrida de threads nos testes de upload — a cobertura tinha-volatilidade de 99,79%↔99,87%). |
 
 *Actualize esta tabela sempre que a meta ou a baseline mudarem de forma relevante.*
