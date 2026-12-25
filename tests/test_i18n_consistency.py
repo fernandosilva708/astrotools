@@ -151,10 +151,10 @@ def test_no_jinja_string_literals_with_visible_text():
     assert not offenders, "Literais Jinja com texto visível por traduzir:\n" + "\n".join(offenders)
 
 
-# Atributos com texto PT (acentuado) mas sem variante i18n: o motor de i18n
-# só traduz o que está marcado. placeholder aceita a variante genérica
-# (data-i18n num INPUT/TEXTAREA com placeholder define el.placeholder no
-# i18n.js); aria-label/title/alt exigem a variante específica.
+# Atributos com texto PT mas sem variante i18n: o motor de i18n só traduz o
+# que está marcado. placeholder aceita a variante genérica (data-i18n num
+# INPUT/TEXTAREA com placeholder define el.placeholder no i18n.js);
+# aria-label/title/alt exigem a variante específica.
 _I18N_ATTR_VARIANTS = {
     "placeholder": ("data-i18n", "data-i18n-placeholder"),
     "aria-label": ("data-i18n-aria-label",),
@@ -162,9 +162,23 @@ _I18N_ATTR_VARIANTS = {
     "alt": ("data-i18n-alt",),
 }
 
+# Texto traduzível: acentuação PT ou 2+ palavras. Valores técnicos (caminhos
+# "/home/...", fusos "Europe/Lisbon", exemplos com dígitos "M31 ...") ficam
+# de fora — não são texto de interface.
+_ATTR_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ]{2,}")
+
+
+def _attr_value_is_translatable(value: str) -> bool:
+    """True se o valor do atributo é texto de interface por traduzir."""
+    if _PT_ACCENT_RE.search(value):
+        return True
+    if "/" in value or any(ch.isdigit() for ch in value):
+        return False
+    return len(_ATTR_WORD_RE.findall(value)) >= 2
+
 
 class _AttrI18nScanner(HTMLParser):
-    """Procura atributos com acentuação PT sem variante i18n correspondente."""
+    """Procura atributos com texto de interface sem variante i18n."""
 
     def __init__(self) -> None:
         super().__init__(convert_charrefs=True)
@@ -175,7 +189,7 @@ class _AttrI18nScanner(HTMLParser):
         present = dict(attrs)
         for attr, variants in _I18N_ATTR_VARIANTS.items():
             value = present.get(attr)
-            if not value or value.startswith("{") or not _PT_ACCENT_RE.search(value):
+            if not value or value.startswith("{") or not _attr_value_is_translatable(value):
                 continue
             if not any(variant in present for variant in variants):
                 self.missing.append(f'{self._file}:{self.getpos()[0]}: <{tag} {attr}="{value}">')
@@ -186,7 +200,9 @@ def test_accented_attributes_have_i18n_variant():
 
     Sem a variante, o atributo fica em PT independentemente do idioma
     (ex.: aria-label="Novo título" numa página EN). Foi o caso dos três
-    campos de edição em lote da galeria, corrigido a 25/12/2026.
+    campos de edição em lote da galeria, corrigido a 25/12/2026. A heurística
+    cobre acentuação PT e texto de 2+ palavras (ex.: "Novo alvo", que não tem
+    acento mas é texto de interface).
     """
     scanner = _AttrI18nScanner()
     for template in _TEMPLATES_DIR.rglob("*.html"):
