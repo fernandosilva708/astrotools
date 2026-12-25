@@ -9,22 +9,22 @@
     <h1 data-i18n="nav_planner">Planeador de Sessão</h1>
     <p>
         {% if is_search %}
-            🔍 A mostrar objetos visíveis em <strong>{{ now }}</strong> (hora local).
+            <span data-i18n="planner_showing_visible">🔍 A mostrar objetos visíveis em</span> <strong>{{ now }}</strong> <span data-i18n="planner_local_time">(hora local).</span>
         {% else %}
             <span data-i18n="planner_subtitle">Objetos sugeridos para a sua localização atual em</span> <strong>{{ now }}</strong>
         {% endif %}
     </p>
     <form method="get" action="{{ url_for('planner.index') }}" class="form-stack">
-        <label class="mb-0">
+        <label class="mb-0" data-i18n="planner_date">
             📅 Data
             <input type="date" name="data" value="{{ search_date }}" required>
         </label>
-        <label class="mb-0">
+        <label class="mb-0" data-i18n="planner_time">
             🕐 Hora
             <input type="time" name="hora" value="{{ search_hora }}" required>
         </label>
-        <button type="submit">🔍 Pesquisar</button>
-        <a href="{{ url_for('planner.index') }}" role="button" class="secondary outline mb-0">Agora</a>
+        <button type="submit" data-i18n="planner_search">🔍 Pesquisar</button>
+        <a href="{{ url_for('planner.index') }}" role="button" class="secondary outline mb-0" data-i18n="planner_now">Agora</a>
     </form>
 </section>
 
@@ -33,7 +33,7 @@
   <article class="table-card">
     <header>
       <a href="#close" aria-label="Close" class="close"></a>
-      <h3 id="chartTitle">Altitude</h3>
+      <h3 id="chartTitle" data-i18n="planner_altitude_chart">Altitude</h3>
     </header>
     <canvas id="altitudeChart"></canvas>
   </article>

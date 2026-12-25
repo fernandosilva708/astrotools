@@ -12,12 +12,12 @@
 
 <article>
     <h2 data-i18n="obs_add_title">Registar Observação</h2>
-    <form method="post"">
+    <form method="post">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         
         <label>
             <span data-i18n="eph_target">Alvo</span>
-            <input type="text" name="target" value="{{ prefill_target }}" placeholder="M31, Jupiter, etc." required>
+            <input type="text" name="target" value="{{ prefill_target }}" placeholder="M31, Jupiter, etc." data-i18n="obs_target_placeholder" required>
         </label>
         
         <div class="grid">
@@ -26,11 +26,11 @@
                 <input type="datetime-local" name="observed_at" value="{{ observed_value }}">
             </label>
             <label>
-                <span>RA (deg)</span> <small data-i18n="optional">(opcional)</small>
+                <span data-i18n="obs_ra_deg">RA (deg)</span> <small data-i18n="optional">(opcional)</small>
                 <input type="number" step="0.0001" name="ra" value="{{ prefill_ra }}" placeholder="0.0000">
             </label>
             <label>
-                <span>Dec (deg)</span> <small data-i18n="optional">(opcional)</small>
+                <span data-i18n="obs_dec_deg">Dec (deg)</span> <small data-i18n="optional">(opcional)</small>
                 <input type="number" step="0.0001" name="dec" value="{{ prefill_dec }}" placeholder="0.0000">
             </label>
         </div>
@@ -47,14 +47,14 @@
                     {{ img.title or img.filename }}
                 </label>
                 {% else %}
-                <small>Nenhuma imagem disponível para associar.</small>
+                <small data-i18n="obs_no_images_to_link">Nenhuma imagem disponível para associar.</small>
                 {% endfor %}
             </div>
         </label>
         
         <label>
             <span data-i18n="gallery_description">Notas / Descrição</span>
-            <textarea name="notes" rows="5" placeholder="Condições do céu, equipamento usado, etc."></textarea>
+            <textarea name="notes" rows="5" placeholder="Condições do céu, equipamento usado, etc." data-i18n="obs_notes_placeholder"></textarea>
         </label>
         
         <div class="grid">

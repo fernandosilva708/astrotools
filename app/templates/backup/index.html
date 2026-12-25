@@ -82,10 +82,10 @@
 
     <article>
         <h2 data-i18n="backup_config">Configuração</h2>
-        <p data-i18n="backup_config_hint">Edite o ficheiro .env para configurar as definições do rclone.</p>
+        <p data-i18n="backup_config_hint">Configure os caminhos do rclone em Configurações (administrador).</p>
         <ul>
-            <li><strong>Remote:</strong> {% if config.get('RCLONE_REMOTE') %}<code>{{ config.get('RCLONE_REMOTE') }}</code>{% else %}<code data-i18n="not_defined">Não definido</code>{% endif %}</li>
-            <li><strong>Path:</strong> {% if config.get('RCLONE_PATH') %}<code>{{ config.get('RCLONE_PATH') }}</code>{% else %}<code data-i18n="not_defined">Não definido</code>{% endif %}</li>
+            <li><strong data-i18n="backup_remote">Remote:</strong> {% if config.get('RCLONE_REMOTE') %}<code>{{ config.get('RCLONE_REMOTE') }}</code>{% else %}<code data-i18n="not_defined">Não definido</code>{% endif %}</li>
+            <li><strong data-i18n="backup_path">Path:</strong> {% if config.get('RCLONE_PATH') %}<code>{{ config.get('RCLONE_PATH') }}</code>{% else %}<code data-i18n="not_defined">Não definido</code>{% endif %}</li>
         </ul>
     </article>
 </div>

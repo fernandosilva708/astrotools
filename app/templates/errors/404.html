@@ -8,13 +8,13 @@
     <header>
         <hgroup>
             <h1>🔭 404</h1>
-            <p><strong>Objecto Celeste Não Encontrado</strong></p>
+            <p><strong data-i18n="error_404_title">Objecto Celeste Não Encontrado</strong></p>
         </hgroup>
     </header>
-    <p>A página ou recurso astronómico que procura não foi localizado nas coordenadas fornecidas. Pode ter sido movido ou nunca ter existido.</p>
+    <p data-i18n="error_404_message">A página ou recurso astronómico que procura não foi localizado nas coordenadas fornecidas. Pode ter sido movido ou nunca ter existido.</p>
     <footer>
-        <a href="{{ url_for('dashboard.index') }}" role="button" class="contrast">Voltar ao Início</a>
-        <a href="{{ url_for('gallery.index') }}" role="button" class="secondary">Ver Galeria</a>
+        <a href="{{ url_for('dashboard.index') }}" role="button" class="contrast" data-i18n="error_back_home">Voltar ao Início</a>
+        <a href="{{ url_for('gallery.index') }}" role="button" class="secondary" data-i18n="error_404_view_gallery">Ver Galeria</a>
     </footer>
 </article>
 {% endblock %}

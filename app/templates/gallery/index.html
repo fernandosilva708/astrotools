@@ -19,14 +19,14 @@
     <form method="get" action="{{ url_for('gallery.index') }}" class="mb-lg">
         <div class="grid grid-fit-180">
             <label class="mb-0">
-                <span class="font-xs">Pesquisa de texto</span>
-                <input type="search" name="q" placeholder="Alvo, título, ficheiro..." value="{{ search_query or '' }}" class="mb-0">
+                <span class="font-xs" data-i18n="gallery_filter_search">Pesquisa de texto</span>
+                <input type="search" name="q" placeholder="Alvo, título, ficheiro..." value="{{ search_query or '' }}" class="mb-0" data-i18n="gallery_search_placeholder">
             </label>
             
             <label class="mb-0">
-                <span class="font-xs">Filtrar por Alvo</span>
+                <span class="font-xs" data-i18n="gallery_filter_target">Filtrar por Alvo</span>
                 <select name="target" class="mb-0">
-                    <option value="">Todos os Alvos</option>
+                    <option value="" data-i18n="gallery_all_targets">Todos os Alvos</option>
                     {% for t in targets %}
                     <option value="{{ t }}" {% if target_filter == t %}selected{% endif %}>🔭 {{ t }}</option>
                     {% endfor %}
@@ -34,25 +34,25 @@
             </label>
 
             <label class="mb-0">
-                <span class="font-xs">Astrometria</span>
+                <span class="font-xs" data-i18n="gallery_filter_astrometry">Astrometria</span>
                 <select name="solved" class="mb-0">
-                    <option value="">Todos</option>
-                    <option value="yes" {% if solved_filter == 'yes' %}selected{% endif %}>Resolvidos</option>
-                    <option value="no" {% if solved_filter == 'no' %}selected{% endif %}>Não Resolvidos</option>
+                    <option value="" data-i18n="gallery_filter_all">Todos</option>
+                    <option value="yes" {% if solved_filter == 'yes' %}selected{% endif %} data-i18n="gallery_solved_yes">Resolvidos</option>
+                    <option value="no" {% if solved_filter == 'no' %}selected{% endif %} data-i18n="gallery_solved_no">Não Resolvidos</option>
                 </select>
             </label>
 
             <label class="mb-0">
-                <span class="font-xs">Cópia de Segurança</span>
+                <span class="font-xs" data-i18n="gallery_filter_backup">Cópia de Segurança</span>
                 <select name="backup" class="mb-0">
-                    <option value="">Todos</option>
-                    <option value="yes" {% if backup_filter == 'yes' %}selected{% endif %}>Com Cópia</option>
-                    <option value="no" {% if backup_filter == 'no' %}selected{% endif %}>Sem Cópia</option>
+                    <option value="" data-i18n="gallery_filter_all">Todos</option>
+                    <option value="yes" {% if backup_filter == 'yes' %}selected{% endif %} data-i18n="gallery_backup_yes">Com Cópia</option>
+                    <option value="no" {% if backup_filter == 'no' %}selected{% endif %} data-i18n="gallery_backup_no">Sem Cópia</option>
                 </select>
             </label>
             
             <div class="mb-0">
-                <button type="submit" class="btn-full mb-0">Filtrar</button>
+                <button type="submit" class="btn-full mb-0" data-i18n="gallery_search_btn">Filtrar</button>
             </div>
         </div>
     </form>
@@ -97,7 +97,7 @@
                 {% if img.plate_solved %}
                     <span class="badge contrast badge-solved" data-i18n="gallery_solved_badge">Resolvido</span>
                 {% elif img.astrometry_job_id %}
-                    <span class="badge badge-pending">A resolver...</span>
+                    <span class="badge badge-pending" data-i18n="gallery_solving_badge">A resolver...</span>
                 {% else %}
                     <span></span>
                 {% endif %}

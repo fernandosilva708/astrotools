@@ -23,13 +23,13 @@
                     <li><strong data-i18n="gallery_captured">Capturada em:</strong> {{ image.captured_at|localdt('%Y-%m-%d %H:%M:%S') if image.captured_at else '—' }}</li>
                     {% if solve_info %}
                         {% if solve_info.scale_arcsec_per_pixel %}
-                            <li><strong>Escala:</strong> {{ '%.2f'|format(solve_info.scale_arcsec_per_pixel) }} "/px</li>
+                            <li><strong data-i18n="gallery_tech_scale">Escala:</strong> {{ '%.2f'|format(solve_info.scale_arcsec_per_pixel) }} "/px</li>
                         {% endif %}
                         {% if solve_info.orientation_deg is not none %}
-                            <li><strong>Orientação:</strong> {{ '%.1f'|format(solve_info.orientation_deg) }}°</li>
+                            <li><strong data-i18n="gallery_tech_orientation">Orientação:</strong> {{ '%.1f'|format(solve_info.orientation_deg) }}°</li>
                         {% endif %}
                         {% if solve_info.fov_width_deg and solve_info.fov_height_deg %}
-                            <li><strong>Campo:</strong> {{ '%.2f'|format(solve_info.fov_width_deg) }}° × {{ '%.2f'|format(solve_info.fov_height_deg) }}°</li>
+                            <li><strong data-i18n="gallery_tech_fov">Campo:</strong> {{ '%.2f'|format(solve_info.fov_width_deg) }}° × {{ '%.2f'|format(solve_info.fov_height_deg) }}°</li>
                         {% endif %}
                     {% endif %}
                     <li><strong data-i18n="gallery_status">Estado:</strong> 
@@ -40,18 +40,16 @@
                         {% endif %}
                     </li>
                     {% if image.plate_solved %}
-                        <li><strong>RA:</strong> <code>{{ '%.4f'|format(image.ra) if image.ra is not none else '—' }}°</code></li>
-                        <li><strong>Dec:</strong> <code>{{ '%.4f'|format(image.dec) if image.dec is not none else '—' }}°</code></li>
+                        <li><strong data-i18n="gallery_tech_ra">RA:</strong> <code>{{ '%.4f'|format(image.ra) if image.ra is not none else '—' }}°</code></li>
+                        <li><strong data-i18n="gallery_tech_dec">Dec:</strong> <code>{{ '%.4f'|format(image.dec) if image.dec is not none else '—' }}°</code></li>
                     {% endif %}
                 </ul>
 
                 <hr>
                 <!-- Ação Rápida de Plate Solve -->
-                <form method="post" action="{{ url_for('astrometry.submit', image_id=image.id, mode='auto') }}"">
+                <form method="post" action="{{ url_for('astrometry.submit', image_id=image.id, mode='auto') }}">
                     <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-                    <button type="submit" class="outline btn-full">
-                        {% if image.plate_solved %}Re-executar Plate Solve{% else %}Executar Plate Solve (Auto){% endif %}
-                    </button>
+                    <button type="submit" class="outline btn-full" data-i18n="{% if image.plate_solved %}gallery_resolve_rerun{% else %}gallery_resolve_auto{% endif %}">{% if image.plate_solved %}Re-executar Plate Solve{% else %}Executar Plate Solve (Auto){% endif %}</button>
                 </form>
 
                 <!-- R1-6: criar observação no diário a partir desta imagem -->
@@ -68,15 +66,15 @@
         <!-- Histórico de Auditoria de Plate Solve da Imagem -->
         {% if attempts %}
         <article class="card-mt">
-            <h3>Histórico de Resolução</h3>
+            <h3 data-i18n="gallery_solve_history">Histórico de Resolução</h3>
             <figure>
                 <table>
                     <thead>
                         <tr>
-                            <th>Data</th>
-                            <th>Método</th>
-                            <th>Estado</th>
-                            <th>Duração</th>
+                            <th data-i18n="gallery_hist_date">Data</th>
+                            <th data-i18n="gallery_hist_method">Método</th>
+                            <th data-i18n="gallery_status">Estado</th>
+                            <th data-i18n="gallery_hist_duration">Duração</th>
                         </tr>
                     </thead>
                     <tbody>

@@ -29,6 +29,8 @@ function applyTranslations() {
         if (texts[key]) {
             if (el.tagName === 'INPUT' && (el.type === 'placeholder' || el.getAttribute('placeholder'))) {
                 el.placeholder = texts[key];
+            } else if (el.tagName === 'TEXTAREA' && el.getAttribute('placeholder')) {
+                el.placeholder = texts[key];
             } else if (el.tagName === 'OPTGROUP' || el.tagName === 'OPTION') {
                 el.text = texts[key];
             } else {
