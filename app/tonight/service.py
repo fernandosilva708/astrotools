@@ -88,6 +88,9 @@ def _to_local(time_obj, local_tz) -> datetime:
 
 def _fmt_hm(time_obj, local_tz) -> str:
     """Formata um instante como ``HH:MM`` no fuso local."""
+    if time_obj is None:
+        # Sem cruzamento (ex.: sol de meia-noite/polar no Verão): sem hora.
+        return "—"
     try:
         return _to_local(time_obj, local_tz).strftime("%H:%M")
     except (ValueError, OverflowError):
@@ -320,7 +323,11 @@ def _build_weather_summary(weather: dict | None, local_tz) -> dict:
             hour_utc = hour_utc.astimezone(UTC)
         if hour_utc < now_utc:
             continue
-        clouds = float(clouds_list[i]) if i < len(clouds_list) else None
+        try:
+            clouds = float(clouds_list[i]) if i < len(clouds_list) else None
+        except (TypeError, ValueError):
+            # O Open-Meteo pode devolver ``null`` em horas sem dados.
+            clouds = None
         if clouds is None:
             continue
         wind_val = float(wind[i]) if i < len(wind) else 0.0

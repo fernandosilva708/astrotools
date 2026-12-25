@@ -3,6 +3,8 @@
 
 from datetime import UTC, datetime
 
+import pytest
+
 from app.tonight.service import (
     _active_meteor_showers,
     _compass,
@@ -177,3 +179,797 @@ def test_build_weather_summary_without_data():
     summary = _build_weather_summary(None, UTC)
     assert summary["status"] == "Sem dados"
     assert summary["hourly"] == []
+
+
+# -- _to_local / _fmt_hm ---------------------------------------------------------
+
+
+def test_to_local_aceita_datetime_utc():
+    """``_to_local`` converte datetime UTC (sem ``utc_datetime``) e ingénuo."""
+    from datetime import UTC, datetime, timedelta, timezone
+
+    from app.tonight.service import _to_local
+
+    # Objeto com utc_datetime (Time de Skyfield simulado).
+    class FakeTime:
+        def utc_datetime(self):
+            return datetime(2026, 12, 25, 22, 0, tzinfo=UTC)
+
+    tz = timezone(timedelta(hours=2))
+    local = _to_local(FakeTime(), tz)
+    assert local.hour == 0  # 22:00 UTC + 2h
+    assert local.tzinfo is not None
+
+    # Datetime ingénuo → assume UTC.
+    naive = _to_local(datetime(2026, 12, 25, 22, 0), tz)
+    assert naive.hour == 0
+
+
+def test_fmt_hm_sem_instante_devolve_travessao():
+    from app.tonight.service import _fmt_hm
+
+    assert _fmt_hm(None, UTC) == "—"
+
+
+def test_fmt_hm_overflow_devolve_travessao():
+    """Um instante impossível não rebenta o formador."""
+
+    from app.tonight.service import _fmt_hm
+
+    class BoomTime:
+        def utc_datetime(self):
+            raise OverflowError("demasiado longe")
+
+    assert _fmt_hm(BoomTime(), UTC) == "—"
+
+
+# -- _crossings -------------------------------------------------------------------
+
+
+def test_crossings_falha_devolve_lista_vazia(app):
+    """Se ``find_discrete`` rebentar, ``_crossings`` degrada para vazio."""
+    from unittest.mock import patch
+
+    from app.ephemeris.service import ts
+    from app.tonight.service import _crossings
+
+    with patch("app.tonight.service.find_discrete", side_effect=RuntimeError("falha")):
+        with app.app_context():
+            t0 = ts.utc(2026, 12, 25, 0, 0)
+            assert _crossings(lambda t: 1.0, t0, t0 + 1.0, 0.0) == []
+
+
+# -- _solar_dark_window -----------------------------------------------------------
+
+
+def test_solar_dark_window_sem_cruzamentos_devolve_zeros(app):
+    """Sol sempre acima do limiar: sem janela escura."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    with patch.object(tonight, "planets", {"sun": object()}):
+        with patch.object(tonight, "_altitude_of", return_value=10.0):
+            with app.app_context():
+                from datetime import UTC, datetime
+
+                dark = tonight._solar_dark_window(
+                    object(), datetime(2026, 12, 25, 12, 0, tzinfo=UTC), UTC
+                )
+    assert dark == {"start": None, "end": None, "hours": 0.0}
+
+
+def test_solar_dark_window_falha_altitude_nao_fatal(app):
+    """Se a altitude falhar no instante inicial, assume 'não escuro'."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    calls = {"n": 0}
+
+    def flaky_alt(t):
+        calls["n"] += 1
+        if calls["n"] == 1:
+            raise RuntimeError("falha de efemérides")
+        return -30.0
+
+    with patch.object(tonight, "planets", {"sun": object()}):
+        with patch.object(tonight, "_altitude_of", side_effect=flaky_alt):
+            with app.app_context():
+                from datetime import UTC, datetime
+
+                dark = tonight._solar_dark_window(
+                    object(), datetime(2026, 12, 25, 12, 0, tzinfo=UTC), UTC
+                )
+    assert dark["start"] is None or dark["hours"] >= 0.0  # não rebentou
+
+
+def test_solar_dark_window_ja_escuro_com_cruzamento_ascending(app):
+    """Já está escuro e o sol nasce dentro das 24 h: janela até esse nascer."""
+    from datetime import UTC, datetime
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with patch.object(tonight, "planets", {"sun": object()}):
+        with patch.object(tonight, "_altitude_of", return_value=-25.0):
+            # find_discrete devolve um único cruzamento ascendente (o Sol nasce).
+            with patch.object(tonight, "find_discrete") as fd:
+                with app.app_context():
+                    fake_t = ts.utc(2026, 12, 26, 7, 0)
+                    fd.return_value = ([fake_t], [True])
+                    dark = tonight._solar_dark_window(
+                        object(), datetime(2026, 12, 25, 12, 0, tzinfo=UTC), UTC
+                    )
+    assert dark["hours"] > 0.0
+    assert dark["end"] is not None
+
+
+def test_solar_dark_window_sem_cruzamento_descendente_devolve_zeros(app):
+    """Não escuro e sem descida abaixo de −18° no período."""
+    from datetime import UTC, datetime
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    with patch.object(tonight, "planets", {"sun": object()}):
+        with patch.object(tonight, "_altitude_of", return_value=5.0):
+            with patch.object(tonight, "find_discrete", return_value=([], [])):
+                with app.app_context():
+                    dark = tonight._solar_dark_window(
+                        object(), datetime(2026, 12, 25, 12, 0, tzinfo=UTC), UTC
+                    )
+    assert dark == {"start": None, "end": None, "hours": 0.0}
+
+
+# -- _moon_phase_name (ramos em falta) -------------------------------------------
+
+
+def test_moon_phase_names_ramos_intermedios():
+    from app.tonight.service import _moon_phase_name
+
+    assert _moon_phase_name(3.0) == "Crescente Côncava"  # < 5.54
+    assert _moon_phase_name(10.0) == "Gibosa Crescente"  # < 12.92
+    assert _moon_phase_name(25.0) == "Minguante Côncava"  # < 27.68
+
+
+# -- _moon_info --------------------------------------------------------------------
+
+
+def test_moon_info_falha_devolve_valores_por_defeito(app):
+    """Se o cálculo da Lua rebentar, o dict devolve os valores neutros."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    with patch.object(tonight, "planets", None):  # KeyError em planets["moon"]
+        with app.app_context():
+            from datetime import timedelta
+
+            from app.ephemeris.service import ts
+
+            t0 = ts.utc(2026, 12, 25, 0, 0)
+            info = tonight._moon_info(object(), t0, t0 + timedelta(days=1), UTC)
+    assert info["phase_name"] == "—"
+    assert info["illumination"] is None
+    assert info["rise"] is None and info["set"] is None
+    assert info["up_during_dark"] is False
+
+
+# -- _fetch_weather ----------------------------------------------------------------
+
+
+def test_fetch_weather_falha_devolve_none():
+    """Sem rede/JSON válido, ``_fetch_weather`` degrada para None."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    with patch("app.utils.safe_get", side_effect=OSError("sem rede")):
+        assert tonight._fetch_weather(38.7, -9.1) is None
+
+
+# -- _build_weather_summary (ramos em falta) ---------------------------------------
+
+
+def test_build_weather_summary_ignora_horas_invalidas_e_passadas():
+    from datetime import timedelta
+
+    from app.tonight.service import _build_weather_summary
+
+    now = datetime.now(UTC)
+    passado = (now - timedelta(hours=3)).strftime("%Y-%m-%dT%H:00")
+    futuro = (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:%S:%z")  # formato estranho
+    valido = (now + timedelta(hours=2)).strftime("%Y-%m-%dT%H:00")
+    weather = {
+        "hourly": {
+            "time": [passado, futuro, valido],
+            "cloud_cover": [10, None, 5],
+            "temperature_2m": [10, 10, 12],
+            "relative_humidity_2m": [50, 50, 50],
+            "wind_speed_10m": [5, 5, 5],
+        }
+    }
+    summary = _build_weather_summary(weather, UTC)
+    # A hora passada é ignorada; a inválida salta o except ValueError;
+    # a válida entra (nuvens 5 < len → incluída).
+    assert len(summary["hourly"]) == 1
+    assert summary["avg_clouds"] == 5
+    assert summary["status"] == "Céu propício"
+
+
+def test_build_weather_summary_salta_hora_sem_nuvens():
+    from datetime import timedelta
+
+    from app.tonight.service import _build_weather_summary
+
+    now = datetime.now(UTC)
+    t1 = (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:00")
+    weather = {"hourly": {"time": [t1], "cloud_cover": [None], "wind_speed_10m": [3]}}
+    summary = _build_weather_summary(weather, UTC)
+    assert summary["hourly"] == []
+    assert summary["avg_clouds"] is None
+
+
+def test_build_weather_summary_cceu_encoberto():
+    from datetime import timedelta
+
+    from app.tonight.service import _build_weather_summary
+
+    now = datetime.now(UTC)
+    t1 = (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:00")
+    weather = {
+        "hourly": {
+            "time": [t1],
+            "cloud_cover": [90],
+            "temperature_2m": [8],
+            "relative_humidity_2m": [95],
+            "wind_speed_10m": [30],
+        }
+    }
+    summary = _build_weather_summary(weather, UTC)
+    assert summary["status"] == "Céu encoberto"
+
+
+def test_build_weather_summary_hora_com_fuso_converte_para_utc():
+    from datetime import timedelta
+
+    from app.tonight.service import _build_weather_summary
+
+    now = datetime.now(UTC)
+    t1 = (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:00+00:00")
+    weather = {
+        "hourly": {
+            "time": [t1],
+            "cloud_cover": [20],
+            "temperature_2m": [10],
+            "relative_humidity_2m": [60],
+            "wind_speed_10m": [5],
+        }
+    }
+    summary = _build_weather_summary(weather, UTC)
+    assert len(summary["hourly"]) == 1
+
+
+# -- _sample_target_curve ----------------------------------------------------------
+
+
+def test_sample_target_curve_janela_inexistente():
+    from app.tonight.service import _sample_target_curve
+
+    alt, time, points = _sample_target_curve(object(), object(), None, None)
+    assert alt == -90.0 and time is None and points == []
+
+
+def test_sample_target_curve_altitude_com_falha(app):
+    """Amostragem tolerante: falhas de altitude contam como −90°."""
+    from datetime import timedelta
+
+    from app.tonight.service import _sample_target_curve
+
+    with app.app_context():
+        from app.ephemeris.service import ts
+
+        t0 = ts.utc(2026, 12, 25, 0, 0)
+        # 90 minutos → passos exatos de 15 min (0, 15, ..., 90) = 7 pontos.
+        alt, best, points = _sample_target_curve(object(), object(), t0, t0 + timedelta(minutes=90))
+    assert alt == -90.0
+    assert best is None
+    assert len(points) == 7
+    assert all(p[1] == -90.0 for p in points)
+
+
+# -- _build_targets ---------------------------------------------------------------
+
+
+def test_build_targets_planetas_indisponiveis_e_db_em_falha(app):
+    """Sem kernel DE440 nem BD, a lista degrada para o catálogo Messier."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with patch.object(tonight, "planets", None):  # KeyError → except
+        with patch.object(tonight, "ts", ts):
+            with patch(
+                "app.models.CelestialObject.query",
+                new=_BrokenQuery(),
+            ):
+                with patch.object(tonight, "_sample_target_curve", return_value=(50.0, None, [])):
+                    with app.app_context():
+                        targets = tonight._build_targets(_FakeObserver(), None, None, UTC)
+    # Sem kernel DE440 nem BD, o fallback Messier entra e os alvos são calculados.
+    assert len(targets) > 0
+    assert all(t["class"] for t in targets)
+
+
+class _BrokenQuery:
+    """Query que rebenta, forçando o fallback do catálogo Messier."""
+
+    def all(self):
+        raise RuntimeError("BD indisponível")
+
+
+class _FakeAltAz(tuple):
+    """Tuplo ``(alt, az, dist)`` como o Skyfield devolve em ``altaz()``."""
+
+    def __new__(cls, alt_deg, az_deg=0.0, dist_km=400.0):
+        from types import SimpleNamespace
+
+        alt = SimpleNamespace(degrees=alt_deg)
+        az = SimpleNamespace(degrees=az_deg)
+        dist = SimpleNamespace(km=dist_km)
+        return super().__new__(cls, (alt, az, dist))
+
+
+class _FakeObserve:
+    def __init__(self, alt_deg, az_deg=0.0, dist_km=400.0):
+        self._alt = alt_deg
+        self._az = az_deg
+        self._dist = dist_km
+
+    def apparent(self):
+        return self
+
+    def altaz(self):
+        return _FakeAltAz(self._alt, self._az, self._dist)
+
+
+class _FakeAt:
+    def __init__(self, alt_deg, raise_on_observe=False):
+        self._alt = alt_deg
+        self._raise = raise_on_observe
+
+    def observe(self, body):
+        if self._raise:
+            raise RuntimeError("falha de efemérides")
+        return _FakeObserve(self._alt)
+
+
+class _FakeObserver:
+    def __init__(self, alt_deg=45.0, raise_on_observe=False):
+        self._alt = alt_deg
+        self._raise = raise_on_observe
+
+    def at(self, t):
+        return _FakeAt(self._alt, self._raise)
+
+
+def test_build_targets_alvo_com_falha_e_saltado(app):
+    """Um corpo cujas efemérides rebentam não derruba a lista."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with patch.object(tonight, "planets", {"sun": object(), "moon": object()}):
+        with patch.object(tonight, "ts", ts):
+            with patch("app.models.CelestialObject.query") as q:
+                q.all.return_value = []
+                with patch.object(tonight, "messier_entries", return_value=[]):
+                    with app.app_context():
+                        targets = tonight._build_targets(
+                            _FakeObserver(raise_on_observe=True), None, None, UTC
+                        )
+    assert targets == []
+
+
+# -- _photographed_messier_names ----------------------------------------------------
+
+
+def test_photographed_messier_names_cruza_galeria(app):
+    from app import db
+    from app.models import GalleryImage
+    from app.tonight.service import _photographed_messier_names
+
+    with app.app_context():
+        db.session.add(GalleryImage(filename="a.fits", filepath="/x", target_name="Messier 31"))
+        db.session.add(GalleryImage(filename="b.fits", filepath="/y", title="M42 e mais"))
+        db.session.add(GalleryImage(filename="c.fits", filepath="/z", target_name=None, title=None))
+        db.session.add(GalleryImage(filename="d.fits", filepath="/w", target_name="NGC 224"))
+        db.session.commit()
+        names = _photographed_messier_names()
+    assert names == {"M31", "M42"}
+
+
+def test_photographed_messier_names_falha_da_query(app):
+    """BD indisponível → conjunto vazio, sem exceção."""
+    from unittest.mock import patch
+
+    from app.tonight.service import _photographed_messier_names
+
+    with app.app_context():
+        with patch("app.models.GalleryImage.query") as q:
+            q.with_entities.return_value.all.side_effect = RuntimeError("BD")
+            assert _photographed_messier_names() == set()
+
+
+# -- _build_iss_passes -------------------------------------------------------------
+
+
+def test_build_iss_passes_sem_janela_devolve_vazio():
+    from app.tonight.service import _build_iss_passes
+
+    assert _build_iss_passes(_FakeObserver(), None, None, UTC) == []
+
+
+def test_build_iss_passes_tle_indisponivel(app):
+    """``get_iss`` a falhar ou devolver None → lista vazia."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with app.app_context():
+        t0 = ts.utc(2026, 12, 25, 0, 0)
+        with patch.object(tonight, "get_iss", side_effect=OSError("sem TLE")):
+            assert tonight._build_iss_passes(_FakeObserver(), t0, t0 + 0.1, UTC) == []
+        with patch.object(tonight, "get_iss", return_value=None):
+            assert tonight._build_iss_passes(_FakeObserver(), t0, t0 + 0.1, UTC) == []
+
+
+def test_build_iss_passes_falha_nos_cruzamentos(app):
+    from unittest.mock import MagicMock, patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with patch.object(tonight, "get_iss", return_value=object()):
+        with patch.object(tonight, "earth", MagicMock()):
+            with patch.object(tonight, "_crossings", side_effect=RuntimeError("falha")):
+                with app.app_context():
+                    t0 = ts.utc(2026, 12, 25, 0, 0)
+                    assert tonight._build_iss_passes(_FakeObserver(), t0, t0 + 0.1, UTC) == []
+
+
+def test_build_iss_passes_agrupa_pares_e_ignora_desalinhados(app):
+    """Pares ascendente→descendente formam passes; pares fora de fase são pulados."""
+    from unittest.mock import MagicMock, patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with app.app_context():
+        t0 = ts.utc(2026, 12, 25, 0, 0)
+        t1 = t0 + 0.02
+        t2 = t0 + 0.05
+        t3 = t0 + 0.08
+        # (desc, asc) → pulado; (asc, desc) → passe completo.
+        crossings = [(t1, False), (t2, True), (t3, False)]
+        with patch.object(tonight, "get_iss", return_value=object()):
+            with patch.object(tonight, "earth", MagicMock()):
+                with patch.object(tonight, "_crossings", return_value=crossings):
+                    passes = tonight._build_iss_passes(_FakeObserver(45.0), t0, t0 + 0.1, UTC)
+    assert len(passes) == 1
+    p = passes[0]
+    assert p["max_alt"] == 45.0
+    # O observador simulado devolve azimute 0° → "N → N".
+    assert p["direction"] == "N → N"
+    assert p["duration_min"] >= 0
+
+
+def test_build_iss_passes_amostragem_com_falha_usa_valores_neutros(app):
+    """Se a amostragem do pico rebentar, o passe fica com 0.0 e '—'."""
+    from unittest.mock import MagicMock, patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with app.app_context():
+        t0 = ts.utc(2026, 12, 25, 0, 0)
+        crossings = [(t0 + 0.02, True), (t0 + 0.05, False)]
+        with patch.object(tonight, "get_iss", return_value=object()):
+            with patch.object(tonight, "earth", MagicMock()):
+                with patch.object(tonight, "_crossings", return_value=crossings):
+                    passes = tonight._build_iss_passes(
+                        _FakeObserver(raise_on_observe=True), t0, t0 + 0.1, UTC
+                    )
+    assert len(passes) == 1
+    assert passes[0]["max_alt"] == 0.0
+    assert passes[0]["direction"] == "—"
+    assert passes[0]["max_magnitude"] is None
+
+
+# -- _verdict (ramos em falta) -------------------------------------------------------
+
+
+def test_verdict_sem_dados_meteorologicos_e_amarelo():
+    from app.tonight.service import _verdict
+
+    dark = {"start": "a", "end": "b", "hours": 8.0}
+    verdict = _verdict(dark, {"avg_clouds": None}, {"illumination": None, "up_during_dark": False})
+    assert verdict["level"] == "yellow"
+
+
+def test_verdict_nuvens_intermitentes_e_amarelo():
+    from app.tonight.service import _verdict
+
+    dark = {"start": "a", "end": "b", "hours": 8.0}
+    verdict = _verdict(dark, {"avg_clouds": 40}, {"illumination": None, "up_during_dark": False})
+    assert verdict["level"] == "yellow"
+
+
+def test_verdict_lua_cheia_abaixo_do_horizonte():
+    from app.tonight.service import _verdict
+
+    dark = {"start": "a", "end": "b", "hours": 8.0}
+    verdict = _verdict(dark, {"avg_clouds": 10}, {"illumination": 95, "up_during_dark": False})
+    assert verdict["level"] == "green"
+    assert any("abaixo do horizonte" in r for r in verdict["reasons"])
+
+
+# -- build_tonight ------------------------------------------------------------------
+
+
+def _patch_tonight_deps(monkeypatch, dark=None, targets=None, photographed=None):
+    """Substitui as dependências pesadas de ``build_tonight`` por dublês."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    stack = []
+    stack.append(patch.object(tonight, "_observer", lambda *a, **k: _FakeObserver()))
+    stack.append(
+        patch.object(
+            tonight,
+            "_solar_dark_window",
+            return_value=dark or {"start": None, "end": None, "hours": 0.0},
+        )
+    )
+    stack.append(
+        patch.object(tonight, "_sun_events", return_value={"sunrise": None, "sunset": None})
+    )
+    stack.append(patch.object(tonight, "_fetch_weather", return_value=None))
+    stack.append(
+        patch.object(
+            tonight,
+            "_moon_info",
+            return_value={
+                "phase_name": "—",
+                "illumination": None,
+                "age_days": None,
+                "rise": None,
+                "set": None,
+                "up_during_dark": False,
+            },
+        )
+    )
+    stack.append(patch.object(tonight, "_build_targets", return_value=targets or []))
+    stack.append(
+        patch.object(tonight, "_photographed_messier_names", return_value=photographed or set())
+    )
+    stack.append(patch.object(tonight, "_build_iss_passes", return_value=[]))
+    stack.append(patch.object(tonight, "_active_meteor_showers", return_value=[]))
+    for p in stack:
+        p.start()
+    return stack
+
+
+def test_build_tonight_cache_hit_devolve_sem_recalcular(monkeypatch):
+    """Um resultado em cache válido é devolvido directamente."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    cached = {"version": 1, "generated_at": "x"}
+    with patch.object(tonight.ExternalCacheService, "get", return_value=cached):
+        with patch.object(tonight, "_observer", side_effect=AssertionError("não deve correr")):
+            result = tonight.build_tonight(38.7, -9.1, "Lisboa")
+    assert result is cached
+
+
+def test_build_tonight_cache_corrompido_recalcula(monkeypatch):
+    """Cache com versão errada é ignorada e o painel é reconstruído."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    with patch.object(tonight.ExternalCacheService, "get", return_value={"version": 0}):
+        stack = _patch_tonight_deps(monkeypatch)
+        with patch.object(tonight.ExternalCacheService, "set") as mock_set:
+            result = tonight.build_tonight(38.7, -9.1, "Lisboa")
+        for p in stack:
+            p.stop()
+    assert result["version"] == 1
+    mock_set.assert_called_once()
+
+
+def test_build_tonight_falha_no_cache_nao_e_fatal(monkeypatch):
+    """``ExternalCacheService.get`` a rebentar → reconstrução normal."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    with patch.object(tonight.ExternalCacheService, "get", side_effect=RuntimeError("BD")):
+        stack = _patch_tonight_deps(monkeypatch)
+        with patch.object(tonight.ExternalCacheService, "set"):
+            result = tonight.build_tonight(38.7, -9.1, "Lisboa")
+        for p in stack:
+            p.stop()
+    assert result["version"] == 1
+
+
+def test_build_tonight_countdown_e_fotografados(app, monkeypatch):
+    """Janela futura gera countdown; alvo fotografado fica marcado."""
+    from datetime import timedelta
+    from unittest.mock import MagicMock, patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with app.app_context():
+        t_fixed = ts.utc(2026, 12, 25, 12, 0)
+        fake_ts = MagicMock()
+        fake_ts.utc.return_value = t_fixed
+        t_dark = t_fixed + timedelta(hours=2)
+        dark = {"start": t_dark, "end": t_dark + timedelta(hours=6), "hours": 6.0}
+        stack = _patch_tonight_deps(
+            monkeypatch,
+            dark=dark,
+            targets=[{"name": "M31", "photographed": False}],
+            photographed={"M31"},
+        )
+        with patch.object(tonight, "ts", fake_ts):
+            with patch.object(tonight.ExternalCacheService, "set"):
+                result = tonight.build_tonight(38.7, -9.1, "Lisboa")
+        for p in stack:
+            p.stop()
+    assert result["dark"]["countdown_minutes"] == 120
+    assert result["targets"][0]["photographed"] is True
+    assert result["messier_progress"]["photographed"] == 1
+
+
+def test_build_tonight_ephemeris_indisponivel_relativa(app, monkeypatch):
+    """``EphemerisDataUnavailable`` propaga-se (o caller decide o retry).
+
+    A classe é importada de ``app.tonight.service`` (a referência ligada no
+    import) porque outros testes recarregam ``app.ephemeris.service`` com
+    ``importlib.reload``, criando um objeto de classe distinto.
+    """
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+    from app.tonight.service import EphemerisDataUnavailable
+
+    with patch.object(tonight, "_observer", side_effect=EphemerisDataUnavailable("sem kernel")):
+        with pytest.raises(EphemerisDataUnavailable):
+            tonight.build_tonight(38.7, -9.1, "Lisboa")
+
+
+def test_build_tonight_falha_inesperada_relativa(app, monkeypatch):
+    """Outras exceções também propagam (log + raise)."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    with patch.object(tonight, "_observer", side_effect=RuntimeError("falha")):
+        with pytest.raises(RuntimeError):
+            tonight.build_tonight(38.7, -9.1, "Lisboa")
+
+
+def test_build_tonight_falha_ao_guardar_cache_nao_e_fatal(monkeypatch):
+    """O resultado é devolvido mesmo se o ``set`` do cache falhar."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    stack = _patch_tonight_deps(monkeypatch)
+    with patch.object(tonight.ExternalCacheService, "set", side_effect=RuntimeError("BD")):
+        result = tonight.build_tonight(38.7, -9.1, "Lisboa")
+    for p in stack:
+        p.stop()
+    assert result["version"] == 1
+
+
+# -- ramos remanescentes -----------------------------------------------------------
+
+
+def test_solar_dark_window_descida_e_nascer_posteriores(app):
+    """Não escuro no início, desce aos −18° e volta a nascer: janela completa."""
+    from datetime import UTC, datetime
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with patch.object(tonight, "planets", {"sun": object()}):
+        with patch.object(tonight, "_altitude_of", return_value=5.0):
+            with patch.object(tonight, "find_discrete") as fd:
+                with app.app_context():
+                    t_down = ts.utc(2026, 12, 25, 20, 0)
+                    t_up = ts.utc(2026, 12, 26, 7, 30)
+                    fd.return_value = ([t_down, t_up], [False, True])
+                    dark = tonight._solar_dark_window(
+                        object(), datetime(2026, 12, 25, 12, 0, tzinfo=UTC), UTC
+                    )
+    assert dark["start"] is not None and dark["end"] is not None
+    assert dark["hours"] > 0.0
+
+
+def test_build_weather_summary_hora_com_texto_invalido():
+    """Uma hora irconvertível é saltada sem rebentar o resumo."""
+    from datetime import timedelta
+
+    from app.tonight.service import _build_weather_summary
+
+    now = datetime.now(UTC)
+    valido = (now + timedelta(hours=1)).strftime("%Y-%m-%dT%H:00")
+    weather = {
+        "hourly": {
+            "time": ["não-é-uma-hora", valido],
+            "cloud_cover": [10, 20],
+            "temperature_2m": [5, 6],
+            "relative_humidity_2m": [50, 50],
+            "wind_speed_10m": [3, 3],
+        }
+    }
+    summary = _build_weather_summary(weather, UTC)
+    assert len(summary["hourly"]) == 1
+
+
+def test_build_targets_com_objetos_da_bd(app):
+    """Objetos do catálogo da BD entram na lista com magnitude/tamanho."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+    from app import db
+    from app.ephemeris.service import ts
+    from app.models import CelestialObject
+
+    with app.app_context():
+        obj = CelestialObject(name="NGC 7000", ra=320.0, dec=30.0, magnitude=4.0, size_arcmin=120)
+        db.session.add(obj)
+        db.session.commit()
+        with patch.object(tonight, "planets", None):  # sem kernel → só a BD
+            with patch.object(tonight, "ts", ts):
+                with patch.object(tonight, "_sample_target_curve") as curve:
+                    curve.return_value = (40.0, None, [])
+                    targets = tonight._build_targets(_FakeObserver(), None, None, UTC)
+    assert len(targets) == 1
+    t = targets[0]
+    assert t["name"] == "NGC 7000"
+    assert t["magnitude"] == 4.0
+    assert t["size_arcmin"] == 120
+    assert t["is_planet"] is False
+    assert t["photographable"] is False  # 120' > campo do Seestar (90')
+
+
+def test_build_targets_corpo_com_falha_e_saltado(app):
+    """Um corpo cujas efemérides rebentam não derruba a construção da lista."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with patch.object(tonight, "PLANET_TARGETS", [("Sol", "sun")]):
+        with patch.object(tonight, "planets", {"sun": object()}):
+            with patch.object(tonight, "ts", ts):
+                with patch("app.models.CelestialObject.query") as q:
+                    q.all.return_value = []
+                    with patch.object(tonight, "messier_entries", return_value=[]):
+                        with app.app_context():
+                            targets = tonight._build_targets(
+                                _FakeObserver(raise_on_observe=True), None, None, UTC
+                            )
+    assert targets == []
