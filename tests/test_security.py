@@ -196,3 +196,68 @@ def test_is_safe_url_blocks_unsafe_schemes_and_localhost():
     assert _is_safe_url("file:///etc/passwd") is False
     assert _is_safe_url("ftp://1.1.1.1/") is False
     assert _is_safe_url("http://localhost/") is False
+
+
+# ---------------------------------------------------------------------------
+# SSRF: ramos defensivos do resolutor de nomes
+# ---------------------------------------------------------------------------
+
+
+def test_is_safe_url_sintaxe_ipv6_invalida_e_bloqueada():
+    """Uma sintaxe IPv6 malformada faz o urlparse rebentar; é rejeitada."""
+    assert _is_safe_url("http://[inválido") is False
+
+
+def test_is_safe_url_hostname_ausente_e_bloqueado():
+    """Uma URL sem anfitrião é rejeitada."""
+    assert _is_safe_url("http://") is False
+
+
+def test_is_safe_url_getaddrinfo_vazio_e_bloqueado(monkeypatch):
+    """Se a resolução não devolver resultados, o pedido é bloqueado."""
+    import socket
+
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: [])
+    assert _is_safe_url("http://example.com/") is False
+
+
+def test_is_safe_url_hostname_resolvido_para_privado_e_bloqueado(monkeypatch):
+    """Um nome que resolva para IP privado é bloqueado."""
+    import socket
+
+    infos = [(2, 1, 6, "", ("10.0.0.5", 0))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: infos)
+    assert _is_safe_url("http://example.com/") is False
+
+
+def test_is_safe_url_hostname_resolvido_para_publico_e_permitido(monkeypatch):
+    """Um nome que resolva para IP público é permitido."""
+    import socket
+
+    infos = [(2, 1, 6, "", ("93.184.216.34", 0))]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: infos)
+    assert _is_safe_url("http://example.com/") is True
+
+
+def test_is_safe_url_entradas_invalidas_do_getaddrinfo_sao_ignoradas(monkeypatch):
+    """Entradas malformadas (ValueError/IndexError) são ignoradas; o resto conta."""
+    import socket
+
+    infos = [
+        (2, 1, 6, "", ("não-é-um-ip", 0)),  # ValueError → ignorado
+        (2, 1, 6, "", ()),  # IndexError → ignorado
+        (2, 1, 6, "", ("93.184.216.34", 0)),  # público → permitido
+    ]
+    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **k: infos)
+    assert _is_safe_url("http://example.com/") is True
+
+
+def test_is_safe_url_erro_de_resolucao_e_bloqueado(monkeypatch):
+    """Uma falha de DNS (gaierror) bloqueia o pedido."""
+    import socket
+
+    def _falha(*args, **kwargs):
+        raise socket.gaierror("falha de resolução")
+
+    monkeypatch.setattr(socket, "getaddrinfo", _falha)
+    assert _is_safe_url("http://example.com/") is False

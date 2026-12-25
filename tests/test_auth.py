@@ -87,3 +87,158 @@ def test_login_and_logout(client, app):
     resp = client.get("/auth/logout", follow_redirects=True)
     assert resp.status_code == 200
     assert "login" in resp.request.path or b"Iniciar" in resp.data
+
+
+# ---------------------------------------------------------------------------
+# Ramos defensivos e de fronteira de app/auth/routes.py
+# ---------------------------------------------------------------------------
+
+
+def _criar_user(app, username="auth_user", password="ceu_estrelado"):
+    from app import db
+    from app.models import User
+
+    with app.app_context():
+        u = User(username=username, email=f"{username}@example.com")
+        u.set_password(password)
+        db.session.add(u)
+        db.session.commit()
+
+
+def test_is_safe_url_valida_esquemas_e_dominio(app):
+    """is_safe_url exige http/https, netloc presente e o mesmo domínio."""
+    from app.auth.routes import is_safe_url
+
+    with app.test_request_context("/"):
+        # Mesmo domínio (host_url é http://localhost/).
+        assert is_safe_url("http://localhost/next") is True
+        assert is_safe_url("https://localhost/next") is True
+        # Esquemas não permitidos.
+        assert is_safe_url("javascript:alert(1)") is False
+        assert is_safe_url("file:///etc/passwd") is False
+        # Sem netloc (caminho relativo ou esquema sem anfitrião).
+        assert is_safe_url("/next") is False
+        assert is_safe_url("http://") is False
+        assert is_safe_url("//evil.com/x") is False
+        # Domínio diferente.
+        assert is_safe_url("http://evil.com/x") is False
+
+
+def test_login_ja_autenticado_redireciona_para_dashboard(client, app):
+    """Um utilizador autenticado que abre /login é redirecionado para o dashboard."""
+    _criar_user(app)
+    client.post("/auth/login", data={"username": "auth_user", "password": "ceu_estrelado"})
+    resp = client.get("/auth/login", follow_redirects=False)
+    assert resp.status_code == 302
+    # O dashboard está mapeado na raiz ("/").
+    assert resp.headers["Location"] == "/"
+
+
+def test_register_ja_autenticado_redireciona_para_dashboard(client, app):
+    """Um utilizador autenticado que abre /register é redirecionado para o dashboard."""
+    _criar_user(app)
+    client.post("/auth/login", data={"username": "auth_user", "password": "ceu_estrelado"})
+    resp = client.get("/auth/register", follow_redirects=False)
+    assert resp.status_code == 302
+    assert resp.headers["Location"] == "/"
+
+
+def test_login_limite_por_ip_devolve_429(client, app):
+    """O limite global por IP bloqueia com 429 e cabeçalho Retry-After."""
+    app.config["AUTH_RATE_LIMIT_LOGIN"] = 1  # limite IP = 1 * 3 = 3 tentativas
+    # Cada pedido usa um username diferente para o limite por-utilizador não
+    # interferir; o limite IP conta todos os pedidos da mesma origem.
+    for i in range(3):
+        client.post("/auth/login", data={"username": f"user_ip_{i}", "password": "errada"})
+    resp = client.post("/auth/login", data={"username": "user_ip_3", "password": "errada"})
+    assert resp.status_code == 429
+    assert "Retry-After" in resp.headers
+    assert (
+        "Demasiadas tentativas" in resp.data.decode("utf-8", errors="replace")
+        or b"Demasiadas" in resp.data
+    )
+
+
+def test_login_next_inseguro_redireciona_para_dashboard(client, app):
+    """Um ``next`` de outro domínio é ignorado após login bem-sucedido."""
+    _criar_user(app)
+    resp = client.post(
+        "/auth/login?next=http://evil.com/phish",
+        data={"username": "auth_user", "password": "ceu_estrelado"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    assert "evil.com" not in resp.headers["Location"]
+
+
+def test_login_next_seguro_e_respeitado(client, app):
+    """Um ``next`` absoluto do mesmo domínio é usado após login bem-sucedido."""
+    _criar_user(app)
+    resp = client.post(
+        "/auth/login?next=http://localhost/observations",
+        data={"username": "auth_user", "password": "ceu_estrelado"},
+        follow_redirects=False,
+    )
+    assert resp.status_code == 302
+    assert resp.headers["Location"].endswith("/observations")
+
+
+def test_register_limite_devolve_429(client, app):
+    """O limite de registos por IP bloqueia com 429 e Retry-After."""
+    app.config["AUTH_RATE_LIMIT_REGISTER"] = 1
+    dados = {
+        "username": "reg_limite",
+        "email": "reg_limite@example.com",
+        "password": "AstroSegura123",
+    }
+    client.post("/auth/register", data=dados)
+    resp = client.post("/auth/register", data=dados)
+    assert resp.status_code == 429
+    assert "Retry-After" in resp.headers
+    assert b"Demasiadas" in resp.data
+
+
+def test_register_username_invalido_formato(client, app):
+    """Username demasiado curto ou com caracteres inválidos é rejeitado."""
+    resp = client.post(
+        "/auth/register",
+        data={"username": "ab", "email": "curto@example.com", "password": "AstroSegura123"},
+        follow_redirects=True,
+    )
+    assert b"Nome de utilizador inv\xc3\xa1lido" in resp.data or b"inv\xc3\xa1lido" in resp.data
+
+    resp = client.post(
+        "/auth/register",
+        data={
+            "username": "user name!",
+            "email": "espacos@example.com",
+            "password": "AstroSegura123",
+        },
+        follow_redirects=True,
+    )
+    assert b"Nome de utilizador inv\xc3\xa1lido" in resp.data or b"inv\xc3\xa1lido" in resp.data
+
+
+def test_login_limite_por_utilizador_devolve_429(client, app):
+    """O limite por (IP, utilizador) bloqueia repetições com o mesmo username."""
+    app.config["AUTH_RATE_LIMIT_LOGIN"] = 1  # por-utilizador = 1; por-IP = 3
+    client.post("/auth/login", data={"username": "rep_user", "password": "errada"})
+    resp = client.post("/auth/login", data={"username": "rep_user", "password": "errada"})
+    assert resp.status_code == 429
+    assert "Retry-After" in resp.headers
+    assert b"Demasiadas" in resp.data
+
+
+def test_register_palavra_passe_fraca_devolve_erros(client, app):
+    """Uma palavra-passe fraca devolve os erros da política sem criar conta."""
+    resp = client.post(
+        "/auth/register",
+        data={"username": "valido_user", "email": "valido@example.com", "password": "12345"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert b"palavra-passe" in resp.data
+    from app.models import User
+
+    with app.app_context():
+        assert User.query.filter_by(username="valido_user").first() is None
