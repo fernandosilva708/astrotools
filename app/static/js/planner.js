@@ -40,6 +40,12 @@
             myChart.destroy();
         }
 
+        // Cores de texto/grelha conforme o tema activo (R2-8): os predefinidos
+        // do Chart.js (cinzenta escura) teriam baixo contraste no cartão escuro.
+        const dark = document.documentElement.getAttribute("data-theme") === "dark";
+        const textColor = dark ? "#e7eaf0" : "#373a47";
+        const gridColor = dark ? "rgba(231, 234, 240, 0.14)" : "rgba(55, 58, 71, 0.14)";
+
         myChart = new Chart(ctx, {
             type: "line",
             data: {
@@ -57,10 +63,17 @@
             },
             options: {
                 scales: {
+                    x: {
+                        ticks: { color: textColor },
+                        grid: { color: gridColor },
+                        title: { display: true, text: t("eph_time"), color: textColor },
+                    },
                     y: {
                         beginAtZero: true,
                         max: 90,
-                        title: { display: true, text: t("planner_chart_degrees") },
+                        ticks: { color: textColor },
+                        grid: { color: gridColor },
+                        title: { display: true, text: t("planner_chart_degrees"), color: textColor },
                     },
                 },
             },
