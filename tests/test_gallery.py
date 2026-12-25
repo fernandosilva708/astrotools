@@ -1120,6 +1120,134 @@ def test_gallery_index_details_link_carries_filters(client, app):
     assert "solved=yes" in body
 
 
+def test_gallery_index_sort_captured(client, app):
+    """``?sort=captured`` ordena pela data de captura; por omissão, pelo upload."""
+    user_id = create_user(app, "sort_cap", "sort_cap@example.com")
+    base = datetime(2026, 12, 20, 20, 0, 0)
+    with app.app_context():
+        # Upload em ordem crescente (A→C) mas capturas em ordem inversa
+        # (A mais recente, C mais antiga): as duas ordenações divergem.
+        rows = [
+            GalleryImage(
+                filename="s_a.jpg",
+                title="A",
+                filepath="uploads/s_a.jpg",
+                created_at=base.replace(hour=20),
+                captured_at=base.replace(hour=23),
+                user_id=user_id,
+            ),
+            GalleryImage(
+                filename="s_b.jpg",
+                title="B",
+                filepath="uploads/s_b.jpg",
+                created_at=base.replace(hour=21),
+                captured_at=base.replace(hour=22),
+                user_id=user_id,
+            ),
+            GalleryImage(
+                filename="s_c.jpg",
+                title="C",
+                filepath="uploads/s_c.jpg",
+                created_at=base.replace(hour=22),
+                captured_at=base.replace(hour=21),
+                user_id=user_id,
+            ),
+        ]
+        db.session.add_all(rows)
+        db.session.commit()
+        ids = [r.id for r in rows]  # ids[0]=A, ids[1]=B, ids[2]=C
+
+    client.post("/auth/login", data={"username": "sort_cap", "password": "password123"})
+
+    # Por omissão (upload descendente): C, B, A.
+    default_body = client.get("/gallery/").data.decode()
+    assert default_body.index(f"/gallery/details/{ids[2]}") < default_body.index(
+        f"/gallery/details/{ids[0]}"
+    )
+
+    # Com sort=captured: A (captura 23h), B (22h), C (21h).
+    captured_body = client.get("/gallery/?sort=captured").data.decode()
+    assert captured_body.index(f"/gallery/details/{ids[0]}") < captured_body.index(
+        f"/gallery/details/{ids[2]}"
+    )
+    # O select reflecte a ordenação activa.
+    assert 'name="sort"' in captured_body
+    assert 'value="captured" selected' in captured_body
+
+    # Valor inválido é ignorado (degradação para a ordenação por omissão).
+    invalid_body = client.get("/gallery/?sort=inventado").data.decode()
+    assert 'value="captured" selected' not in invalid_body
+
+
+def test_gallery_sort_captured_coalesce_fallback(client, app):
+    """Imagens sem data de captura caem na data de upload (coalesce)."""
+    user_id = create_user(app, "sort_coal", "sort_coal@example.com")
+    base = datetime(2026, 12, 20, 20, 0, 0)
+    with app.app_context():
+        rows = [
+            # Sem captured_at: a chave é o created_at (20h).
+            GalleryImage(
+                filename="c_a.jpg",
+                title="A",
+                filepath="uploads/c_a.jpg",
+                created_at=base.replace(hour=20),
+                user_id=user_id,
+            ),
+            # Com captured_at mais recente que o upload de A.
+            GalleryImage(
+                filename="c_b.jpg",
+                title="B",
+                filepath="uploads/c_b.jpg",
+                created_at=base.replace(hour=21),
+                captured_at=base.replace(hour=23),
+                user_id=user_id,
+            ),
+        ]
+        db.session.add_all(rows)
+        db.session.commit()
+        ids = [r.id for r in rows]  # ids[0]=A, ids[1]=B
+
+    client.post("/auth/login", data={"username": "sort_coal", "password": "password123"})
+    body = client.get("/gallery/?sort=captured").data.decode()
+    # B (captura 23h) antes de A (chave = upload 20h).
+    assert body.index(f"/gallery/details/{ids[1]}") < body.index(f"/gallery/details/{ids[0]}")
+
+
+def test_gallery_nav_respects_sort_captured(client, app):
+    """A navegação anterior/seguinte na página de detalhes respeita sort=captured."""
+    user_id = create_user(app, "sort_nav", "sort_nav@example.com")
+    base = datetime(2026, 12, 20, 20, 0, 0)
+    with app.app_context():
+        rows = [
+            GalleryImage(
+                filename="n_a.jpg",
+                title="A",
+                filepath="uploads/n_a.jpg",
+                created_at=base.replace(hour=20),
+                captured_at=base.replace(hour=23),
+                user_id=user_id,
+            ),
+            GalleryImage(
+                filename="n_b.jpg",
+                title="B",
+                filepath="uploads/n_b.jpg",
+                created_at=base.replace(hour=21),
+                captured_at=base.replace(hour=21),
+                user_id=user_id,
+            ),
+        ]
+        db.session.add_all(rows)
+        db.session.commit()
+        ids = [r.id for r in rows]  # ids[0]=A (captura 23h), ids[1]=B (21h)
+
+    client.post("/auth/login", data={"username": "sort_nav", "password": "password123"})
+    # Com sort=captured a lista é A, B: em B, "anterior" é A.
+    body = client.get(f"/gallery/details/{ids[1]}?sort=captured").data.decode()
+    assert f"/gallery/details/{ids[0]}" in body
+    # O filtro sort=captured viaja no link "Voltar à Galeria".
+    assert "sort=captured" in body
+
+
 def test_gallery_unlink_desassocia_imagem(client, app):
     """A rota /unlink/<id> desassocia a imagem própria; de outro utilizador → 403."""
     from app.models import Observation

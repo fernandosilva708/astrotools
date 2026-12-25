@@ -16,6 +16,7 @@ from flask import (
     url_for,
 )
 from flask_login import current_user, login_required
+from sqlalchemy import func
 from werkzeug.utils import secure_filename
 
 from app import db, get_runtime_config
@@ -171,13 +172,31 @@ def _parse_gallery_filters(args) -> dict:
         obs_filter = int(obs_raw) if obs_raw not in ("", None) else None
     except (TypeError, ValueError):
         obs_filter = None
+    # Ordenação: por omissão a mais recente primeiro (data de upload); o valor
+    # "captured" ordena pela data de captura (com recorreção à de upload).
+    sort = (args.get("sort") or "").strip()
+    if sort != "captured":
+        sort = ""
     return {
         "q": (args.get("q") or "").strip(),
         "solved": (args.get("solved") or "").strip(),
         "backup": (args.get("backup") or "").strip(),
         "target": (args.get("target") or "").strip(),
         "obs": obs_filter,
+        "sort": sort,
     }
+
+
+def _gallery_order_key(filters: dict):
+    """Expressão SQL da chave de ordenação da galeria (ambos descendentes).
+
+    ``captured`` usa ``coalesce(captured_at, created_at)`` para que as imagens
+    sem data de captura (importações antigas) caiam na data de upload, mantendo
+    a ordem total e a coerência com a navegação anterior/seguinte.
+    """
+    if filters.get("sort") == "captured":
+        return func.coalesce(GalleryImage.captured_at, GalleryImage.created_at)
+    return GalleryImage.created_at
 
 
 def _apply_gallery_filters(base_query, filters: dict):
@@ -216,42 +235,44 @@ def _apply_gallery_filters(base_query, filters: dict):
 def _gallery_nav_context(image: GalleryImage, filters: dict):
     """Calcula a imagem anterior e seguinte à ``image`` dentro dos filtros.
 
-    A ordem é a mesma do índice (``created_at`` descendente, com o ``id`` como
-    desempate estável). Devolve ``(prev, next)`` — cada um é uma
-    ``GalleryImage`` ou ``None`` nos extremos. As consultas são limitadas a
-    uma linha, pelo custo é constante mesmo em galerias grandes.
+    A ordem é a mesma do índice (chave de ordenação descendente — ``created_at``
+    ou ``coalesce(captured_at, created_at)`` — com o ``id`` como desempate
+    estável). Devolve ``(prev, next)`` — cada um é uma ``GalleryImage`` ou
+    ``None`` nos extremos. As consultas são limitadas a uma linha, pelo custo é
+    constante mesmo em galerias grandes.
     """
     base = _apply_gallery_filters(GalleryImage.query.filter_by(user_id=image.user_id), filters)
+    key = _gallery_order_key(filters)
+    # Valor da chave na imagem actual (coalesce reflectido em Python: sem data
+    # de captura a chave é a data de upload, igual ao SQL).
+    if filters.get("sort") == "captured":
+        image_key = image.captured_at or image.created_at
+    else:
+        image_key = image.created_at
     # "Anterior" (nav_prev) = o vizinho mais recente na lista descendente:
-    # o menor par (created_at, id) estritamente maior que o actual.
+    # o menor par (chave, id) estritamente maior que o actual.
     # "Seguinte" (nav_next) = o vizinho mais antigo: o maior par
     # estritamente menor. O desempate por id torna a ordem total e coerente
-    # com o índice (created_at desc).
+    # com o índice.
     prev = (
         base.filter(
             db.or_(
-                GalleryImage.created_at > image.created_at,
-                db.and_(
-                    GalleryImage.created_at == image.created_at,
-                    GalleryImage.id > image.id,
-                ),
+                key > image_key,
+                db.and_(key == image_key, GalleryImage.id > image.id),
             )
         )
-        .order_by(GalleryImage.created_at.asc(), GalleryImage.id.asc())
+        .order_by(key.asc(), GalleryImage.id.asc())
         .limit(1)
         .first()
     )
     next_img = (
         base.filter(
             db.or_(
-                GalleryImage.created_at < image.created_at,
-                db.and_(
-                    GalleryImage.created_at == image.created_at,
-                    GalleryImage.id < image.id,
-                ),
+                key < image_key,
+                db.and_(key == image_key, GalleryImage.id < image.id),
             )
         )
-        .order_by(GalleryImage.created_at.desc(), GalleryImage.id.desc())
+        .order_by(key.desc(), GalleryImage.id.desc())
         .limit(1)
         .first()
     )
@@ -344,11 +365,14 @@ def index():
     backup_filter = filters["backup"]
     target_filter = filters["target"]
     obs_filter = filters["obs"]
+    sort_filter = filters["sort"]
     per_page = 12
 
+    # Ordem descendente com desempate por id (ordem total estável, coerente
+    # com a navegação anterior/seguinte da página de detalhes).
     base_query = _apply_gallery_filters(
         GalleryImage.query.filter_by(user_id=current_user.id), filters
-    ).order_by(GalleryImage.created_at.desc())
+    ).order_by(_gallery_order_key(filters).desc(), GalleryImage.id.desc())
 
     pagination = base_query.paginate(page=page, per_page=per_page, error_out=False)
     images = pagination.items
@@ -384,6 +408,7 @@ def index():
         backup_filter=backup_filter,
         target_filter=target_filter,
         obs_filter=obs_filter,
+        sort_filter=sort_filter,
         targets=targets,
         observations=observations,
         ingest_status=get_ingest_status(),
