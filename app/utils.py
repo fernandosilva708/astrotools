@@ -219,8 +219,16 @@ def flash_i18n(key: str, fallback: str, category: str = "info", **variables: obj
     apresenta a ``fallback`` como texto visível (segurança sem JS) e o motor
     i18n do cliente substitui o conteúdo pela tradução de ``key`` quando o JS
     está ativo. As ``variables`` são interpoladas nos marcadores ``{nome}``
-    do valor traduzido (ex.: ``t("chave", {nome: ...})``).
+    do valor traduzido (ex.: ``t("chave", {nome: ...})``) e também na própria
+    ``fallback`` (formatação segura: sem marcadores ou com chaves literais não
+    interpoláveis a fallback é apresentada tal qual).
     """
+    if variables:
+        try:
+            fallback = fallback.format(**variables)
+        except (KeyError, IndexError, ValueError):
+            # Fallback com chaves literais (ex.: JSON) — mantém-se sem interpolar.
+            pass
     # O stub do Flask tipa message como str, mas o runtime aceita qualquer
     # payload serializável na sessão (o dicionário é convertido para JSON).
     flash(cast(Any, {"key": key, "vars": variables, "fallback": fallback}), category)

@@ -46,6 +46,7 @@ from app.seestar_wifi import (
     SeestarWifiClient,
 )
 from app.utils import (
+    flash_i18n,
     get_gallery_upload_dir,
     get_min_free_gb,
     resolve_project_path,
@@ -661,19 +662,26 @@ def run_backup():
     path = get_runtime_config("RCLONE_PATH", "") or ""
 
     if not remote or not path:
-        flash("RCLONE_REMOTE e RCLONE_PATH devem estar definidos nas configurações.", "danger")
+        flash_i18n(
+            "backup_rclone_not_configured",
+            "RCLONE_REMOTE e RCLONE_PATH devem estar definidos nas configurações.",
+            "danger",
+        )
         return redirect(url_for("backup.index"))
 
     try:
         remote = validate_path_text(remote, "Remote do rclone")
         path = validate_directory_setting(path, "Caminho do rclone")
     except ValueError as exc:
+        # Mensagem de validação dinâmica (caminho/remote inválido) — mantida em PT.
         flash(str(exc), "danger")
         return redirect(url_for("backup.index"))
 
     # Verificação otimista; o lock atómico definitivo é adquirido em run_phase_b.
     if get_backup_status().get("running"):
-        flash("Já existe uma cópia de segurança em curso.", "warning")
+        flash_i18n(
+            "backup_already_running", "Já existe uma cópia de segurança em curso.", "warning"
+        )
         return redirect(url_for("backup.index"))
 
     thread = threading.Thread(
@@ -683,7 +691,7 @@ def run_backup():
     thread.daemon = True
     thread.start()
 
-    flash("Cópia de segurança iniciada em segundo plano.", "info")
+    flash_i18n("backup_started", "Cópia de segurança iniciada em segundo plano.", "info")
     return redirect(url_for("backup.index"))
 
 
@@ -699,7 +707,11 @@ def run_seestar_usb():
         initial_result="A detetar telescópio...",
     )
     if job is None:
-        flash("Já existe uma transferência do Seestar em curso.", "warning")
+        flash_i18n(
+            "backup_seestar_usb_in_progress",
+            "Já existe uma transferência do Seestar em curso.",
+            "warning",
+        )
         return redirect(url_for("backup.index"))
 
     thread = threading.Thread(
@@ -708,7 +720,11 @@ def run_seestar_usb():
     thread.daemon = True
     thread.start()
 
-    flash("Ligação e transferência do Seestar USB iniciada em segundo plano.", "info")
+    flash_i18n(
+        "backup_seestar_usb_started",
+        "Ligação e transferência do Seestar USB iniciada em segundo plano.",
+        "info",
+    )
     return redirect(url_for("backup.index"))
 
 
@@ -719,7 +735,8 @@ def run_seestar_wifi():
     """Inicia a importação WiFi do Seestar com lock atómico persistente."""
     host = get_runtime_config("SEESTAR_HOST", "") or ""
     if not host:
-        flash(
+        flash_i18n(
+            "backup_seestar_host_not_configured",
             "O endereço do Seestar (SEESTAR_HOST) não está configurado nas configurações.",
             "danger",
         )
@@ -732,7 +749,11 @@ def run_seestar_wifi():
         initial_result="A ligar ao Seestar...",
     )
     if job is None:
-        flash("Já existe uma importação WiFi do Seestar em curso.", "warning")
+        flash_i18n(
+            "backup_seestar_wifi_in_progress",
+            "Já existe uma importação WiFi do Seestar em curso.",
+            "warning",
+        )
         return redirect(url_for("backup.index"))
 
     thread = threading.Thread(
@@ -741,7 +762,11 @@ def run_seestar_wifi():
     thread.daemon = True
     thread.start()
 
-    flash("Importação WiFi do Seestar iniciada em segundo plano.", "info")
+    flash_i18n(
+        "backup_seestar_wifi_started",
+        "Importação WiFi do Seestar iniciada em segundo plano.",
+        "info",
+    )
     return redirect(url_for("backup.index"))
 
 

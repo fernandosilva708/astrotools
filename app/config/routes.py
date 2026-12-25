@@ -29,9 +29,9 @@ from app.astrometry.services import (
 )
 from app.decorators import admin_required
 from app.models import CelestialObject, Location, SystemSetting, User
-from app.security import validate_password_policy
+from app.security import password_policy_message, validate_password_policy_items
 from app.timezone_utils import validate_timezone_name
-from app.utils import validate_directory_setting, validate_path_text
+from app.utils import flash_i18n, validate_directory_setting, validate_path_text
 
 config_bp = Blueprint("config", __name__)
 
@@ -155,7 +155,11 @@ def index():
         if action == "remove_astrometry_key":
             current_user.astrometry_api_key = None
             db.session.commit()
-            flash("Chave da API do Astrometry.net removida com sucesso.", "success")
+            flash_i18n(
+                "config_astrometry_key_removed",
+                "Chave da API do Astrometry.net removida com sucesso.",
+                "success",
+            )
             return redirect(url_for("config.index"))
 
         if action == "set_default_location":
@@ -165,7 +169,12 @@ def index():
                 abort(403)
             current_user.default_location_id = loc.id
             db.session.commit()
-            flash(f"Localização predefinida alterada para {loc.name}.", "success")
+            flash_i18n(
+                "config_default_location_changed",
+                "Localização predefinida alterada para {name}.",
+                "success",
+                name=loc.name,
+            )
             return redirect(url_for("config.index"))
 
         if action == "delete_location":
@@ -177,7 +186,7 @@ def index():
                 current_user.default_location_id = None
             db.session.delete(loc)
             db.session.commit()
-            flash("Localização eliminada com sucesso.", "success")
+            flash_i18n("config_location_deleted", "Localização eliminada com sucesso.", "success")
             return redirect(url_for("config.index"))
 
         global_updates: dict[str, str | None] = {}
@@ -218,6 +227,7 @@ def index():
                 }
 
         if validation_errors:
+            # Lista dinâmica de validação (coordenadas, fuso, caminhos) — mantida em PT.
             for message in validation_errors:
                 flash(message, "danger")
             return redirect(url_for("config.index"))
@@ -232,28 +242,33 @@ def index():
             or len(new_username) > 64
             or not re.match(r"^[a-zA-Z0-9_.-]+$", new_username)
         ):
-            flash(
+            flash_i18n(
+                "auth_username_invalid",
                 "Nome de utilizador inválido (use 3 a 64 caracteres alfanuméricos, '.', '_' ou '-').",
                 "danger",
             )
             return redirect(url_for("config.index"))
 
         if not re.match(r"^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,}$", new_email):
-            flash("Endereço de e-mail inválido.", "danger")
+            flash_i18n("auth_email_invalid", "Endereço de e-mail inválido.", "danger")
             return redirect(url_for("config.index"))
 
         if (
             new_username != current_user.username
             and User.query.filter(User.username == new_username, User.id != current_user.id).first()
         ):
-            flash("Nome de utilizador já em uso.", "danger")
+            flash_i18n("auth_username_taken", "Nome de utilizador já em uso.", "danger")
             return redirect(url_for("config.index"))
 
         if (
             new_email != current_user.email
             and User.query.filter(User.email == new_email, User.id != current_user.id).first()
         ):
-            flash("E-mail já registado noutro perfil.", "danger")
+            flash_i18n(
+                "config_email_registered_other",
+                "E-mail já registado noutro perfil.",
+                "danger",
+            )
             return redirect(url_for("config.index"))
 
         telescopius_url = request.form.get(
@@ -262,7 +277,11 @@ def index():
         if telescopius_url:
             parsed_tele = urlsplit(telescopius_url)
             if parsed_tele.scheme not in {"http", "https"} or not parsed_tele.netloc:
-                flash("URL do Telescopius inválido. Utilize http:// ou https://.", "danger")
+                flash_i18n(
+                    "config_telescopius_url_invalid",
+                    "URL do Telescopius inválido. Utilize http:// ou https://.",
+                    "danger",
+                )
                 return redirect(url_for("config.index"))
 
         current_user.username = new_username
@@ -274,7 +293,8 @@ def index():
             safe_name = f"user_{current_user.id}_{secure_filename(avatar_file.filename)}"
             ext = Path(safe_name).suffix.lower()
             if ext not in ALLOWED_AVATAR_EXTENSIONS:
-                flash(
+                flash_i18n(
+                    "config_avatar_invalid_format",
                     "Formato de avatar inválido. Formatos suportados: PNG, JPG, GIF, WebP.",
                     "warning",
                 )
@@ -300,17 +320,18 @@ def index():
         if new_password:
             current_password = request.form.get("current_password")
             if not current_password or not current_user.check_password(current_password):
-                flash(
+                flash_i18n(
+                    "config_current_password_wrong",
                     "A palavra-passe atual está incorreta. As alterações não foram gravadas.",
                     "danger",
                 )
                 return redirect(url_for("config.index"))
-            pw_errors = validate_password_policy(
+            pw_violations = validate_password_policy_items(
                 new_password, username=new_username, email=new_email
             )
-            if pw_errors:
-                for err in pw_errors:
-                    flash(err, "danger")
+            if pw_violations:
+                for key, params in pw_violations:
+                    flash_i18n(key, password_policy_message(key, params), "danger", **params)
                 return redirect(url_for("config.index"))
             current_user.set_password(new_password)
 
@@ -334,7 +355,7 @@ def index():
             current_user.default_location_id = new_loc.id
 
         db.session.commit()
-        flash("Configurações atualizadas com sucesso.", "success")
+        flash_i18n("config_updated", "Configurações atualizadas com sucesso.", "success")
         return redirect(url_for("config.index"))
 
     locations = Location.query.filter_by(user_id=current_user.id).all()
@@ -520,13 +541,19 @@ def catalog():
             deleted_name = obj.name
             db.session.delete(obj)
             db.session.commit()
-            flash(f"Alvo '{deleted_name}' removido do catálogo.", "success")
+            flash_i18n(
+                "config_catalog_target_deleted",
+                "Alvo '{name}' removido do catálogo.",
+                "success",
+                name=deleted_name,
+            )
             return redirect(url_for("config.catalog"))
 
         if action == "update":
             obj = CelestialObject.query.get_or_404(object_id)
             data, errors = _validate_catalog_form(obj)
             if errors or data is None:
+                # Lista dinâmica de validação do formulário — mantida em PT.
                 for message in errors:
                     flash(message, "danger")
                 # Mantém o formulário preenchido na vista de edição.
@@ -534,19 +561,30 @@ def catalog():
             for field, value in data.items():
                 setattr(obj, field, value)
             db.session.commit()
-            flash(f"Alvo '{obj.name}' atualizado no catálogo.", "success")
+            flash_i18n(
+                "config_catalog_target_updated",
+                "Alvo '{name}' atualizado no catálogo.",
+                "success",
+                name=obj.name,
+            )
             return redirect(url_for("config.catalog"))
 
         # create
         data, errors = _validate_catalog_form(None)
         if errors or data is None:
+            # Lista dinâmica de validação do formulário — mantida em PT.
             for message in errors:
                 flash(message, "danger")
             return redirect(url_for("config.catalog"))
 
         db.session.add(CelestialObject(**data))
         db.session.commit()
-        flash(f"Alvo '{data['name']}' criado no catálogo.", "success")
+        flash_i18n(
+            "config_catalog_target_created",
+            "Alvo '{name}' criado no catálogo.",
+            "success",
+            name=data["name"],
+        )
         return redirect(url_for("config.catalog"))
 
     # GET: lista com pesquisa opcional e pré-preenchimento para edição (?edit=<id>)

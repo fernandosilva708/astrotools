@@ -27,7 +27,7 @@ from app.gallery.ingest import (
 )
 from app.jobs import BackgroundJobService
 from app.models import GalleryImage, Observation, PlateSolveAttempt
-from app.utils import get_gallery_upload_dir, validate_directory_setting
+from app.utils import flash_i18n, get_gallery_upload_dir, validate_directory_setting
 
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".fits", ".fit", ".gif", ".webp"}
 
@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 gallery_bp = Blueprint("gallery", __name__)
 
 INGEST_JOB_KEY = "gallery_ingest"
+# Limite de imagens por lote de importação Seestar (mencionado na flash de confirmação).
+INGEST_BATCH_LIMIT = 50
 
 # Espelho em memória mantido para compatibilidade com testes de concorrência
 ingest_lock = threading.Lock()
@@ -58,7 +60,9 @@ def run_ingest_task(app_context, path, user_id):
         final_result = "Importação concluída."
         try:
             imported_ids: list[int] = []
-            final_count = ingest_seestar_folder(path, user_id, limit=50, collect_ids=imported_ids)
+            final_count = ingest_seestar_folder(
+                path, user_id, limit=INGEST_BATCH_LIMIT, collect_ids=imported_ids
+            )
             final_result = f"Sucesso: {final_count} imagens importadas."
             with ingest_lock:
                 ingest_status["last_count"] = final_count
@@ -155,7 +159,7 @@ def index():
         image_ids = request.form.getlist("image_ids")
 
         if not image_ids:
-            flash("Nenhuma imagem selecionada.", "warning")
+            flash_i18n("gallery_no_images_selected", "Nenhuma imagem selecionada.", "warning")
             return redirect(url_for("gallery.index"))
 
         if action == "delete":
@@ -165,7 +169,7 @@ def index():
                     _remove_image_file(image)
                     db.session.delete(image)
             db.session.commit()
-            flash("Imagens eliminadas.", "success")
+            flash_i18n("gallery_images_deleted", "Imagens eliminadas.", "success")
 
         elif action == "associate":
             obs_id = request.form.get("observation_id", type=int)
@@ -179,7 +183,9 @@ def index():
                 for img in images:
                     img.observation_id = obs.id
                 db.session.commit()
-                flash("Imagens associadas à observação.", "success")
+                flash_i18n(
+                    "gallery_images_associated", "Imagens associadas à observação.", "success"
+                )
 
         elif action == "update":
             # Edição de metadados em lote: apenas os campos preenchidos no
@@ -188,7 +194,11 @@ def index():
             target = request.form.get("target_name", "").strip()
             description = request.form.get("description", "").strip()
             if not (title or target or description):
-                flash("Nenhum campo de edição preenchido.", "warning")
+                flash_i18n(
+                    "gallery_no_edit_fields",
+                    "Nenhum campo de edição preenchido.",
+                    "warning",
+                )
                 return redirect(url_for("gallery.index"))
 
             images = GalleryImage.query.filter(
@@ -202,7 +212,12 @@ def index():
                 if description:
                     img.description = description
             db.session.commit()
-            flash(f"Metadados actualizados em {len(images)} imagem(ns).", "success")
+            flash_i18n(
+                "gallery_metadata_updated",
+                "Metadados actualizados em {count} imagem(ns).",
+                "success",
+                count=len(images),
+            )
 
         return redirect(url_for("gallery.index"))
 
@@ -292,13 +307,13 @@ def upload():
     if request.method == "POST":
         file = request.files.get("image")
         if not file or not file.filename:
-            flash("Nenhum ficheiro selecionado.", "warning")
+            flash_i18n("gallery_no_file_selected", "Nenhum ficheiro selecionado.", "warning")
             return redirect(request.url)
 
         safe_name = secure_filename(file.filename)
         ext = Path(safe_name).suffix.lower()
         if ext not in ALLOWED_EXTENSIONS:
-            flash("Extensão de ficheiro não permitida.", "danger")
+            flash_i18n("gallery_ext_not_allowed", "Extensão de ficheiro não permitida.", "danger")
             return redirect(request.url)
 
         filepath: Path | None = None
@@ -336,7 +351,7 @@ def upload():
         if current_app.config.get("AUTO_SOLVE_AFTER_INGEST", True):
             schedule_auto_solve(current_app, [image.id])
 
-        flash("Imagem carregada com sucesso.", "success")
+        flash_i18n("gallery_image_uploaded", "Imagem carregada com sucesso.", "success")
         return redirect(url_for("gallery.index"))
     return render_template("gallery/upload.html")
 
@@ -347,12 +362,17 @@ def ingest():
     """Inicia a importação em segundo plano de imagens de uma pasta Seestar."""
     seestar_path = get_runtime_config("SEESTAR_IMPORT_PATH", "") or ""
     if not seestar_path:
-        flash("O caminho de importação do Seestar não está configurado.", "danger")
+        flash_i18n(
+            "gallery_seestar_path_not_configured",
+            "O caminho de importação do Seestar não está configurado.",
+            "danger",
+        )
         return redirect(url_for("gallery.index"))
 
     try:
         seestar_path = validate_directory_setting(seestar_path, "Caminho de importação do Seestar")
     except ValueError as exc:
+        # Mensagem de validação dinâmica (caminho inválido) — mantida em PT.
         flash(str(exc), "danger")
         return redirect(url_for("gallery.index"))
 
@@ -363,7 +383,7 @@ def ingest():
         initial_result="A importar imagens...",
     )
     if job is None:
-        flash("Já existe uma importação em curso.", "warning")
+        flash_i18n("gallery_ingest_in_progress", "Já existe uma importação em curso.", "warning")
         return redirect(url_for("gallery.index"))
 
     with ingest_lock:
@@ -376,7 +396,12 @@ def ingest():
     thread.daemon = True
     thread.start()
 
-    flash("Importação de imagens iniciada em segundo plano (limite: 50 imagens).", "info")
+    flash_i18n(
+        "gallery_ingest_started",
+        "Importação de imagens iniciada em segundo plano (limite: {limit} imagens).",
+        "info",
+        limit=INGEST_BATCH_LIMIT,
+    )
     return redirect(url_for("gallery.index"))
 
 
@@ -393,7 +418,7 @@ def details(image_id):
         image.description = request.form.get("description", image.description)
         image.target_name = request.form.get("target_name", image.target_name)
         db.session.commit()
-        flash("Detalhes atualizados com sucesso.", "success")
+        flash_i18n("gallery_details_updated", "Detalhes atualizados com sucesso.", "success")
         return redirect(url_for("gallery.details", image_id=image.id))
 
     # Preencher retroativamente metadados técnicos em falta (importações antigas)
@@ -418,5 +443,5 @@ def delete(image_id):
     _remove_image_file(image)
     db.session.delete(image)
     db.session.commit()
-    flash("Imagem eliminada com sucesso.", "success")
+    flash_i18n("gallery_image_deleted", "Imagem eliminada com sucesso.", "success")
     return redirect(url_for("gallery.index"))
