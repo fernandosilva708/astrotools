@@ -205,3 +205,29 @@ def test_catalog_search(client, app):
     resp = client.get("/config/catalog?q=M42")
     assert b"<td>M42 Orion</td>" in resp.data
     assert b"<td>M31 Andromeda</td>" not in resp.data
+
+
+def test_catalog_contador_fora_do_span_traduzivel(client, app):
+    """O contador de alvos fica fora do span ``data-i18n`` (sobrevive à tradução).
+
+    O motor i18n do cliente substitui o primeiro nó de texto de um elemento
+    ``data-i18n`` pelo valor da chave; se o "(N)" estivesse dentro do span,
+    desaparecia ao trocar de idioma. O contador tem de ser renderizado como
+    irmão do span, não como seu conteúdo.
+    """
+    _create_user(app, "cat_count", is_admin=True)
+    client.post("/auth/login", data={"username": "cat_count", "password": "password123"})
+    with app.app_context():
+        db.session.add_all(
+            [
+                CelestialObject(name="ObjetoUm", ra=1.0, dec=2.0, category="Galáxia"),
+                CelestialObject(name="ObjetoDois", ra=3.0, dec=4.0, category="Nebulosa"),
+            ]
+        )
+        db.session.commit()
+
+    resp = client.get("/config/catalog")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    # O span traduzível contém apenas o rótulo; o contador é irmão.
+    assert '<span data-i18n="catalog_list_title">Alvos no Catálogo</span> (2)' in body

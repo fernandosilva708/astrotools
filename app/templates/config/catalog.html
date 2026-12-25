@@ -65,7 +65,9 @@
     </form>
 </article>
 
-<h3 data-i18n="catalog_list_title">Alvos no Catálogo ({{ objects|length }})</h3>
+{# O contador fica fora do span traduzível: o motor i18n substitui o primeiro #}
+{# nó de texto pelo valor da chave, o que apagaria o "(N)" se estivesse dentro. #}
+<h3><span data-i18n="catalog_list_title">Alvos no Catálogo</span> ({{ objects|length }})</h3>
 {% if objects %}
 <figure>
     <table>

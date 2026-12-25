@@ -445,3 +445,86 @@ def test_no_unused_translation_keys():
         "chaves de tradução mortas (definidas mas nunca usadas) — removê-las dos "
         f"5 locales ou ligar-lhes um consumidor: {dead}"
     )
+
+
+# Elementos void: não têm texto filho nem empilham na pilha de tags.
+_VOID_ELEMENTS = {
+    "area",
+    "base",
+    "br",
+    "col",
+    "embed",
+    "hr",
+    "img",
+    "input",
+    "link",
+    "meta",
+    "param",
+    "source",
+    "track",
+    "wbr",
+}
+
+
+class _I18nDynamicTextParser(HTMLParser):
+    """Deteção de conteúdo Jinja dentro de elementos com chave ``data-i18n`` simples.
+
+    O motor i18n do cliente (``app/static/js/i18n.js``) substitui o primeiro nó
+    de texto de um elemento ``data-i18n`` pelo valor da chave. Se a chave for
+    simples (não uma expressão Jinja) e o texto directo do elemento contiver
+    ``{{ ... }}``, essa parte dinâmica é apagada ao trocar de idioma — foi o
+    que aconteceu com o contador de alvos em ``config/catalog.html``
+    (``Alvos no Catálogo ({{ objects|length }})``), corrigido a 25/12/2026.
+    Conteúdo dinâmico legítimo vive fora do elemento traduzível (irmão) ou usa
+    ``data-i18n-vars`` com placeholders ``{nome}`` no valor da chave.
+    """
+
+    def __init__(self):
+        super().__init__(convert_charrefs=True)
+        self.offenders: list[str] = []
+        # Pilha de (tag, chave_i18n_simples_ou_None); o topo é o elemento dono
+        # do próximo bloco de texto.
+        self.stack: list[tuple[str, str | None]] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        attrd = dict(attrs)
+        key = attrd.get("data-i18n")
+        simple = key is not None and "{{" not in key and "{%" not in key
+        self.stack.append((tag, key if simple else None))
+
+    def handle_startendtag(self, tag: str, attrs) -> None:
+        # Elementos void/autofechados não têm texto filho.
+        pass
+
+    def handle_data(self, data: str) -> None:
+        if not self.stack:
+            return
+        _tag, key = self.stack[-1]
+        if key is not None and "{{" in data:
+            self.offenders.append(
+                f'linha {self.getpos()[0]}: <{_tag} data-i18n="{key}"> '
+                f"tem conteúdo Jinja no texto traduzível"
+            )
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in [t for t, _ in self.stack]:
+            while self.stack and self.stack.pop()[0] != tag:
+                pass
+
+
+def test_no_dynamic_content_in_simple_i18n_elements():
+    """Elementos com chave ``data-i18n`` simples não têm conteúdo Jinja no texto.
+
+    O motor i18n substitui o primeiro nó de texto pelo valor da chave; um
+    ``{{ ... }}`` nesse texto (ex.: um contador) desaparece na tradução. O
+    conteúdo dinâmico deve ser irmão do elemento traduzível ou usar
+    ``data-i18n-vars``. Guarda contra a regressão do contador do catálogo.
+    """
+    offenders: list[str] = []
+    for template in sorted(_TEMPLATES_DIR.rglob("*.html")):
+        parser = _I18nDynamicTextParser()
+        parser.feed(template.read_text(encoding="utf-8"))
+        parser.close()
+        for msg in parser.offenders:
+            offenders.append(f"{template.name}: {msg}")
+    assert not offenders, f"Conteúdo dinâmico em elementos data-i18n: {offenders}"
