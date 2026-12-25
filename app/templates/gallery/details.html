@@ -102,6 +102,11 @@
                     <p class="mb-0">
                         <a href="{{ url_for('observations.index') }}" data-i18n="obs_view_in_journal">ver no diário</a>
                     </p>
+                    {# Desassociar a imagem da observação (a imagem mantém-se na galeria). #}
+                    <form action="{{ url_for('gallery.unlink', image_id=image.id) }}" method="post" class="mt-sm">
+                        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                        <button type="submit" class="secondary outline btn-xs" data-i18n="gallery_unlink">Desassociar</button>
+                    </form>
                 </div>
                 {% else %}
                 <p class="mt-sm mb-0">

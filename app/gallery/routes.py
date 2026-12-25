@@ -603,3 +603,21 @@ def delete(image_id):
     db.session.commit()
     flash_i18n("gallery_image_deleted", "Imagem eliminada com sucesso.", "success")
     return redirect(url_for("gallery.index"))
+
+
+@gallery_bp.route("/unlink/<int:image_id>", methods=["POST"])
+@login_required
+def unlink(image_id):
+    """Desassocia uma imagem da observação do diário (mantém a imagem)."""
+    image = GalleryImage.query.get_or_404(image_id)
+    if image.user_id != current_user.id:
+        abort(403)
+    if image.observation_id is None:
+        flash_i18n(
+            "gallery_not_linked", "Esta imagem não está associada a nenhuma observação.", "warning"
+        )
+        return redirect(url_for("gallery.details", image_id=image.id))
+    image.observation_id = None
+    db.session.commit()
+    flash_i18n("gallery_image_unlinked", "Imagem desassociada da observação.", "success")
+    return redirect(url_for("gallery.details", image_id=image.id))

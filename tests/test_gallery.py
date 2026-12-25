@@ -1118,3 +1118,66 @@ def test_gallery_index_details_link_carries_filters(client, app):
     assert f"/gallery/details/{img_id}" in body
     # Os filtros viajam no link para a página de detalhes os reinterpretrar.
     assert "solved=yes" in body
+
+
+def test_gallery_unlink_desassocia_imagem(client, app):
+    """A rota /unlink/<id> desassocia a imagem própria; de outro utilizador → 403."""
+    from app.models import Observation
+
+    dono_id = create_user(app, "gal_unlink_dono", "gal_unlink_dono@example.com")
+    create_user(app, "gal_unlink_outro", "gal_unlink_outro@example.com")
+    client.post("/auth/login", data={"username": "gal_unlink_dono", "password": "password123"})
+
+    with app.app_context():
+        obs = Observation(target="M31", user_id=dono_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+        img = GalleryImage(
+            filename="u.jpg",
+            title="U",
+            filepath="uploads/u.jpg",
+            user_id=dono_id,
+            observation_id=obs_id,
+        )
+        img_outro = GalleryImage(
+            filename="v.jpg",
+            title="V",
+            filepath="uploads/v.jpg",
+            user_id=2,
+            observation_id=obs_id,
+        )
+        db.session.add_all([img, img_outro])
+        db.session.commit()
+        img_id, img_outro_id = img.id, img_outro.id
+
+    # Imagem de terceiro → 403
+    resp = client.post(f"/gallery/unlink/{img_outro_id}")
+    assert resp.status_code == 403
+
+    # Imagem própria → desassociada (imagem mantida)
+    resp = client.post(f"/gallery/unlink/{img_id}", follow_redirects=True)
+    assert resp.status_code == 200
+    assert "Imagem desassociada" in resp.data.decode()
+    with app.app_context():
+        img_u = db.session.get(GalleryImage, img_id)
+        img_v = db.session.get(GalleryImage, img_outro_id)
+        assert img_u is not None and img_u.observation_id is None
+        # A imagem de outro utilizador nunca é tocada.
+        assert img_v is not None and img_v.observation_id == obs_id
+
+
+def test_gallery_unlink_sem_ligacao_avisa(client, app):
+    """Desassociar uma imagem sem ligação mostra aviso (não rebenta)."""
+    dono_id = create_user(app, "gal_unlink_vazio", "gal_unlink_vazio@example.com")
+    client.post("/auth/login", data={"username": "gal_unlink_vazio", "password": "password123"})
+
+    with app.app_context():
+        img = GalleryImage(filename="w.jpg", title="W", filepath="uploads/w.jpg", user_id=dono_id)
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.post(f"/gallery/unlink/{img_id}", follow_redirects=True)
+    assert resp.status_code == 200
+    assert "não está associada" in resp.data.decode()
