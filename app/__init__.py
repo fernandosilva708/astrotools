@@ -97,6 +97,9 @@ def format_local_datetime_filter(value, fmt="%Y-%m-%d %H:%M"):
 class _StructuredFormatter(logging.Formatter):
     """Formatador estruturado com suporte opcional a JSON para journalctl e auditoria."""
 
+    # Ativado por configure_logging quando LOG_FORMAT=json.
+    as_json: bool = False
+
     def format(self, record: logging.LogRecord) -> str:
         if getattr(self, "as_json", False):
             import json
@@ -124,7 +127,7 @@ def configure_logging(app):
     formatter = _StructuredFormatter(
         "[%(asctime)s] %(levelname)s em %(name)s (%(module)s): %(message)s"
     )
-    formatter.as_json = log_format == "json"  # type: ignore[attr-defined]
+    formatter.as_json = log_format == "json"
 
     root_logger = logging.getLogger("app")
     if not root_logger.handlers:
