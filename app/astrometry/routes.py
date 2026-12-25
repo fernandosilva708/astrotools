@@ -8,7 +8,6 @@ from flask import (
     Blueprint,
     abort,
     current_app,
-    flash,
     jsonify,
     redirect,
     render_template,
@@ -24,6 +23,7 @@ from app.astrometry.services import (
 )
 from app.astrometry.solver import start_solving_thread
 from app.models import GalleryImage, PlateSolveAttempt, User
+from app.utils import flash_i18n
 
 astrometry_bp = Blueprint("astrometry", __name__)
 
@@ -100,17 +100,26 @@ def submit(image_id: int):
         mode = "auto"
 
     if image.astrometry_job_id:
-        flash("Esta imagem já se encontra em processo de resolução.", "warning")
+        flash_i18n(
+            "astrometry_job_in_progress",
+            "Esta imagem já se encontra em processo de resolução.",
+            "warning",
+        )
         return redirect(url_for("astrometry.index"))
 
     if not os.path.exists(image.filepath):
-        flash("Ficheiro de imagem não encontrado no sistema de ficheiros.", "danger")
+        flash_i18n(
+            "astrometry_file_missing",
+            "Ficheiro de imagem não encontrado no sistema de ficheiros.",
+            "danger",
+        )
         return redirect(url_for("astrometry.index"))
 
     if mode == "online" and not AstrometrySettingsService.is_configured(
         user=_current_user(), app=current_app
     ):
-        flash(
+        flash_i18n(
+            "astrometry_api_not_configured",
             "A chave da API da Astrometry.net não está configurada (verifique as Configurações).",
             "danger",
         )
@@ -119,14 +128,28 @@ def submit(image_id: int):
     success = start_solving_thread(current_app, image.id, mode=mode, user_id=current_user.id)
     if success:
         if mode == "auto":
-            flash("Resolução iniciada: ASTAP com fallback automático para Astrometry.net.", "info")
+            flash_i18n(
+                "astrometry_started_auto",
+                "Resolução iniciada: ASTAP com fallback automático para Astrometry.net.",
+                "info",
+            )
         elif mode == "online":
-            flash("Resolução remota via Astrometry.net iniciada em segundo plano.", "info")
+            flash_i18n(
+                "astrometry_started_online",
+                "Resolução remota via Astrometry.net iniciada em segundo plano.",
+                "info",
+            )
         else:
-            flash("Resolução local (ASTAP) iniciada em segundo plano.", "info")
+            flash_i18n(
+                "astrometry_started_offline",
+                "Resolução local (ASTAP) iniciada em segundo plano.",
+                "info",
+            )
     else:
-        flash(
-            "Esta imagem já tem uma resolução em curso ou o ficheiro está inacessível.", "warning"
+        flash_i18n(
+            "astrometry_already_solving",
+            "Esta imagem já tem uma resolução em curso ou o ficheiro está inacessível.",
+            "warning",
         )
 
     return redirect(url_for("astrometry.index"))

@@ -4,7 +4,7 @@ import io
 import logging
 from datetime import UTC, datetime
 
-from flask import Blueprint, Response, abort, flash, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from app import db
@@ -15,6 +15,7 @@ from app.timezone_utils import (
     to_local_time,
     utc_now_naive,
 )
+from app.utils import flash_i18n
 
 logger = logging.getLogger(__name__)
 observations_bp = Blueprint("observations", __name__)
@@ -55,7 +56,7 @@ def add():
         image_ids = request.form.getlist("image_ids")
 
         if not target:
-            flash("O nome do alvo é obrigatório.", "warning")
+            flash_i18n("observation_target_required", "O nome do alvo é obrigatório.", "warning")
             return redirect(url_for("observations.add"))
 
         try:
@@ -85,13 +86,15 @@ def add():
                     img.observation_id = obs.id
                 db.session.commit()
 
-            flash("Observação registada com sucesso.", "success")
+            flash_i18n("observation_saved", "Observação registada com sucesso.", "success")
             return redirect(url_for("observations.index"))
         except Exception:
             db.session.rollback()
             logger.exception("Erro ao guardar observação para o utilizador %s", current_user.id)
-            flash(
-                "Não foi possível guardar a observação. Verifique os dados introduzidos.", "danger"
+            flash_i18n(
+                "observation_save_failed",
+                "Não foi possível guardar a observação. Verifique os dados introduzidos.",
+                "danger",
             )
 
     available_images = GalleryImage.query.filter_by(
@@ -113,7 +116,11 @@ def add():
         if from_image is None or from_image.user_id != current_user.id:
             abort(404)
         if from_image.observation_id is not None:
-            flash("Esta imagem já está associada a uma observação no diário.", "warning")
+            flash_i18n(
+                "observation_image_already_linked",
+                "Esta imagem já está associada a uma observação no diário.",
+                "warning",
+            )
             return redirect(url_for("gallery.details", image_id=from_image.id))
         prefill_target = from_image.target_name or from_image.title or ""
         if from_image.ra is not None:
@@ -185,5 +192,5 @@ def delete(obs_id):
 
     db.session.delete(obs)
     db.session.commit()
-    flash("Observação eliminada com sucesso.", "success")
+    flash_i18n("observation_deleted", "Observação eliminada com sucesso.", "success")
     return redirect(url_for("observations.index"))
