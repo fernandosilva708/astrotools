@@ -74,7 +74,7 @@
             {% if pipeline.last_session %}
             {{ pipeline.last_session.status }} · {{ pipeline.last_session.triggered_by }} ·
             {{ pipeline.last_session.started_at }} ·
-            {{ pipeline.last_session.verified_files }} {{ 'ficheiros verificados' }}
+            {{ pipeline.last_session.verified_files }} <span data-i18n="backup_verified_files">ficheiros verificados</span>
             {% else %}
             <span data-i18n="backup_session_none">Sem sessões registadas.</span>
             {% endif %}
