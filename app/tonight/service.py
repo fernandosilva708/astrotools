@@ -638,11 +638,17 @@ def _active_meteor_showers(local_date: datetime) -> list[dict]:
 
 
 # Chaves i18n dos rótulos do veredicto (uma por nível do semáforo).
-_VERDICT_LABEL_KEYS: dict[str, str] = {
-    "green": "tonight_verdict_green",
-    "yellow": "tonight_verdict_yellow",
-    "red": "tonight_verdict_red",
+_VERDICT_LABELS: dict[str, tuple[str, str]] = {
+    # nível → (rótulo PT visível, chave i18n para o motor de tradução)
+    "green": ("Noite propícia", "tonight_verdict_green"),
+    "yellow": ("Noite regular", "tonight_verdict_yellow"),
+    "red": ("Noite desfavorável", "tonight_verdict_red"),
 }
+
+
+def _verdict_label(level: str) -> str:
+    entry = _VERDICT_LABELS.get(level)
+    return entry[0] if entry else "—"
 
 
 def _verdict(dark: dict, weather_summary: dict, moon: dict) -> dict:
@@ -717,7 +723,7 @@ def _verdict(dark: dict, weather_summary: dict, moon: dict) -> dict:
     return {
         "level": level,
         "label": _verdict_label(level),
-        "label_key": _VERDICT_LABEL_KEYS.get(level),
+        "label_key": _VERDICT_LABELS.get(level, (None, None))[1],
         "reasons": reasons,
     }
 

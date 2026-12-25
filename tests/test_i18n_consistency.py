@@ -191,8 +191,12 @@ def test_message_pt_dicts_keys_exist_in_all_locales():
 
 
 # Serviços que emitem chaves i18n dinamicamente (razões/rótulos de veredictos
-# e fases lunares): os literais são procurados diretamente na fonte.
-_SERVICE_KEY_RE = re.compile(r"""['"]((?:tonight|moon_phase|health)_[a-z0-9_]+)['"]""")
+# e fases lunares): os literais são procurados diretamente na fonte. Os
+# prefixes cobrem as chaves de tradução usadas pelos serviços; nomes de
+# campos de payload (ex.: ``age_days``) ficam de fora.
+_SERVICE_KEY_RE = re.compile(
+    r"""['"]((?:tonight|moon_phase|health|weather|generic|nav|dash|page_title)_[a-z0-9_]+)['"]"""
+)
 _TONIGHT_SERVICE = Path(__file__).resolve().parent.parent / "app" / "tonight" / "service.py"
 _HEALTH_SERVICE = Path(__file__).resolve().parent.parent / "app" / "health" / "service.py"
 
@@ -201,7 +205,7 @@ def test_service_i18n_keys_exist_in_all_locales():
     """As chaves i18n dos serviços tonight/health existem em todos os locales.
 
     Estas chaves são emitidas via dicts (``i18n_reason``) e tabelas
-    (``_VERDICT_LABEL_KEYS``, ``_MOON_PHASES``), pelo que o regex de
+    (``_VERDICT_LABELS``, ``_MOON_PHASES``), pelo que o regex de
     ``flash_i18n("literal")`` não as apanha.
     """
     used: set[str] = set()
