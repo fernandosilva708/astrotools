@@ -5,6 +5,7 @@ apenas em pt/en)."""
 
 from __future__ import annotations
 
+import ast
 import json
 import re
 from pathlib import Path
@@ -314,3 +315,69 @@ def test_flash_i18n_dict_renders_translatable_span(app, client):
     # Podem existir outros atributos i18n na página, daí findall + membership.
     found = [json.loads(m) for m in re.findall(r"data-i18n-vars='([^']+)'", html)]
     assert {"nome": "Mundo"} in found
+
+
+# Guarda contra chaves de tradução mortas: uma chave definida no locale pt mas
+# nunca referida por um template (data-i18n*/title_key), por um JS (t("chave"))
+# nem por Python (constante string, p.ex. flash_i18n/error_key/i18n_reason) é
+# peso morto em todos os 5 locales. Foi o que aconteceu com 20 chaves de
+# designs antigos (weather_clear, obs_target, dash_upload_image, ...) removidas
+# a 25/12/2026; este teste impede que voltem a acumular-se.
+_USED_KEY_MIN_LEN = 3  # tokens mais curtos em atributos são ruído (ex.: "a", "x")
+
+
+def _collect_used_translation_keys() -> set[str]:
+    """Recolhe todas as chaves de tradução referidas por templates, JS e Python."""
+    used: set[str] = set()
+    templates_dir = Path(__file__).resolve().parent.parent / "app" / "templates"
+    js_dir = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
+    app_dir = Path(__file__).resolve().parent.parent / "app"
+
+    # Templates: valores de data-i18n* / data-confirm-i18n (ignora data-i18n-vars,
+    # que leva JSON) e blocos title_key. Expressões Jinja condicionais
+    # (data-i18n="{% if %}a{% else %}b{% endif %}") deixam as duas chaves à
+    # vista como tokens, pelo que basta extrair todos os identificadores.
+    for template in templates_dir.rglob("*.html"):
+        src = template.read_text(encoding="utf-8")
+        for attr in re.finditer(r'data-(?:i18n(?:-[a-z-]+)?|confirm-i18n)="([^"]*)"', src):
+            if attr.group(0).startswith("data-i18n-vars"):
+                continue
+            used.update(re.findall(rf"[A-Za-z0-9_]{{{_USED_KEY_MIN_LEN},}}", attr.group(1)))
+        used.update(re.findall(r"{%\s*block\s+title_key\s*%}\s*([A-Za-z0-9_]+)\s*{% endblock", src))
+
+    # JS: chamadas t("chave")/t('chave') com chave literal.
+    for js in js_dir.glob("*.js"):
+        if js.name == "translations.js":
+            continue
+        used.update(
+            re.findall(r"""\bt\(\s*["']([A-Za-z0-9_]+)["']""", js.read_text(encoding="utf-8"))
+        )
+
+    # Python: qualquer constante string que seja uma chave definida (cobre
+    # flash_i18n, error_key, i18n_reason, tabelas de mapeamento e dicts PT).
+    for py in app_dir.rglob("*.py"):
+        try:
+            tree = ast.parse(py.read_text(encoding="utf-8"))
+        except SyntaxError:  # pragma: no cover - ficheiros de app são sempre válidos
+            continue
+        for node in ast.walk(tree):
+            if isinstance(node, ast.Constant) and isinstance(node.value, str):
+                used.add(node.value)
+
+    return used
+
+
+def test_no_unused_translation_keys():
+    """Nenhuma chave definida no locale pt fica sem consumidor (chave morta).
+
+    Uma chave só é viva se for referida por um template, por um JS via ``t()``
+    ou por uma constante Python. Caso contrário é peso morto em todos os 5
+    locales e deve ser removida (ou ter o consumidor ligado).
+    """
+    defined = {m.group(1) for m in _PAIR_RE.finditer(_locale_blocks()["pt"])}
+    used = _collect_used_translation_keys()
+    dead = sorted(defined - used)
+    assert not dead, (
+        "chaves de tradução mortas (definidas mas nunca usadas) — removê-las dos "
+        f"5 locales ou ligar-lhes um consumidor: {dead}"
+    )

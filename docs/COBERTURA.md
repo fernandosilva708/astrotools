@@ -56,7 +56,7 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 
 ## Estado atual — 25/12/2026
 
-- **Suite:** **915 testes**, todos a passar (Linux e Windows no CI).
+- **Suite:** **916 testes**, todos a passar (Linux e Windows no CI).
 - **Cobertura global:** **99%** (5263/5270 declarações; 99,87%).
 - Todos os módulos do pacote `app/` estão a **100%**, com a única exceção de
   `app/astrometry/services.py` (99%), cujas 7 linhas em falta são ramos
