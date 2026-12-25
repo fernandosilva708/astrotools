@@ -10,9 +10,16 @@
 
 /* ===== Tema escuro (R2-8) =====
    Aplicado por theme.js (escolha manual em localStorage ou preferência do
-   sistema). Os tokens são os mesmos que a paleta escura do Pico.css; os
-   utilitários com cores fixas abaixo recebem variantes para manter o
-   contraste no fundo escuro. */
+   sistema) via o atributo data-theme no <html>.
+
+   A Pico.css já traz um tema escuro nativo ativado por [data-theme=dark],
+   mas os seus tokens usam o cyan próprio (#01aaff). Este bloco (maior
+   especificidade: :root[data-theme] > [data-theme]) redefine os tokens
+   centrais com a paleta escura da app, para o azul da marca ficar coerente
+   com o tema claro (--pico-primary: #007bff). Os tokens de componentes que
+   não são redefinidos aqui (formulários, tabelas, switches, dialogs)
+   continuam a usar os valores escuros nativos da Pico. Os utilitários com
+   cores fixas abaixo recebem variantes para manter o contraste. */
 :root[data-theme="dark"] {
     --pico-background-color: #12151c;
     --pico-card-background-color: #1b1f2a;
