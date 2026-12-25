@@ -3,7 +3,7 @@
 {% block content %}
 <h1 data-i18n="nav_config">Configurações</h1>
 <article>
-    <form method="post" enctype="multipart/form-data"">
+    <form method="post" enctype="multipart/form-data">
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <input type="hidden" name="location_id" value="">
         
@@ -26,7 +26,7 @@
                     <input type="text" name="username" value="{{ current_user.username }}" required>
                 </label>
                 <label>
-                    <span>Email</span>
+                    <span data-i18n="config_email">Email</span>
                     <input type="email" name="email" value="{{ current_user.email or '' }}" required>
                 </label>
             </div>
@@ -34,7 +34,7 @@
 
         <h3 data-i18n="config_change_password">Alterar Password</h3>
         <label>
-            <span>Password Atual (Necessária para alterar password)</span>
+            <span data-i18n="config_current_password">Password Atual (Necessária para alterar password)</span>
             <input type="password" name="current_password">
         </label>
         <label>
@@ -49,28 +49,28 @@
             <div class="flex-between mb-sm">
                 <strong data-i18n="config_api_astrometry">Astrometry.net API Key</strong>
                 {% if is_astrometry_configured %}
-                    <mark class="badge-ok font-xs">Configurada</mark>
+                    <mark class="badge-ok font-xs" data-i18n="config_configured">Configurada</mark>
                 {% else %}
-                    <mark class="badge-err font-xs">Não configurada</mark>
+                    <mark class="badge-err font-xs" data-i18n="config_not_configured">Não configurada</mark>
                 {% endif %}
             </div>
             
             <label>
-                <span class="font-sm muted">Chave de API (guardada de forma encriptada na base de dados):</span>
-                <input type="text" name="astrometry_key" value="{{ masked_astrometry_key }}" placeholder="Introduza a chave de API (ex: vldbxyzw...)" autocomplete="off">
+                <span class="font-sm muted" data-i18n="config_api_key_label">Chave de API (guardada de forma encriptada na base de dados):</span>
+                <input type="text" name="astrometry_key" value="{{ masked_astrometry_key }}" placeholder="Introduza a chave de API (ex: vldbxyzw...)" autocomplete="off" data-i18n="config_api_key_placeholder">
             </label>
             
             <div class="flex-gap mt-sm">
-                <button type="button" id="btn-test-astrometry" class="outline secondary btn-inline" data-test-url="{{ url_for('config.test_astrometry') }}">Testar Ligação</button>
+                <button type="button" id="btn-test-astrometry" class="outline secondary btn-inline" data-test-url="{{ url_for('config.test_astrometry') }}" data-i18n="config_test_connection">Testar Ligação</button>
                 {% if is_astrometry_configured %}
-                <button type="submit" name="action" value="remove_astrometry_key" class="outline secondary btn-inline btn-del" data-confirm="Tem a certeza que deseja remover a chave da API do Astrometry.net?">Remover Chave</button>
+                <button type="submit" name="action" value="remove_astrometry_key" class="outline secondary btn-inline btn-del" data-confirm-i18n="config_confirm_remove_key" data-confirm="Tem a certeza que deseja remover a chave da API do Astrometry.net?" data-i18n="config_remove_key">Remover Chave</button>
                 {% endif %}
             </div>
             <div id="astrometry-test-result" class="mt-sm font-sm" hidden></div>
         </div>
 
         <label>
-            <span>Telescopius Base URL</span>
+            <span data-i18n="config_telescopius_url">Telescopius Base URL</span>
             <input type="text" name="telescopius_url" value="{{ current_user.telescopius_base_url or 'https://telescopius.com' }}">
         </label>
         {% if current_user.is_admin %}
@@ -112,11 +112,11 @@
             <li>
                 {{ loc.name }} ({{ loc.latitude }}, {{ loc.longitude }}, {{ loc.elevation }}m, {{ loc.timezone }})
                 {% if current_user.default_location_id == loc.id %}
-                    <mark>Predefinida</mark>
+                    <mark data-i18n="config_default_badge">Predefinida</mark>
                 {% else %}
-                    <button type="submit" name="action" value="set_default_location" formaction="{{ url_for('config.index') }}" data-form-field="location_id" data-form-value="{{ loc.id }}" class="outline secondary btn-xxs ml-sm">Definir Predefinida</button>
+                    <button type="submit" name="action" value="set_default_location" formaction="{{ url_for('config.index') }}" data-form-field="location_id" data-form-value="{{ loc.id }}" class="outline secondary btn-xxs ml-sm" data-i18n="config_set_default">Definir Predefinida</button>
                 {% endif %}
-                <button type="submit" name="action" value="delete_location" formaction="{{ url_for('config.index') }}" data-form-field="location_id" data-form-value="{{ loc.id }}" data-confirm="Eliminar esta localização?" class="outline secondary btn-xxs btn-del">Eliminar</button>
+                <button type="submit" name="action" value="delete_location" formaction="{{ url_for('config.index') }}" data-form-field="location_id" data-form-value="{{ loc.id }}" data-confirm-i18n="config_confirm_delete_location" data-confirm="Eliminar esta localização?" class="outline secondary btn-xxs btn-del" data-i18n="delete">Eliminar</button>
             </li>
             {% endfor %}
         </ul>
@@ -124,7 +124,7 @@
         <div class="grid">
             <label>
                 <span data-i18n="config_location_name">Nome do Local</span>
-                <input type="text" name="loc_name" placeholder="Nome do Local">
+                <input type="text" name="loc_name" placeholder="Nome do Local" data-i18n="config_location_name">
             </label>
             <label>
                 <span data-i18n="config_lat">Latitude</span>

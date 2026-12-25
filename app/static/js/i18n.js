@@ -46,6 +46,22 @@ function applyTranslations() {
             }
         }
     });
+
+    // Variantes de atributo: data-i18n-aria-label / data-i18n-title /
+    // data-i18n-alt traduzem atributos de acessibilidade sem tocar no texto.
+    const attrMap = {
+        'data-i18n-aria-label': 'aria-label',
+        'data-i18n-title': 'title',
+        'data-i18n-alt': 'alt',
+    };
+    Object.entries(attrMap).forEach(([dataAttr, attr]) => {
+        document.querySelectorAll(`[${dataAttr}]`).forEach(el => {
+            const key = el.getAttribute(dataAttr);
+            if (texts[key]) {
+                el.setAttribute(attr, texts[key]);
+            }
+        });
+    });
 }
 
 // Troca de idioma por delegação de eventos (R2-2: substitui onclick inline).

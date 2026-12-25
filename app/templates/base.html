@@ -17,14 +17,14 @@
     <a href="#main-content" class="skip-link" data-i18n="skip_to_content">Saltar para o conteúdo principal</a>
 
     <header class="container site-header">
-        <nav class="nav-container" aria-label="Navegação Principal">
+        <nav class="nav-container" aria-label="Navegação Principal" data-i18n-aria-label="nav_aria_main">
             <div class="brand-section">
-                <a href="{{ url_for('dashboard.index') }}" aria-label="Página inicial do AstroTools">
+                <a href="{{ url_for('dashboard.index') }}" aria-label="Página inicial do AstroTools" data-i18n-aria-label="nav_aria_home">
                     <img src="{{ url_for('static', filename='img/logo.png') }}" alt="AstroTools" class="logo-img">
                 </a>
             </div>
 
-            <button class="mobile-nav-toggle" id="mobileNavToggle" aria-expanded="false" aria-controls="mainNavMenu" aria-label="Alternar menu de navegação">
+            <button class="mobile-nav-toggle" id="mobileNavToggle" aria-expanded="false" aria-controls="mainNavMenu" aria-label="Alternar menu de navegação" data-i18n-aria-label="nav_aria_toggle">
                 <span aria-hidden="true">☰</span>
             </button>
 
@@ -47,7 +47,7 @@
                 {% endif %}
                 <li>
                     <details class="dropdown">
-                      <summary aria-haspopup="listbox" role="link" class="secondary theme-select" aria-label="Selecionar Idioma">🌐</summary>
+                      <summary aria-haspopup="listbox" role="link" class="secondary theme-select" aria-label="Selecionar Idioma" data-i18n-aria-label="nav_aria_lang">🌐</summary>
                       <ul role="listbox">
                         <li><a href="#" data-lang="pt">Português</a></li>
                         <li><a href="#" data-lang="en">English</a></li>

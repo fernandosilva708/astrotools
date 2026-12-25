@@ -20,15 +20,15 @@
 
 {# ===== Painel "Esta Noite" ===== #}
 {% if tonight %}
-<section aria-label="Esta Noite">
+<section aria-label="Esta Noite" data-i18n-aria-label="dash_tonight">
     <article>
         <header class="flex-between-wrap">
-            <strong class="font-lg">🔭 Esta Noite</strong>
+            <strong class="font-lg" data-i18n="dash_tonight">🔭 Esta Noite</strong>
             <small>
                 📍 {{ tonight.location.name }}
                 ({{ tonight.location.lat }}, {{ tonight.location.lon }})
-                · 🌅 Nascer do Sol {{ tonight.sun.sunrise }}
-                · 🌇 Pôr do Sol {{ tonight.sun.sunset }}
+                · 🌅 <span data-i18n="dash_sunrise">Nascer do Sol</span> {{ tonight.sun.sunrise }}
+                · 🌇 <span data-i18n="dash_sunset">Pôr do Sol</span> {{ tonight.sun.sunset }}
             </small>
         </header>
 
@@ -51,50 +51,50 @@
         <div class="grid grid-fit-220">
             {# Janela escura #}
             <div>
-                <small><strong>🌑 Escuridão astronómica (Sol &lt; −18°)</strong></small><br>
+                <small><strong data-i18n="dash_dark_title">🌑 Escuridão astronómica (Sol &lt; −18°)</strong></small><br>
                 {% if tonight.dark.start != '—' %}
                     <strong>{{ tonight.dark.start }} – {{ tonight.dark.end }}</strong>
-                    ({{ tonight.dark.hours }} horas)
+                    ({{ tonight.dark.hours }} <span data-i18n="dash_dark_hours">horas</span>)
                     {% if tonight.dark.countdown_minutes is not none %}
-                        <br><small>Começa em
+                        <br><small><span data-i18n="dash_dark_starts_in">Começa em</span>
                         {{ (tonight.dark.countdown_minutes // 60) }}h
                         {{ (tonight.dark.countdown_minutes % 60) }}min</small>
                     {% endif %}
                 {% else %}
-                    <small>Sem janela escura nas próximas 24 horas.</small>
+                    <small data-i18n="dash_dark_none">Sem janela escura nas próximas 24 horas.</small>
                 {% endif %}
             </div>
 
             {# Lua #}
             <div>
-                <small><strong>🌗 Lua</strong></small><br>
+                <small><strong data-i18n="dash_moon">🌗 Lua</strong></small><br>
                 <strong>{{ tonight.moon.phase_name }}</strong>
-                — {{ tonight.moon.illumination }}% iluminada
+                — {{ tonight.moon.illumination }}% <span data-i18n="dash_moon_illum">iluminada</span>
                 <br><small>
-                    Idade: {{ tonight.moon.age_days }} dias
-                    · Nascer: {{ tonight.moon.rise }}
-                    · Pôr: {{ tonight.moon.set }}
+                    <span data-i18n="dash_moon_age">Idade:</span> {{ tonight.moon.age_days }} <span data-i18n="dash_days">dias</span>
+                    · <span data-i18n="dash_moon_rise">Nascer:</span> {{ tonight.moon.rise }}
+                    · <span data-i18n="dash_moon_set">Pôr:</span> {{ tonight.moon.set }}
                     {% if tonight.moon.up_during_dark %}
-                        · <em>acima do horizonte durante a noite</em>
+                        · <em data-i18n="dash_moon_up_dark">acima do horizonte durante a noite</em>
                     {% endif %}
                 </small>
             </div>
 
             {# Meteorologia #}
             <div>
-                <small><strong>☁️ Meteorologia</strong></small><br>
+                <small><strong data-i18n="dash_weather">☁️ Meteorologia</strong></small><br>
                 <strong>{{ tonight.weather.status }}</strong>
                 {% if tonight.weather.avg_clouds is not none %}
-                    — nuvens média {{ tonight.weather.avg_clouds }}%
+                    — <span data-i18n="dash_avg_clouds">nuvens média</span> {{ tonight.weather.avg_clouds }}%
                 {% endif %}
-                <br><small>Fonte: {{ tonight.weather.source }}</small>
+                <br><small><span data-i18n="weather_source">Fonte:</span> {{ tonight.weather.source }}</small>
             </div>
 
             {# Progresso Messier #}
             <div>
-                <small><strong>🏆 Progresso Messier</strong></small><br>
+                <small><strong data-i18n="dash_messier">🏆 Progresso Messier</strong></small><br>
                 <strong>{{ tonight.messier_progress.photographed }}/{{ tonight.messier_progress.total }}</strong>
-                fotografados ({{ tonight.messier_progress.pct }}%)
+                <span data-i18n="dash_messier_shot">fotografados</span> ({{ tonight.messier_progress.pct }}%)
                 <br><progress value="{{ tonight.messier_progress.photographed }}"
                               max="{{ tonight.messier_progress.total }}" class="w-100"></progress>
             </div>
@@ -103,13 +103,13 @@
         {# Previsão horária #}
         {% if tonight.weather.hourly %}
         <details class="mt-sm">
-            <summary>Previsão horária detalhada ({{ tonight.weather.hourly|length }} horas)</summary>
+            <summary><span data-i18n="dash_hourly_forecast">Previsão horária detalhada</span> ({{ tonight.weather.hourly|length }} <span data-i18n="dash_dark_hours">horas</span>)</summary>
             <div class="scroll-x">
                 <table role="grid" class="table-sm-wide">
                     <thead>
                         <tr>
-                            <th>Hora</th><th>Nuvens</th><th>Temp.</th><th>Humidade</th>
-                            <th>Vento</th><th>Seeing</th><th>Transparência</th>
+                            <th data-i18n="eph_time">Hora</th><th data-i18n="weather_clouds">Nuvens</th><th data-i18n="weather_temp">Temp.</th><th data-i18n="weather_humidity">Humidade</th>
+                            <th data-i18n="weather_wind">Vento</th><th data-i18n="weather_seeing">Seeing</th><th data-i18n="weather_transparency">Transparência</th>
                         </tr>
                     </thead>
                     <tbody>
@@ -133,11 +133,11 @@
 </section>
 
 {# ===== Objetivos esta noite ===== #}
-<section aria-label="Objetivos esta noite">
+<section aria-label="Objetivos esta noite" data-i18n-aria-label="dash_targets_aria">
     <h3>
-        🎯 Objetivos observáveis na janela escura
-        <small>({{ tonight.targets|selectattr('photographable')|list|length }} fotografáveis
-        com o Seestar)</small>
+        <span data-i18n="dash_targets_title">🎯 Objetivos observáveis na janela escura</span>
+        <small>({{ tonight.targets|selectattr('photographable')|list|length }} <span data-i18n="dash_targets_photographable">fotografáveis
+        com o Seestar</span>)</small>
     </h3>
     {% if tonight.targets %}
     <div class="grid grid-fill-230">
@@ -146,27 +146,27 @@
             <header class="flex-start">
                 <strong>{{ '🪐 ' if t.is_planet else '' }}{{ t.name }}</strong>
                 {% if t.photographed %}
-                    <small title="Já fotografado" class="text-success">✔</small>
+                    <small title="Já fotografado" data-i18n-title="dash_photographed" class="text-success">✔</small>
                 {% endif %}
             </header>
             <small>
                 {% if t.is_planet %}
-                    Planeta
+                    <span data-i18n="dash_class_planet">Planeta</span>
                 {% elif t.class == 'olho_nu' %}
-                    👁 Olho nu
+                    <span data-i18n="dash_class_naked_eye">👁 Olho nu</span>
                 {% elif t.class == 'binoculos' %}
-                    🔭 Binóculos
+                    <span data-i18n="dash_class_binoculars">🔭 Binóculos</span>
                 {% elif t.class == 'telescopio' %}
-                    🔭 Telescópio
+                    <span data-i18n="dash_class_telescope">🔭 Telescópio</span>
                 {% else %}
-                    Magnitude desconhecida
+                    <span data-i18n="dash_class_unknown">Magnitude desconhecida</span>
                 {% endif %}
-                {% if t.photographable and not t.is_planet %} · 📷 Fotografável{% endif %}
+                {% if t.photographable and not t.is_planet %} · <span data-i18n="dash_photo_ok">📷 Fotografável</span>{% endif %}
             </small><br>
             <small>
                 {% if t.magnitude is not none %}Mag {{ t.magnitude }}{% if t.size_arcmin %} · {{ t.size_arcmin }}'{% endif %} · {% endif %}
-                Alt. agora {{ t.alt_now }}° (Az {{ t.az_now }}°)<br>
-                Alt. máx. <strong>{{ t.max_alt }}°</strong> · Culmina às <strong>{{ t.culmination }}</strong>
+                <span data-i18n="dash_alt_now">Alt. agora</span> {{ t.alt_now }}° (Az {{ t.az_now }}°)<br>
+                <span data-i18n="dash_alt_max">Alt. máx.</span> <strong>{{ t.max_alt }}°</strong> · <span data-i18n="dash_culmination">Culmina às</span> <strong>{{ t.culmination }}</strong>
             </small>
             {% if t.chart %}
             {% set n = t.chart|length - 1 %}
@@ -180,7 +180,7 @@
         {% endfor %}
     </div>
     {% else %}
-    <p>Nenhum objetivo acima de 10° de altitude na janela escura.</p>
+    <p data-i18n="dash_no_targets">Nenhum objetivo acima de 10° de altitude na janela escura.</p>
     {% endif %}
 </section>
 
@@ -188,11 +188,11 @@
 <div class="grid grid-2col">
     <section>
         <article>
-            <header>🛰 Passes da ISS (acima de 10°)</header>
+            <header data-i18n="dash_iss_passes">🛰 Passes da ISS (acima de 10°)</header>
             {% if tonight.iss_passes %}
             <table role="grid" class="table-md">
                 <thead>
-                    <tr><th>Início</th><th>Fim</th><th>Alt. máx.</th><th>Mag. máx.</th><th>Direção</th><th>Duração</th></tr>
+                    <tr><th data-i18n="dash_start">Início</th><th data-i18n="dash_end">Fim</th><th data-i18n="dash_alt_max">Alt. máx.</th><th data-i18n="dash_mag_max">Mag. máx.</th><th data-i18n="dash_direction">Direção</th><th data-i18n="dash_duration">Duração</th></tr>
                 </thead>
                 <tbody>
                     {% for p in tonight.iss_passes %}
@@ -208,27 +208,27 @@
                 </tbody>
             </table>
             {% else %}
-            <small>Nenhum passe da ISS visível esta noite.</small>
+            <small data-i18n="dash_no_iss">Nenhum passe da ISS visível esta noite.</small>
             {% endif %}
         </article>
     </section>
 
     <section>
         <article>
-            <header>⚠️ Eventos e alertas</header>
+            <header data-i18n="dash_events">⚠️ Eventos e alertas</header>
             {% if tonight.events %}
             <ul class="list-compact">
                 {% for ev in tonight.events %}
                 <li>
                     <strong>{{ ev.name }}</strong>
                     {% if ev.type == 'chuva_meteoros' %}
-                        — pico a {{ ev.peak }}, ZHR ~{{ ev.zhr }}
+                        — <span data-i18n="dash_event_peak">pico a</span> {{ ev.peak }}, ZHR ~{{ ev.zhr }}
                     {% endif %}
                 </li>
                 {% endfor %}
             </ul>
             {% else %}
-            <small>Sem eventos destacados esta noite.</small>
+            <small data-i18n="dash_no_events">Sem eventos destacados esta noite.</small>
             {% endif %}
         </article>
     </section>
@@ -237,18 +237,22 @@
 {# Estado de erro / efemérides indisponíveis #}
 <section>
     <article>
-        <header>🔭 Esta Noite</header>
-        <p>{{ tonight_error or 'Painel indisponível.' }}</p>
+        <header data-i18n="dash_tonight">🔭 Esta Noite</header>
+        {% if tonight_error %}
+        <p>{{ tonight_error }}</p>
+        {% else %}
+        <p data-i18n="dash_panel_unavailable">Painel indisponível.</p>
+        {% endif %}
     </article>
 </section>
 {% endif %}
 
 {# ===== Cartão de saúde do servidor (admin) ===== #}
 {% if health %}
-<section aria-label="Saúde do Servidor">
+<section aria-label="Saúde do Servidor" data-i18n-aria-label="dash_health">
     <article>
         <header class="flex-between-wrap">
-            <strong>🩺 Saúde do Servidor</strong>
+            <strong data-i18n="dash_health">🩺 Saúde do Servidor</strong>
             {% set v = health.verdict %}
             {% set dot_classes = {'green': 'dot-green', 'yellow': 'dot-yellow', 'red': 'dot-red'} %}
             <small>
@@ -259,52 +263,52 @@
         </header>
         <div class="grid grid-fit-200-sm">
             <div>
-                <small><strong>💾 Disco</strong></small><br>
+                <small><strong data-i18n="dash_disk">💾 Disco</strong></small><br>
                 {% if health.disk.percent is not none %}
                     {{ health.disk.used_gb }}/{{ health.disk.total_gb }} GB
-                    ({{ health.disk.percent }}%) · livre {{ health.disk.free_gb }} GB
+                    ({{ health.disk.percent }}%) · <span data-i18n="dash_disk_free">livre</span> {{ health.disk.free_gb }} GB
                 {% else %}
-                    Indisponível
+                    <span data-i18n="dash_unavailable">Indisponível</span>
                 {% endif %}
             </div>
             <div>
-                <small><strong>🪐 Kernel DE440</strong></small><br>
+                <small><strong data-i18n="dash_kernel">🪐 Kernel DE440</strong></small><br>
                 {% if health.kernel.exists %}
-                    {{ health.kernel.age_days }} dias
-                    {% if health.kernel.age_days > 30 %}<em>(considerar actualizar)</em>{% endif %}
+                    {{ health.kernel.age_days }} <span data-i18n="dash_days">dias</span>
+                    {% if health.kernel.age_days > 30 %}<em data-i18n="dash_kernel_update">(considerar actualizar)</em>{% endif %}
                 {% else %}
-                    <strong class="text-danger">Em falta</strong>
+                    <strong class="text-danger" data-i18n="dash_kernel_missing">Em falta</strong>
                 {% endif %}
             </div>
             <div>
-                <small><strong>🛰 TLE ISS</strong></small><br>
+                <small><strong data-i18n="dash_tle">🛰 TLE ISS</strong></small><br>
                 {% if health.tle.exists %}
                     {{ health.tle.age_hours }} h
-                    {% if not health.tle.fresh %}<em>(desactualizado)</em>{% endif %}
+                    {% if not health.tle.fresh %}<em data-i18n="dash_tle_outdated">(desactualizado)</em>{% endif %}
                 {% else %}
-                    Sem cache local
+                    <span data-i18n="dash_no_cache">Sem cache local</span>
                 {% endif %}
             </div>
             <div>
-                <small><strong>🗄 Base de dados</strong></small><br>
+                <small><strong data-i18n="dash_database">🗄 Base de dados</strong></small><br>
                 {% if health.database.size_mb is not none %}
                     {{ health.database.size_mb }} MB
                 {% else %}
-                    Externa (não medida)
+                    <span data-i18n="dash_external">Externa (não medida)</span>
                 {% endif %}
             </div>
             <div>
-                <small><strong>📦 Último backup</strong></small><br>
-                {{ health.backup.last_run or 'Nunca' }}
+                <small><strong data-i18n="dash_last_backup">📦 Último backup</strong></small><br>
+                {% if health.backup.last_run %}{{ health.backup.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
                 <br><small>{{ health.backup.last_result }}</small>
             </div>
         </div>
         {% if health.jobs.jobs %}
         <details class="mt-sm">
-            <summary>Tarefas em segundo plano ({{ health.jobs.jobs|length }})</summary>
+            <summary><span data-i18n="dash_bg_jobs">Tarefas em segundo plano</span> ({{ health.jobs.jobs|length }})</summary>
             <table role="grid" class="table-sm">
                 <thead>
-                    <tr><th>Tarefa</th><th>Estado</th><th>Última execução</th><th>Resultado</th></tr>
+                    <tr><th data-i18n="dash_job">Tarefa</th><th data-i18n="gallery_status">Estado</th><th data-i18n="backup_last_run">Última execução</th><th data-i18n="dash_result">Resultado</th></tr>
                 </thead>
                 <tbody>
                     {% for job in health.jobs.jobs %}
@@ -312,7 +316,7 @@
                         <td>{{ job.job_type }}:{{ job.resource_key }}</td>
                         <td>
                             {{ job.status }}
-                            {% if job.stale %}<strong>(heartbeat caducado)</strong>{% endif %}
+                            {% if job.stale %}<strong data-i18n="dash_heartbeat_expired">(heartbeat caducado)</strong>{% endif %}
                         </td>
                         <td>{{ job.last_run or '—' }}</td>
                         <td>{{ (job.last_result or '')|truncate(60) }}</td>
@@ -339,9 +343,9 @@
         <small data-i18n="dash_obs_recorded">Registos no diário</small>
     </article>
     <article>
-        <h5>Localização</h5>
+        <h5 data-i18n="dash_location">Localização</h5>
         <div class="stat-label">{{ location_name }}</div>
-        <small>Usada para cálculos de visibilidade</small>
+        <small data-i18n="dash_location_usage">Usada para cálculos de visibilidade</small>
     </article>
 </div>
 
@@ -403,7 +407,7 @@
         
         <article>
             <header data-i18n="nav_backup">Cópia de Segurança</header>
-            <form action="{{ url_for('backup.run_backup') }}" method="post"">
+            <form action="{{ url_for('backup.run_backup') }}" method="post">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="btn-full" {% if backup_status.running %}disabled{% endif %} data-i18n="backup_run">Sincronizar Agora</button>
             </form>

@@ -38,9 +38,15 @@
             return;
         }
 
-        const confirmButton = target.closest("[data-confirm]");
+        const confirmButton = target.closest("[data-confirm], [data-confirm-i18n]");
         if (confirmButton) {
-            const message = confirmButton.getAttribute("data-confirm");
+            // Preferir a chave de tradução (data-confirm-i18n); o literal em
+            // data-confirm serve de reserva caso o motor i18n não esteja ativo.
+            const confirmKey = confirmButton.getAttribute("data-confirm-i18n");
+            const message =
+                confirmKey && typeof window.t === "function"
+                    ? window.t(confirmKey)
+                    : confirmButton.getAttribute("data-confirm") || confirmKey || "";
             if (!window.confirm(message)) {
                 event.preventDefault();
                 return;

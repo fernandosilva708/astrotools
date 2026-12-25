@@ -82,9 +82,13 @@ _TEMPLATES_DIR = Path(__file__).resolve().parent.parent / "app" / "templates"
 # Atributos data-i18n (e variantes) usados nos templates.
 _DATA_I18N_RE = re.compile(r'data-i18n(?:-[a-z]+)?="([^"]+)"')
 
+# Confirmações traduzidas de submissão (forms.js): também têm de existir nos
+# 5 locales, caso contrário o utilizador vê a própria chave no diálogo.
+_DATA_CONFIRM_I18N_RE = re.compile(r'data-confirm-i18n="([^"]+)"')
+
 
 def test_template_i18n_keys_exist_in_all_locales():
-    """Todas as chaves data-i18n dos templates existem em todos os locales.
+    """Todas as chaves data-i18n/data-confirm-i18n dos templates existem nos locales.
 
     Expressões Jinja dentro do atributo (``{% ... %}``/``{{ ... }}``) são
     ignoradas: resolvem-se em tempo de renderização para chaves simples.
@@ -92,7 +96,8 @@ def test_template_i18n_keys_exist_in_all_locales():
     used: set[str] = set()
     for template in _TEMPLATES_DIR.rglob("*.html"):
         text = template.read_text(encoding="utf-8")
-        for key in _DATA_I18N_RE.findall(text):
+        candidates = _DATA_I18N_RE.findall(text) + _DATA_CONFIRM_I18N_RE.findall(text)
+        for key in candidates:
             if "{%" in key or "{{" in key:
                 continue
             used.add(key)
