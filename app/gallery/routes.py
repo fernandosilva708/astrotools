@@ -321,8 +321,9 @@ def serve_thumb(image_id: int):
     """Serve a pré-visualização no browser: miniatura JPEG para FITS/TIFF.
 
     Formatos nativos do browser (JPEG/PNG/GIF/WebP) — e falhas na geração da
-    miniatura — caem para o ficheiro original, pelo que o utilizador pode
-    sempre descarregar/clickar na imagem em tamanho real.
+    miniatura — caem para o ficheiro original. Quando o original já não
+    existe (ex.: purge local após backup) e não há miniatura em cache, é
+    servido um placeholder estático em vez de um 404/imagem partida.
     """
     image = GalleryImage.query.get_or_404(image_id)
     if image.user_id != current_user.id:
@@ -332,7 +333,12 @@ def serve_thumb(image_id: int):
     if thumb is not None and thumb.is_file():
         return send_from_directory(thumb.parent, thumb.name, mimetype="image/jpeg")
     filename = Path(image.filepath).name or image.filename
-    return send_from_directory(upload_dir, filename)
+    original = upload_dir / filename
+    if original.is_file():
+        return send_from_directory(upload_dir, filename)
+    # Placeholder estático da aplicação (os stubs tipam static_folder como
+    # opcional; o fallback "static" resolve na root_path do Flask).
+    return send_from_directory(current_app.static_folder or "static", "img/no-preview.jpg")
 
 
 @gallery_bp.route("/upload", methods=["GET", "POST"])

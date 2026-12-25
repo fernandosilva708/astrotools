@@ -348,3 +348,36 @@ def test_ensure_thumbnail_cache_sobrevive_ao_purge(app, tmp_path):
 
     assert cached is not None and cached.is_file()
     assert cached == thumb
+
+
+def test_route_thumb_placeholder_quando_origem_ausente_sem_cache(
+    client, app, tmp_path, monkeypatch
+):
+    """Imagem purgada sem miniatura em cache: placeholder estático, não 404."""
+    upload_dir = _upload_setup(monkeypatch, tmp_path)
+    user_id = _create_user(app, "ph_user", "ph@example.com")
+    client.post("/auth/login", data={"username": "ph_user", "password": "password123"})
+    image_id = _create_image(app, user_id, upload_dir / "sumido.fits")  # nunca existiu
+
+    resp = client.get(f"/gallery/thumb/{image_id}")
+    assert resp.status_code == 200
+    assert resp.mimetype == "image/jpeg"
+    assert resp.data[:2] == b"\xff\xd8"
+    # É mesmo o placeholder estático (bytes idênticos ao ficheiro servido).
+    import pathlib
+
+    placeholder = pathlib.Path(app.static_folder) / "img" / "no-preview.jpg"
+    assert placeholder.is_file()
+    assert resp.data == placeholder.read_bytes()
+
+
+def test_route_thumb_placeholder_para_formato_browser_purgado(client, app, tmp_path, monkeypatch):
+    """JPEG cujo original desapareceu também recebe o placeholder."""
+    upload_dir = _upload_setup(monkeypatch, tmp_path)
+    user_id = _create_user(app, "ph2_user", "ph2@example.com")
+    client.post("/auth/login", data={"username": "ph2_user", "password": "password123"})
+    image_id = _create_image(app, user_id, upload_dir / "sumido.jpg")  # nunca existiu
+
+    resp = client.get(f"/gallery/thumb/{image_id}")
+    assert resp.status_code == 200
+    assert resp.data[:2] == b"\xff\xd8"

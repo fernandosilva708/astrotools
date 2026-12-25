@@ -356,6 +356,7 @@ summary:focus-visible {
 .badge-err { background-color: var(--pico-del-color, #c62828); color: #fff; }
 .badge-solved { padding: 0.25rem 0.5rem; font-size: 0.7rem; background-color: var(--pico-primary-background); color: #fff; border-radius: 4px; }
 .badge-pending { padding: 0.25rem 0.5rem; font-size: 0.7rem; background-color: var(--pico-muted-color); color: #fff; border-radius: 4px; animation: pulse 1.5s infinite; }
+.badge-purged { padding: 0.25rem 0.5rem; font-size: 0.7rem; background-color: var(--pico-muted-border-color, #455a64); color: #fff; border-radius: 4px; }
 
 /* Tabelas */
 .table-sm { font-size: 0.8rem; }

@@ -97,7 +97,9 @@
             <p class="mb-sm"><strong>{{ img.title or img.filename }}</strong></p>
             <p class="font-xs mb-sm">{{ img.created_at|localdt('%Y-%m-%d') }}</p>
             <div class="grid grid-card-row">
-                {% if img.plate_solved %}
+                {% if img.upload_status == 'purged' %}
+                    <span class="badge badge-purged" data-i18n="gallery_purged_badge">Original no backup</span>
+                {% elif img.plate_solved %}
                     <span class="badge contrast badge-solved" data-i18n="gallery_solved_badge">Resolvido</span>
                 {% elif img.astrometry_job_id %}
                     <span class="badge badge-pending" data-i18n="gallery_solving_badge">A resolver...</span>

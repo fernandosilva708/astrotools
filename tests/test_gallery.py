@@ -933,3 +933,25 @@ def test_details_purged_image_hides_download_and_shows_note(client, app, tmp_pat
     body = resp.data.decode()
     assert f'href="/gallery/image/{image_id}"' not in body
     assert 'data-i18n="gallery_purged_note"' in body
+
+
+def test_index_shows_purged_badge(client, app):
+    """Cartão com upload_status='purged' mostra o selo 'Original no backup'."""
+    user_id = create_user(app, "badge_user", "badge@example.com")
+    client.post("/auth/login", data={"username": "badge_user", "password": "password123"})
+    with app.app_context():
+        image = GalleryImage(
+            filename="purged.jpg",
+            title="Purgada",
+            filepath="/tmp/purged.jpg",
+            user_id=user_id,
+            upload_status="purged",
+        )
+        db.session.add(image)
+        db.session.commit()
+
+    resp = client.get("/gallery/")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert 'data-i18n="gallery_purged_badge"' in body
+    assert "badge-purged" in body
