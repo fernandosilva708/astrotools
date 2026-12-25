@@ -71,6 +71,27 @@ jobs:
             exit "$status"
           fi
 
+      # Guarda contra dependências de ordem entre ficheiros de teste: a suite
+      # corre também com os ficheiros em ordem inversa. Detectou poluição via
+      # importlib.reload em 25/12/2026 (503 → 500 consoante a ordem); ver
+      # tests/test_no_module_reload.py.
+      - name: Suite em ordem inversa de ficheiros (guarda anti-ordem)
+        shell: bash
+        env:
+          APP_ENV: testing
+          SECRET_KEY: ci-testing-secret
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          set +e
+          pytest -q $(ls tests/test_*.py | tac | tr '\n' ' ') 2>&1 | tee pytest-reverse.log
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            tail_msg=$(tail -n 40 pytest-reverse.log | tr '\n\r\t' '   ')
+            echo "::error title=Suite em ordem inversa falhou (exit $status)::$tail_msg"
+            exit "$status"
+          fi
+
   # Validação da aplicação num runner Windows (Windows 11): confirma que a
   # suite de testes, as ferramentas de qualidade e o arranque da app funcionam
   # em plataforma não-POSIX (zoneinfo/tzdata, finais de linha, caminhos).
