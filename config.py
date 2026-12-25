@@ -106,16 +106,14 @@ class Config:
     # style="..." foram migrados para classes CSS dedicadas em
     # app/static/css/pico.custom.css (guarda de regressão em
     # tests/test_no_inline_handlers.py e tests/test_security_headers.py).
-    # 'unsafe-hashes' em style-src (R2-8, 25/12/2026): o script de pré-pintura
-    # do tema escuro (js/theme.js) aplica document.documentElement.style.setProperty
-    # (inline via CSSOM) e a folha usa seletores :has([data-theme="..."]) para
-    # neutralizar as regras de cor fixa de terceiros; ambos exigem hashes, não
-    # 'unsafe-inline' (regra de style-src que proíbe <style> e style="" inline).
+    # O tema escuro (R2-8) NÃO requer relaxamento: o theme.js apenas define o
+    # atributo data-theme via setAttribute (não é conteúdo inline) e a folha
+    # usa seletores de atributo simples num ficheiro externo.
     CONTENT_SECURITY_POLICY = os.getenv(
         "CONTENT_SECURITY_POLICY",
         "default-src 'self'; "
         "script-src 'self' https://cdn.jsdelivr.net; "
-        "style-src 'self' 'unsafe-hashes'; "
+        "style-src 'self'; "
         "img-src 'self' data:; "
         "connect-src 'self'; "
         "font-src 'self'; "
