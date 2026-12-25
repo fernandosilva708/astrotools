@@ -76,6 +76,34 @@ def test_base_template_loads_shared_scripts():
         assert js in base, f"base.html não referencia {js}"
 
 
+def test_extension_blocks_not_nested_in_content():
+    """Os blocos de extensão ``scripts``/``head`` têm de ficar no nível superior.
+
+    A base.html posiciona ``{% block scripts %}`` no fim do ``<body>`` e
+    ``{% block head %}`` no ``<head>``. Se um template filho aninhar esses
+    blocos dentro do ``content`` (como aconteceu em config/index.html), o
+    conteúdo é renderizado duas vezes — uma na posição aninhada e outra na
+    posição da base — duplicando scripts e os respetivos listeners.
+    """
+    block_re = re.compile(r"\{%[-\s]+block\s+(\w+)")
+    endblock_re = re.compile(r"\{%[-\s]+endblock")
+    offenders = []
+    for path in _template_files():
+        if path.name == "base.html":
+            continue
+        depth = 0
+        for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+            for match in block_re.finditer(line):
+                if match.group(1) in ("scripts", "head") and depth > 0:
+                    offenders.append(f"{path.name}:{lineno} (profundidade {depth})")
+                depth += 1
+            depth -= len(endblock_re.findall(line))
+    assert not offenders, (
+        "Blocos de extensão aninhados dentro de outros blocos "
+        "(renderizam duas vezes): " + ", ".join(offenders)
+    )
+
+
 def test_head_scripts_use_defer():
     """Scripts no <head> do base.html têm de usar defer (tradução antes da pintura).
 

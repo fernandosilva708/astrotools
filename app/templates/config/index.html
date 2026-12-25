@@ -147,8 +147,11 @@
         <button type="submit" data-i18n="config_save">Guardar</button>
     </form>
 </article>
+{% endblock %}
 
+{# O block scripts fica no nível superior (fora do content), como nos restantes
+   templates: se aninhado no content, é renderizado duas vezes (uma aqui e outra
+   no block scripts da base.html), duplicando os listeners de config-page.js. #}
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/config-page.js') }}"></script>
-{% endblock %}
 {% endblock %}
