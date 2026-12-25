@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from app import db
-from app.models import Observation, User
+from app.models import GalleryImage, Observation, User
 
 
 def create_user(app, username, email):
@@ -139,6 +139,49 @@ def test_observation_export_csv_requires_login(client, app):
     """Sem sessão, a exportação redirecciona para o início de sessão."""
     resp = client.get("/observations/export.csv", follow_redirects=False)
     assert resp.status_code in (302, 401)
+
+
+def test_observation_export_csv_conta_imagens(client, app):
+    """A coluna 'Imagens' do CSV reflete o número de imagens associadas.
+
+    A contagem passou de ``obs.images.count()`` (uma consulta por linha, N+1)
+    para uma única consulta agrupada; o teste confirma que os totais continuam
+    correctos, incluindo observações sem imagens (0).
+    """
+    u_id = create_user(app, "autor_img", "autor_img@example.com")
+
+    with app.app_context():
+        obs_com = Observation(target="M31", notes="Com imagens.", user_id=u_id)
+        obs_sem = Observation(target="Vénus", notes="Sem imagens.", user_id=u_id)
+        db.session.add_all([obs_com, obs_sem])
+        db.session.commit()
+        db.session.add_all(
+            [
+                GalleryImage(
+                    filename="a.fits",
+                    filepath="uploads/a.fits",
+                    user_id=u_id,
+                    observation_id=obs_com.id,
+                ),
+                GalleryImage(
+                    filename="b.fits",
+                    filepath="uploads/b.fits",
+                    user_id=u_id,
+                    observation_id=obs_com.id,
+                ),
+            ]
+        )
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "autor_img", "password": "pass123"})
+    resp = client.get("/observations/export.csv")
+    assert resp.status_code == 200
+    rows = resp.data.decode("utf-8").strip().splitlines()
+    # Cabeçalho + 2 observações; a última coluna é o número de imagens.
+    assert len(rows) == 3
+    assert rows[0].endswith("Imagens")
+    contagens = sorted(row.rsplit(",", 1)[-1] for row in rows[1:])
+    assert contagens == ["0", "2"]
 
 
 def test_safe_float_valores_invalidos():

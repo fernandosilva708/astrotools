@@ -169,6 +169,16 @@ def export_csv():
         .all()
     )
 
+    # Contagem de imagens por observação numa única consulta agrupada (evita
+    # o N+1 de ``obs.images.count()`` por linha — relevante no Raspberry Pi
+    # com diários longos).
+    image_counts = dict(
+        db.session.query(GalleryImage.observation_id, db.func.count(GalleryImage.id))
+        .filter(GalleryImage.observation_id.isnot(None))
+        .group_by(GalleryImage.observation_id)
+        .all()
+    )
+
     buffer = io.StringIO()
     writer = csv.writer(buffer)
     writer.writerow(["Data", "Alvo", "RA", "Dec", "Notas", "Imagens"])
@@ -181,7 +191,7 @@ def export_csv():
                 obs.ra if obs.ra is not None else "",
                 obs.dec if obs.dec is not None else "",
                 obs.notes or "",
-                obs.images.count(),
+                image_counts.get(obs.id, 0),
             ]
         )
 
