@@ -21,16 +21,19 @@ TRANSLATIONS_JS = ROOT / "app" / "static" / "js" / "translations.js"
 
 @pytest.fixture(scope="module")
 def node():
-    """Binário Node, ou skip se não estiver disponível (ex.: runner Windows)."""
+    """Binário Node, ou skip defensivo se não estiver disponível no ambiente."""
     if shutil.which("node") is None:
         pytest.skip("node não disponível neste ambiente")
     return shutil.which("node")
 
 
-def _run_theme_js(node: str, script: dict[str, object]) -> dict:
+def _run_theme_js(node: str, script: dict[str, object], tmp_path) -> dict:
     """Executa ``script`` num DOM simulado com theme.js carregado.
 
-    Devolve o stdout como JSON (o harness do script imprime o resultado).
+    O harness é gravado num ficheiro ``.js`` temporário (e não passado por
+    ``node -e``) porque, no runner Windows, um argumento multi-linha com
+    newlines/aspas/backslashes parte-se na linha de comandos e o stdout vem
+    vazio. Devolve o stdout como JSON (o harness imprime o resultado).
     """
     harness = f"""
 const store = {{}};
@@ -83,12 +86,21 @@ const fire = (ev) => (listeners[ev] || []).forEach((fn) => fn({{key: "Escape"}})
 const result = {script.get("evaluate")};
 console.log(JSON.stringify(result));
 """
-    proc = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30)
+    js_file = tmp_path / "theme_harness.js"
+    js_file.write_text(harness, encoding="utf-8")
+    proc = subprocess.run(
+        [node, str(js_file)],
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        timeout=30,
+    )
     assert proc.returncode == 0, f"theme.js falhou no harness: {proc.stderr}"
+    assert proc.stdout and proc.stdout.strip(), f"harness sem stdout; stderr: {proc.stderr}"
     return json.loads(proc.stdout.strip().splitlines()[-1])
 
 
-def test_tema_inicial_segue_escolha_manual(node):
+def test_tema_inicial_segue_escolha_manual(node, tmp_path):
     """Com "dark" guardado, o tema inicial é escuro e o botão reflete-o."""
     result = _run_theme_js(
         node,
@@ -100,29 +112,32 @@ def test_tema_inicial_segue_escolha_manual(node):
                 icon: globalThis.__icon.textContent,
             })""",
         },
+        tmp_path,
     )
     assert result == {"theme": "dark", "pressed": "true", "icon": "☀️"}
 
 
-def test_tema_inicial_segue_sistema(node):
+def test_tema_inicial_segue_sistema(node, tmp_path):
     """Sem escolha guardada, a preferência do sistema (dark) aplica-se."""
     result = _run_theme_js(
         node,
         {"matchDark": True, "evaluate": 'document.documentElement.getAttribute("data-theme")'},
+        tmp_path,
     )
     assert result == "dark"
 
 
-def test_tema_inicial_claro_por_defeito(node):
+def test_tema_inicial_claro_por_defeito(node, tmp_path):
     """Sem escolha guardada e sem preferência escura, o tema é claro."""
     result = _run_theme_js(
         node,
         {"matchDark": False, "evaluate": 'document.documentElement.getAttribute("data-theme")'},
+        tmp_path,
     )
     assert result == "light"
 
 
-def test_alternancia_persiste_e_sincroniza_botao(node):
+def test_alternancia_persiste_e_sincroniza_botao(node, tmp_path):
     """Clicar no botão inverte o tema, persiste e atualiza aria-pressed/ícone."""
     result = _run_theme_js(
         node,
@@ -143,6 +158,7 @@ def test_alternancia_persiste_e_sincroniza_botao(node):
                 };
             })()""",
         },
+        tmp_path,
     )
     assert result["before"] == "light"
     assert result["after"] == "dark"
