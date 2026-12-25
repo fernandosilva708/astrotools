@@ -18,6 +18,12 @@ function setLanguage(lang) {
 function t(key, vars) {
     const lang = getLanguage();
     let value = (TRANSLATIONS[lang] && TRANSLATIONS[lang][key]) || key;
+    // Fallback opcional como string (segundo argumento): quando a chave não
+    // existe no locale ativo, mostra o fallback em vez da própria chave.
+    // É o mecanismo esperado por telescopius.js, por exemplo.
+    if (typeof vars === "string") {
+        return value === key ? vars : value;
+    }
     // Interpolação opcional: o segundo argumento (objecto) substitui os
     // marcadores {nome} presentes no valor traduzido.
     if (vars && typeof vars === "object") {
