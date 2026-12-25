@@ -50,6 +50,7 @@
                         {% endif %}
                     </td>
                     <td>
+                        <a href="{{ url_for('observations.edit', obs_id=obs.id) }}" role="button" class="secondary outline btn-compact" data-i18n="obs_edit">Editar</a>
                         <form action="{{ url_for('observations.delete', obs_id=obs.id) }}" method="post" data-confirm-i18n="obs_delete_confirm">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                             <button type="submit" class="secondary outline btn-compact" data-i18n="delete">Eliminar</button>

@@ -490,6 +490,11 @@ class _I18nDynamicTextParser(HTMLParser):
         attrd = dict(attrs)
         key = attrd.get("data-i18n")
         simple = key is not None and "{{" not in key and "{%" not in key
+        # ``textarea`` com atributo ``placeholder``: o motor i18n traduz só o
+        # placeholder (i18n.js, ramo TEXTAREA), nunca o conteúdo — o texto
+        # interno (ex.: as notas editáveis) fica intacto e não é offending.
+        if tag == "textarea" and attrd.get("placeholder") is not None:
+            simple = False
         self.stack.append((tag, key if simple else None))
 
     def handle_startendtag(self, tag: str, attrs) -> None:
@@ -510,6 +515,37 @@ class _I18nDynamicTextParser(HTMLParser):
         if tag in [t for t, _ in self.stack]:
             while self.stack and self.stack.pop()[0] != tag:
                 pass
+
+
+def test_i18n_dynamic_parser_excepcao_textarea_placeholder():
+    """Unitários do parser: ``textarea`` com placeholder é exceção legítima.
+
+    O motor i18n traduz só o placeholder de um ``textarea`` com atributo
+    ``placeholder`` (ramo TEXTAREA em i18n.js), pelo que o conteúdo interno
+    (notas editáveis) não é apagado na troca de idioma. Elementos comuns
+    continuam a ser offending quando têm Jinja no texto traduzível.
+    """
+    parser = _I18nDynamicTextParser()
+    parser.feed(
+        '<textarea name="notes" placeholder="Notas..." '
+        'data-i18n="obs_notes_placeholder">{{ obs.notes }}</textarea>'
+    )
+    parser.close()
+    assert parser.offenders == []
+
+    # Sem placeholder o motor cai no ramo genérico (substitui o 1.º nó de
+    # texto) — nesse caso o conteúdo Jinja é offending e tem de ser apanhado.
+    parser_no_ph = _I18nDynamicTextParser()
+    parser_no_ph.feed(
+        '<textarea name="notes" data-i18n="obs_notes_placeholder">{{ obs.notes }}</textarea>'
+    )
+    parser_no_ph.close()
+    assert len(parser_no_ph.offenders) == 1
+
+    parser2 = _I18nDynamicTextParser()
+    parser2.feed('<p data-i18n="titulo">{{ contador }} itens</p>')
+    parser2.close()
+    assert len(parser2.offenders) == 1
 
 
 def test_no_dynamic_content_in_simple_i18n_elements():

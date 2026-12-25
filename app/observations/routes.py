@@ -176,6 +176,65 @@ def add():
     )
 
 
+@observations_bp.route("/edit/<int:obs_id>", methods=["GET", "POST"])
+@login_required
+def edit(obs_id):
+    """Permite corrigir uma entrada existente do diário de observações."""
+    obs = Observation.query.get_or_404(obs_id)
+    if obs.user_id != current_user.id:
+        abort(403)
+
+    if request.method == "POST":
+        target = request.form.get("target", "").strip()
+        notes = request.form.get("notes", "").strip()
+        observed_at_str = request.form.get("observed_at", "").strip()
+        ra = safe_float(request.form.get("ra"))
+        dec = safe_float(request.form.get("dec"))
+
+        if not target:
+            flash_i18n("observation_target_required", "O nome do alvo é obrigatório.", "warning")
+            return redirect(url_for("observations.edit", obs_id=obs.id))
+
+        try:
+            user_tz = get_user_timezone(current_user)
+            if observed_at_str:
+                observed_at_local = datetime.strptime(observed_at_str, "%Y-%m-%dT%H:%M")
+                observed_at = local_input_to_utc_naive(observed_at_local, user_tz)
+            else:
+                observed_at = obs.observed_at or utc_now_naive()
+
+            obs.target = target
+            obs.notes = notes
+            obs.observed_at = observed_at
+            obs.ra = ra
+            obs.dec = dec
+            db.session.commit()
+            flash_i18n("observation_updated", "Observação atualizada com sucesso.", "success")
+            return redirect(url_for("observations.index"))
+        except Exception:
+            db.session.rollback()
+            logger.exception(
+                "Erro ao atualizar observação %s do utilizador %s", obs.id, current_user.id
+            )
+            flash_i18n(
+                "observation_save_failed",
+                "Não foi possível guardar a observação. Verifique os dados introduzidos.",
+                "danger",
+            )
+
+    # Pré-preenchimento com os valores atuais, convertidos para o fuso local.
+    user_tz = get_user_timezone(current_user)
+    observed_local = to_local_time(obs.observed_at, user_tz) if obs.observed_at else None
+    observed_value = observed_local.strftime("%Y-%m-%dT%H:%M") if observed_local else ""
+    return render_template(
+        "observations/edit.html",
+        obs=obs,
+        observed_value=observed_value,
+        prefill_ra=f"{obs.ra:.4f}" if obs.ra is not None else "",
+        prefill_dec=f"{obs.dec:.4f}" if obs.dec is not None else "",
+    )
+
+
 @observations_bp.route("/export.csv")
 @login_required
 def export_csv():

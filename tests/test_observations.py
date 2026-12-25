@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 from app import db
 from app.models import GalleryImage, Observation, User
+from app.timezone_utils import utc_now_naive
 
 
 def create_user(app, username, email):
@@ -486,3 +487,118 @@ def test_observation_index_pesquisa_por_alvo_e_notas(client, app):
     assert "M31" in body4
     assert "Vénus" in body4
     assert 'value=""' in body4
+
+
+def test_observation_edit_atualiza_campos(client, app):
+    """A rota /observations/edit/<id> corrige alvo, notas, data e coordenadas."""
+    u_id = create_user(app, "edit_user", "edit_user@example.com")
+    with app.app_context():
+        obs = Observation(target="M31", notes="Nota antiga.", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+
+    client.post("/auth/login", data={"username": "edit_user", "password": "pass123"})
+
+    # GET mostra o formulário pré-preenchido.
+    resp = client.get(f"/observations/edit/{obs_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert 'value="M31"' in body
+    assert "Nota antiga." in body
+    assert 'data-i18n="obs_edit_title"' in body
+
+    # POST corrige os campos.
+    resp2 = client.post(
+        f"/observations/edit/{obs_id}",
+        data={
+            "target": "NGC 7000",
+            "notes": "Nota corrigida.",
+            "observed_at": "2026-12-20T22:30",
+            "ra": "315.3",
+            "dec": "30.2",
+        },
+        follow_redirects=True,
+    )
+    assert resp2.status_code == 200
+    with app.app_context():
+        updated = db.session.get(Observation, obs_id)
+        assert updated is not None
+        assert updated.target == "NGC 7000"
+        assert updated.notes == "Nota corrigida."
+        assert updated.ra == 315.3
+        assert updated.dec == 30.2
+
+
+def test_observation_edit_alvo_vazio_redireciona(client, app):
+    """Sem alvo o POST não guarda e volta ao formulário de edição."""
+    u_id = create_user(app, "edit_user2", "edit_user2@example.com")
+    with app.app_context():
+        obs = Observation(target="M42", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+
+    client.post("/auth/login", data={"username": "edit_user2", "password": "pass123"})
+    resp = client.post(f"/observations/edit/{obs_id}", data={"target": "  "})
+    assert resp.status_code == 302
+    assert f"/observations/edit/{obs_id}" in resp.headers["Location"]
+    with app.app_context():
+        unchanged = db.session.get(Observation, obs_id)
+        assert unchanged is not None
+        assert unchanged.target == "M42"  # não foi alterado
+
+
+def test_observation_edit_sem_permissao(client, app):
+    """Editar uma observação de outro utilizador devolve 403."""
+    u_id = create_user(app, "edit_owner", "edit_owner@example.com")
+    create_user(app, "edit_intruder", "edit_intruder@example.com")
+    with app.app_context():
+        obs = Observation(target="Vénus", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+
+    client.post("/auth/login", data={"username": "edit_intruder", "password": "pass123"})
+    assert client.get(f"/observations/edit/{obs_id}").status_code == 403
+    assert client.post(f"/observations/edit/{obs_id}", data={"target": "X"}).status_code == 403
+
+
+def test_observation_edit_data_invalida_rollback(client, app):
+    """Uma data em formato inválido activa o rollback e a flash de falha."""
+    u_id = create_user(app, "edit_bad_date", "edit_bad_date@example.com")
+    with app.app_context():
+        obs = Observation(target="M13", observed_at=utc_now_naive(), user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+        original_dt = obs.observed_at
+
+    client.post("/auth/login", data={"username": "edit_bad_date", "password": "pass123"})
+    resp = client.post(
+        f"/observations/edit/{obs_id}",
+        data={"target": "M13", "observed_at": "20/12/2026 22:30"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    with app.app_context():
+        unchanged = db.session.get(Observation, obs_id)
+        assert unchanged is not None
+        # Nada foi gravado: a transacção foi revertida.
+        assert unchanged.target == "M13"
+        assert unchanged.observed_at == original_dt
+
+
+def test_observation_index_botao_editar(client, app):
+    """O diário mostra o botão 'Editar' em cada linha."""
+    u_id = create_user(app, "edit_btn_user", "edit_btn_user@example.com")
+    with app.app_context():
+        obs = Observation(target="Jupiter", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+
+    client.post("/auth/login", data={"username": "edit_btn_user", "password": "pass123"})
+    resp = client.get("/observations/")
+    assert resp.status_code == 200
+    assert f'href="/observations/edit/{obs_id}"' in resp.data.decode()
