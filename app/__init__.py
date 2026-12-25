@@ -152,6 +152,21 @@ def register_error_handlers(app):
     pedidos HTML recebem páginas traduzíveis de ``errors/``.
     """
 
+    @app.errorhandler(403)
+    def forbidden(e):
+        if request.is_json or request.path.startswith("/api"):
+            return (
+                jsonify(
+                    {
+                        "error": "Acesso negado",
+                        "error_key": "error_403_denied",
+                        "code": 403,
+                    }
+                ),
+                403,
+            )
+        return render_template("errors/403.html"), 403
+
     @app.errorhandler(404)
     def page_not_found(e):
         if request.is_json or request.path.startswith("/api"):
