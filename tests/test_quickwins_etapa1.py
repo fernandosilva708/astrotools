@@ -160,7 +160,11 @@ def test_upload_over_limit_returns_413(app):
     client = app.test_client()
     resp = client.post("/auth/login", data={"username": "x" * 100, "password": "y" * 100})
     assert resp.status_code == 413
-    assert "tamanho máximo" in resp.get_data(as_text=True)
+    body = resp.get_data(as_text=True)
+    assert "tamanho máximo" in body
+    # desde 25/12/2026 o 413 HTML é uma página traduzível (antes era texto
+    # simples em PT); a guarda confirma que o template errors/413.html correu.
+    assert 'data-i18n="error_413_title"' in body
 
 
 def _load_init_db_module():

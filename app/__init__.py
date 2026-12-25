@@ -145,26 +145,52 @@ def configure_logging(app):
 
 
 def register_error_handlers(app):
-    """Regista gestores semânticos para erros HTTP comuns (404 e 500)."""
+    """Regista gestores semânticos para erros HTTP comuns (404, 413 e 500).
+
+    Os payloads JSON incluem ``error_key`` para os clientes JS traduzirem a
+    mensagem (o campo ``error`` mantém a fallback PT, como nas rotas); os
+    pedidos HTML recebem páginas traduzíveis de ``errors/``.
+    """
 
     @app.errorhandler(404)
     def page_not_found(e):
         if request.is_json or request.path.startswith("/api"):
-            return jsonify({"error": "Recurso não encontrado", "code": 404}), 404
+            return (
+                jsonify(
+                    {
+                        "error": "Recurso não encontrado",
+                        "error_key": "error_404_not_found",
+                        "code": 404,
+                    }
+                ),
+                404,
+            )
         return render_template("errors/404.html"), 404
 
     @app.errorhandler(413)
     def request_entity_too_large(e):
         message = "O ficheiro enviado excede o tamanho máximo permitido."
         if request.is_json or request.path.startswith("/api"):
-            return jsonify({"error": message, "code": 413}), 413
-        return message, 413
+            return (
+                jsonify({"error": message, "error_key": "error_413_message", "code": 413}),
+                413,
+            )
+        return render_template("errors/413.html"), 413
 
     @app.errorhandler(500)
     def internal_server_error(e):
         app.logger.error(f"Erro interno de servidor: {e}")
         if request.is_json or request.path.startswith("/api"):
-            return jsonify({"error": "Erro interno de servidor", "code": 500}), 500
+            return (
+                jsonify(
+                    {
+                        "error": "Erro interno de servidor",
+                        "error_key": "error_500_internal",
+                        "code": 500,
+                    }
+                ),
+                500,
+            )
         return render_template("errors/500.html"), 500
 
 

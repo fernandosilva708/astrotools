@@ -1,0 +1,20 @@
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+{% extends "base.html" %}
+
+{% block title_key %}page_title_413{% endblock %}
+{% block title %}Ficheiro Demasiado Grande (413) - AstroTools{% endblock %}
+
+{% block content %}
+<article class="error-card">
+    <header>
+        <hgroup>
+            <h1>📦 413</h1>
+            <p><strong data-i18n="error_413_title">Ficheiro Demasiado Grande</strong></p>
+        </hgroup>
+    </header>
+    <p data-i18n="error_413_message">O ficheiro enviado excede o tamanho máximo permitido. Reduza o ficheiro ou envie-o em partes menores.</p>
+    <footer>
+        <a href="{{ url_for('dashboard.index') }}" role="button" class="contrast" data-i18n="error_back_home">Voltar ao Início</a>
+    </footer>
+</article>
+{% endblock %}
