@@ -33,6 +33,12 @@ def file_app(tmp_path, monkeypatch):
         db.create_all()
         yield app
         db.session.remove()
+        # Fecha as ligações ao DB em ficheiro de imediato (as threads de teste
+        # já foram unidas). Se as conexões ficassem abertas para o recolector,
+        # a finalização sqlite3 poderia correr durante o engine.dispose() de
+        # outro teste e provocar um SIGSEGV intermitente no CI; um dispose
+        # determinístico elimina as ligações nesta thread, antes do GC.
+        db.engine.dispose()
 
 
 def test_concurrent_acquire_only_one_winner(file_app):
