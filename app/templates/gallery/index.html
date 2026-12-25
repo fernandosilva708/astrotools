@@ -95,7 +95,7 @@
         </a>
         <div class="card-body">
             <p class="mb-sm"><strong>{{ img.title or img.filename }}</strong></p>
-            <p class="font-xs mb-sm">{{ img.created_at.strftime('%Y-%m-%d') }}</p>
+            <p class="font-xs mb-sm">{{ img.created_at|localdt('%Y-%m-%d') }}</p>
             <div class="grid grid-card-row">
                 {% if img.plate_solved %}
                     <span class="badge contrast badge-solved" data-i18n="gallery_solved_badge">Resolvido</span>

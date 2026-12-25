@@ -54,6 +54,29 @@ def test_filtro_localdt_fora_de_pedido_usa_fuso_predefinido(app):
     assert resultado.startswith("2026-12-25")
 
 
+def test_templates_nao_usam_strftime_direto():
+    """Os templates apresentam datas sempre via filtro localdt, nunca strftime.
+
+    As datas na BD são UTC (``utc_now``); ``strftime`` direto mostrava a data
+    UTC ao utilizador (ex.: a galeria mostrava o dia errado perto da medianoite
+    em fusos com desvio). O filtro ``localdt`` converte para o fuso do
+    utilizador ou o predefinido. Corrigido em gallery/index.html a
+    25/12/2026; esta guarda impede a regressão.
+    """
+    from pathlib import Path
+
+    templates_dir = Path(__file__).resolve().parent.parent / "app" / "templates"
+    offenders: list[str] = []
+    for template in sorted(templates_dir.rglob("*.html")):
+        text = template.read_text(encoding="utf-8")
+        for n, line in enumerate(text.splitlines(), 1):
+            if ".strftime(" in line:
+                offenders.append(f"{template.name}:{n}: {line.strip()[:80]}")
+    assert not offenders, "Templates com strftime direto (usar o filtro localdt):\n" + "\n".join(
+        offenders
+    )
+
+
 def test_formatter_estruturado_em_json():
     """O formatador estruturado emite JSON com metadados quando as_json está ativo."""
     from app import _StructuredFormatter
