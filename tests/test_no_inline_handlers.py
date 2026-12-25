@@ -74,3 +74,20 @@ def test_base_template_loads_shared_scripts():
     base = (TEMPLATES_DIR / "base.html").read_text(encoding="utf-8")
     for js in ("js/translations.js", "js/i18n.js", "js/layout.js", "js/forms.js"):
         assert js in base, f"base.html não referencia {js}"
+
+
+def test_head_scripts_use_defer():
+    """Scripts no <head> do base.html têm de usar defer (tradução antes da pintura).
+
+    Sem defer, a página pintava primeiro em PT e só traduzia em
+    DOMContentLoaded (flash de conteúdo não traduzido). Os scripts do
+    <body> (layout/forms) podem ser síncronos: executam no fim do parse.
+    """
+    base = (TEMPLATES_DIR / "base.html").read_text(encoding="utf-8")
+    head = base.split("</head>", 1)[0]
+    offenders = [
+        tag.strip()
+        for tag in re.findall(r"<script[^>]*>", head, re.IGNORECASE)
+        if "src=" in tag and "defer" not in tag
+    ]
+    assert not offenders, f"Scripts no <head> sem defer: {offenders}"
