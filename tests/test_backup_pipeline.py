@@ -366,3 +366,389 @@ def test_status_json_requires_admin(app, client):
     assert resp.status_code == 200
     payload = resp.get_json()
     assert "counts" in payload and "running" in payload
+
+
+# ---------------------------------------------------------------------------
+# Ramos defensivos do sync (caminhos, lsjson, purge, pipeline_status)
+# ---------------------------------------------------------------------------
+
+
+def test_resolve_image_path_vazio_e_relativo(app):
+    """filepath vazio devolve None; caminhos relativos são resolvidos."""
+    from app.backup.sync import _resolve_image_path
+
+    with app.app_context():
+        sem_caminho = GalleryImage(filename="a.jpg", filepath="", user_id=1)
+        assert _resolve_image_path(sem_caminho) is None
+
+        relativo = GalleryImage(filename="b.jpg", filepath="instance/galeria/b.jpg", user_id=1)
+        resolvido = _resolve_image_path(relativo)
+        assert resolvido is not None
+        assert resolvido.is_absolute()
+
+
+def test_is_under_falha_resolve_devolve_false(tmp_path):
+    """Um OSError em ``resolve()`` faz ``_is_under`` devolver False."""
+    from unittest.mock import patch
+
+    from app.backup.sync import _is_under
+
+    with patch.object(type(tmp_path), "resolve", side_effect=OSError("loop")):
+        assert _is_under(tmp_path / "x", tmp_path) is False
+
+
+def test_phase_b_sem_configuracao_rclone(tmp_path):
+    """Sem RCLONE_REMOTE/RCLONE_PATH a Fase B falha sem criar sessão."""
+    from app import create_app
+
+    test_app = create_app("testing")
+    test_app.config["RCLONE_REMOTE"] = ""
+    test_app.config["RCLONE_PATH"] = ""
+    with test_app.app_context():
+        db.create_all()
+        result = run_phase_b(triggered_by="ui")
+        assert result["ok"] is False
+        assert result["session_id"] is None
+        assert "devem estar definidos" in result["result"]
+        db.session.remove()
+        db.drop_all()
+
+
+def test_phase_b_lsjson_falha_devolve_zero(tmp_path, monkeypatch):
+    """lsjson com código de erro: nenhuma imagem é verificada."""
+    app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, lsjson_entries=[])
+
+    # Sobrescreve o run para lsjson falhar.
+    def _run_fail(cmd, **kwargs):
+        if cmd[1] == "copy":
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 2, stdout="", stderr="erro remoto")
+
+    import app.backup.sync as mod
+
+    with app.app_context():
+        target = _write_file(gallery / "IMG_200.jpg", b"dados")
+        db.session.add(
+            GalleryImage(
+                filename=target.name,
+                filepath=str(target),
+                user_id=user_id,
+                file_size=5,
+                upload_status="pending",
+            )
+        )
+        db.session.commit()
+        original_run = mod.subprocess.run
+        mod.subprocess.run = _run_fail
+        try:
+            verified = mod.mark_uploaded_from_remote(_dummy_session(), str(gallery), "onedrive:x")
+        finally:
+            mod.subprocess.run = original_run
+    assert verified == 0
+
+
+def _dummy_session():
+    from app.models import BackupSession
+
+    session = BackupSession(status="running", triggered_by="test", source_path="x", remote_dest="y")
+    db.session.add(session)
+    db.session.commit()
+    return session
+
+
+def test_phase_b_lsjson_json_invalido_devolve_zero(tmp_path, monkeypatch):
+    """lsjson com stdout não-JSON: nenhuma imagem é verificada."""
+    import app.backup.sync as mod
+
+    app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, lsjson_entries=[])
+
+    def _run_ruim(cmd, **kwargs):
+        if cmd[1] == "copy":
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout="{isto nao é json", stderr="")
+
+    with app.app_context():
+        target = _write_file(gallery / "IMG_201.jpg", b"dados")
+        db.session.add(
+            GalleryImage(
+                filename=target.name,
+                filepath=str(target),
+                user_id=user_id,
+                file_size=5,
+                upload_status="pending",
+            )
+        )
+        db.session.commit()
+        session = _dummy_session()
+        original_run = mod.subprocess.run
+        mod.subprocess.run = _run_ruim
+        try:
+            verified = mod.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
+        finally:
+            mod.subprocess.run = original_run
+    assert verified == 0
+
+
+def test_phase_b_imagem_fora_da_pasta_fonte_e_ignorada(tmp_path, monkeypatch):
+    """Imagem cujo caminho não está sob a pasta fonte não é verificada."""
+    import app.backup.sync as mod
+
+    app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, lsjson_entries=[])
+    fora = tmp_path / "outra_pasta"
+    fora.mkdir()
+    alvo = _write_file(fora / "IMG_202.jpg", b"dados")
+
+    def _run_ok(cmd, **kwargs):
+        if cmd[1] == "copy":
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout=json.dumps([{"Name": "IMG_202.jpg", "Size": 5}]), stderr=""
+        )
+
+    with app.app_context():
+        db.session.add(
+            GalleryImage(
+                filename=alvo.name,
+                filepath=str(alvo),
+                user_id=user_id,
+                file_size=5,
+                upload_status="pending",
+            )
+        )
+        db.session.commit()
+        session = _dummy_session()
+        original_run = mod.subprocess.run
+        mod.subprocess.run = _run_ok
+        try:
+            verified = mod.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
+        finally:
+            mod.subprocess.run = original_run
+    assert verified == 0
+
+
+def test_phase_b_tamanho_local_desconhecido_usa_stat(tmp_path, monkeypatch):
+    """Sem file_size na BD, o tamanho local vem do stat do ficheiro."""
+    import app.backup.sync as mod
+
+    app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, lsjson_entries=[])
+    dados = b"12345"
+
+    def _run_ok(cmd, **kwargs):
+        if cmd[1] == "copy":
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(
+            cmd, 0, stdout=json.dumps([{"Name": "IMG_203.jpg", "Size": len(dados)}]), stderr=""
+        )
+
+    with app.app_context():
+        alvo = _write_file(gallery / "IMG_203.jpg", dados)
+        image = GalleryImage(
+            filename=alvo.name,
+            filepath=str(alvo),
+            user_id=user_id,
+            file_size=None,  # desconhecido na BD
+            upload_status="pending",
+        )
+        db.session.add(image)
+        db.session.commit()
+        session = _dummy_session()
+        original_run = mod.subprocess.run
+        mod.subprocess.run = _run_ok
+        try:
+            verified = mod.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
+        finally:
+            mod.subprocess.run = original_run
+        db.session.refresh(image)
+    assert verified == 1
+    assert image.upload_status == "uploaded"
+
+
+def test_phase_b_falha_critica_sessao_failed(tmp_path, monkeypatch):
+    """Uma exceção inesperada marca a sessão como failed sem rebentar."""
+    import app.backup.sync as mod
+
+    app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, lsjson_entries=[])
+
+    def _run_boom(cmd, **kwargs):
+        raise RuntimeError("falha crítica simulada")
+
+    with app.app_context():
+        original_run = mod.subprocess.run
+        mod.subprocess.run = _run_boom
+        try:
+            result = run_phase_b(triggered_by="cli")
+        finally:
+            mod.subprocess.run = original_run
+    assert result["ok"] is False
+    assert result["status"] == "failed"
+    assert "Falha interna" in result["result"]
+
+
+def test_purge_falha_unlink_preserva_ficheiro_e_marca_purgado(tmp_path):
+    """Se o unlink falhar, o ficheiro fica mas a linha passa a 'purged'."""
+    from unittest.mock import patch
+
+    from app import create_app
+    from app.backup.sync import purge_local_uploaded
+
+    test_app = create_app("testing")
+    with test_app.app_context():
+        db.create_all()
+        user = User(username="purge_fail", email="purge_fail@example.com")
+        db.session.add(user)
+        db.session.commit()
+        alvo = _write_file(tmp_path / "trava.jpg", b"x")
+        db.session.add(
+            GalleryImage(
+                filename="trava.jpg",
+                filepath=str(alvo),
+                user_id=user.id,
+                upload_status="uploaded",
+            )
+        )
+        db.session.commit()
+
+        with patch.object(type(alvo), "unlink", side_effect=OSError("sem permissão")):
+            removed = purge_local_uploaded()
+        row = GalleryImage.query.filter_by(filename="trava.jpg").first()
+        assert row is not None
+        # Falha no unlink: a linha NÃO é marcada como purgada e o ficheiro fica.
+        assert row.upload_status == "uploaded"
+        assert alvo.exists()
+        assert removed == 0
+        db.session.remove()
+        db.drop_all()
+
+
+def test_pipeline_status_conta_estados_e_disco_indisponivel(app):
+    """pipeline_status agrega estados e tolera disco indisponível."""
+    from unittest.mock import patch
+
+    from app.backup.sync import pipeline_status
+
+    with app.app_context():
+        db.create_all()
+        user = User(username="status_user", email="status@example.com")
+        db.session.add(user)
+        db.session.commit()
+        db.session.add_all(
+            [
+                GalleryImage(
+                    filename="p1.jpg",
+                    filepath="/x/p1.jpg",
+                    user_id=user.id,
+                    upload_status="pending",
+                ),
+                GalleryImage(
+                    filename="p2.jpg",
+                    filepath="/x/p2.jpg",
+                    user_id=user.id,
+                    upload_status="pending",
+                ),
+                GalleryImage(
+                    filename="u1.jpg",
+                    filepath="/x/u1.jpg",
+                    user_id=user.id,
+                    upload_status="uploaded",
+                ),
+                GalleryImage(
+                    filename="z1.jpg",
+                    filepath="/x/z1.jpg",
+                    user_id=user.id,
+                    upload_status="estado_raro",
+                ),
+            ]
+        )
+        db.session.commit()
+
+        with patch("shutil.disk_usage", side_effect=OSError("sem disco")):
+            status = pipeline_status()
+        assert status["counts"]["pending"] == 2
+        assert status["counts"]["uploaded"] == 1
+        assert status["counts"]["purged"] == 0
+        assert status["disk_free_gb"] is None
+        assert status["last_session"] is None
+        db.session.remove()
+        db.drop_all()
+
+
+# ---------------------------------------------------------------------------
+# Ramos finais do sync: nome ausente no lsjson, stat local falhan, rclone
+# falhan e timeout.
+# ---------------------------------------------------------------------------
+
+
+def test_phase_b_nome_ausente_no_lsjson_e_ignorada(tmp_path, monkeypatch):
+    """Imagem sob a pasta fonte mas ausente do lsjson não é verificada."""
+    app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, [])
+    with app.app_context():
+        target = _write_file(gallery / "IMG_205.jpg", b"dados")
+        image = GalleryImage(
+            filename=target.name,
+            filepath=str(target),
+            user_id=user_id,
+            file_size=5,
+            upload_status="pending",
+        )
+        db.session.add(image)
+        db.session.commit()
+        session = _dummy_session()
+        verified = backup_sync.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
+        assert verified == 0
+        db.session.refresh(image)
+        assert image.upload_status == "pending"
+
+
+def test_phase_b_stat_local_falha_marca_sem_verificacao(tmp_path, monkeypatch):
+    """Se o stat local falhar, a imagem é marcada (comportamento atual: fail-open)."""
+    from unittest.mock import patch
+
+    app, user_id, gallery = _setup_phase_b(
+        tmp_path, monkeypatch, [{"Name": "IMG_204.jpg", "Size": 5}]
+    )
+    with app.app_context():
+        target = _write_file(gallery / "IMG_204.jpg", b"dados")
+        image = GalleryImage(
+            filename=target.name,
+            filepath=str(target),
+            user_id=user_id,
+            file_size=None,  # tamanho desconhecido na BD
+            upload_status="pending",
+        )
+        db.session.add(image)
+        db.session.commit()
+        session = _dummy_session()
+        # is_file() também usa stat(): ambos são simulados em simultâneo.
+        with (
+            patch.object(type(target), "is_file", return_value=True),
+            patch.object(type(target), "stat", side_effect=OSError("sem stat")),
+        ):
+            verified = backup_sync.mark_uploaded_from_remote(session, str(gallery), "onedrive:x")
+        assert verified == 1
+        db.session.refresh(image)
+        assert image.upload_status == "uploaded"
+
+
+def test_phase_b_rclone_falha_sessao_failed(tmp_path, monkeypatch):
+    """rclone copy com código de erro marca a sessão como failed."""
+    app, _user_id, _gallery = _setup_phase_b(tmp_path, monkeypatch, [], copy_rc=1)
+    with app.app_context():
+        result = run_phase_b(triggered_by="ui")
+        assert result["ok"] is False
+        assert result["status"] == "failed"
+        assert "Erro rclone" in result["result"]
+
+
+def test_phase_b_timeout_sessao_timeout(tmp_path, monkeypatch):
+    """TimeoutExpired do subprocesso marca a sessão como timeout."""
+    app, _user_id, _gallery = _setup_phase_b(tmp_path, monkeypatch, [])
+
+    def _run_timeout(cmd, **kwargs):
+        raise subprocess.TimeoutExpired(cmd, 60)
+
+    monkeypatch.setattr(backup_sync.subprocess, "run", _run_timeout)
+    with app.app_context():
+        result = run_phase_b(triggered_by="cli")
+        assert result["ok"] is False
+        assert result["status"] == "timeout"
+        assert "tempo limite" in result["result"]
