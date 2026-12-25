@@ -258,8 +258,12 @@ def index():
         page=page, per_page=per_page, error_out=False
     )
     images = pagination.items
+    # Apenas as colunas necessárias ao dropdown de associação (evita carregar
+    # ``notes`` e o resto da linha em todas as visitas à página — o Raspberry
+    # Pi beneficia com listas de observações longas).
     observations = (
-        Observation.query.filter_by(user_id=current_user.id)
+        db.session.query(Observation.id, Observation.target, Observation.observed_at)
+        .filter(Observation.user_id == current_user.id)
         .order_by(Observation.observed_at.desc())
         .all()
     )

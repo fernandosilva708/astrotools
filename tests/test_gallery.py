@@ -807,3 +807,36 @@ def test_remove_image_file_swallows_errors(client, app, monkeypatch):
     assert resp.status_code == 200
     with app.app_context():
         assert db.session.get(GalleryImage, img_id) is None
+
+
+def test_gallery_index_observacao_dropdown_render(client, app):
+    """O dropdown de associação renderiza as observações do utilizador.
+
+    A rota consulta apenas ``id``/``target``/``observed_at`` (named tuples)
+    para não carregar ``notes``; este teste garante que o template continua a
+    receber linhas com esses atributos acessíveis.
+    """
+    from app.models import Observation
+
+    user_id = create_user(app, "gal_dd", "gal_dd@example.com")
+    client.post("/auth/login", data={"username": "gal_dd", "password": "password123"})
+
+    with app.app_context():
+        obs = Observation(target="M31", user_id=user_id, notes="x" * 500)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+
+    resp = client.get("/gallery/")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert f'value="{obs_id}"' in body
+    assert "M31" in body
+    # A observação de outro utilizador nunca aparece no dropdown.
+    outro_id = create_user(app, "gal_dd2", "gal_dd2@example.com")
+    with app.app_context():
+        outra = Observation(target="M42", user_id=outro_id)
+        db.session.add(outra)
+        db.session.commit()
+    resp2 = client.get("/gallery/")
+    assert "M42" not in resp2.data.decode()
