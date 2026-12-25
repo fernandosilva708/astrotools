@@ -91,7 +91,7 @@
            (dados do utilizador, não traduzíveis). #}
         <input type="checkbox" name="image_ids" value="{{ img.id }}" class="checkbox-overlay" aria-label="{{ img.title or img.filename }}">
         <a href="{{ url_for('gallery.details', image_id=img.id) }}">
-            <img src="{{ url_for('gallery.serve_image', image_id=img.id) }}" alt="{{ img.title or img.filename }}" class="img-cover">
+            <img src="{{ url_for('gallery.serve_image', image_id=img.id) }}" alt="{{ img.title or img.filename }}" class="img-cover" loading="lazy">
         </a>
         <div class="card-body">
             <p class="mb-sm"><strong>{{ img.title or img.filename }}</strong></p>
