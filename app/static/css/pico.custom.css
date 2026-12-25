@@ -4,9 +4,59 @@
 :root {
     --pico-primary: #007bff;
     --at-accent-blue: #0d6efd;
-    --at-nav-bg: rgba(20, 24, 33, 0.95);
     --at-focus-ring: 0 0 0 3px rgba(13, 110, 253, 0.45);
     --at-transition-base: 0.2s ease-in-out;
+}
+
+/* ===== Tema escuro (R2-8) =====
+   Aplicado por theme.js (escolha manual em localStorage ou preferência do
+   sistema). Os tokens são os mesmos que a paleta escura do Pico.css; os
+   utilitários com cores fixas abaixo recebem variantes para manter o
+   contraste no fundo escuro. */
+:root[data-theme="dark"] {
+    --pico-background-color: #12151c;
+    --pico-card-background-color: #1b1f2a;
+    --pico-color: #e7eaf0;
+    --pico-h1-color: #f4f6fa;
+    --pico-h2-color: #eef1f6;
+    --pico-h3-color: #e7eaf0;
+    --pico-muted-color: #9aa3b2;
+    --pico-muted-border-color: #39404f;
+    --pico-border-color: #39404f;
+    --pico-primary: #4d9fff;
+    --pico-primary-background: #1d4ed8;
+    --pico-primary-border: #1d4ed8;
+    --pico-primary-focus: rgba(77, 159, 255, 0.35);
+    --pico-secondary-background: #2a3140;
+    --pico-secondary-border: #2a3140;
+    --pico-ins-color: #66bb6a;
+    --pico-del-color: #ef5350;
+    --pico-mark-background-color: #ef6c00;
+    --pico-mark-color: #12151c;
+    --pico-contrast: #0d0f14;
+    --pico-contrast-focus: rgba(77, 159, 255, 0.3);
+    --at-accent-blue: #4d9fff;
+}
+
+/* O logo tem fundo de imagem claro (~240-255); no tema escuro recebe um
+   cartão claro arredondado deliberado (a alternativa — escurecer os pixels —
+   destruiria a arte escura do telescópio). */
+:root[data-theme="dark"] .logo-img {
+    border-radius: 8px;
+    padding: 3px;
+    background-color: #eef2f5;
+}
+
+/* Variantes escuras dos utilitários com cores fixas (contraste WCAG). */
+:root[data-theme="dark"] .text-success {
+    color: #66bb6a;
+}
+:root[data-theme="dark"] .text-danger,
+:root[data-theme="dark"] .row-error {
+    color: #ef5350;
+}
+:root[data-theme="dark"] .alert-warning {
+    color: #ffb74d;
 }
 
 /* Link de acessibilidade para navegação por teclado */

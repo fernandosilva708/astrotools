@@ -6,6 +6,10 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     {% block title_key %}{% endblock %}
     <title{% if self.title_key() %} data-i18n="{{ self.title_key() }}"{% endif %}>{% block title %}AstroTools{% endblock %}</title>
+    <!-- Pré-pintura do tema: primeiro script defer do <head> (o defer
+         preserva a ordem, portanto o data-theme é aplicado antes de i18n.js
+         e antes da primeira pintura — sem flash do tema errado). -->
+    <script defer src="{{ url_for('static', filename='js/theme.js') }}"></script>
     <!-- Pico.css -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pico.min.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pico.custom.css') }}">
@@ -49,6 +53,14 @@
                 {% else %}
                 <li><a href="{{ url_for('auth.login') }}" {% if request.endpoint == "auth.login" %}aria-current="page" {% endif %} data-i18n="auth_login">Iniciar Sessão</a></li>
                 {% endif %}
+                <li>
+                    <!-- Alternância de tema claro/escuro (R2-8). aria-pressed
+                         comunica o estado ao leitor de ecrã; o ícone é
+                         decorativo (aria-hidden). -->
+                    <button type="button" id="themeToggle" class="mobile-nav-toggle theme-select" aria-pressed="false" aria-label="Alternar tema claro/escuro" data-i18n-aria-label="nav_aria_theme">
+                        <span class="theme-icon" aria-hidden="true">🌙</span>
+                    </button>
+                </li>
                 <li>
                     <!-- Sem override de papel: o <summary> nativo é focável,
                          abre/fecha com Enter/Espaço e expõe o estado de

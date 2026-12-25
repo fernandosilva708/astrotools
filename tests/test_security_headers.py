@@ -26,7 +26,12 @@ def test_content_security_policy_present(client):
 
 
 def test_csp_script_src_has_no_unsafe_inline(client):
-    """R2-3/R2-4: script-src e style-src não permitem mais inline (templates limpos)."""
+    """R2-3/R2-4: script-src e style-src não permitem 'unsafe-inline'.
+
+    style-src aceita apenas 'unsafe-hashes' (R2-8): necessário para os
+    seletores :has([data-theme=...]) da folha de pré-pintura do tema —
+    hashes não são conteúdo inline e não abrem vetores de injeção.
+    """
     response = client.get("/auth/login")
     csp = response.headers.get("Content-Security-Policy")
     script_src = next(
@@ -37,6 +42,7 @@ def test_csp_script_src_has_no_unsafe_inline(client):
     # migrados para classes CSS; guarda de regressão em test_no_inline_handlers.py).
     style_src = next((part for part in csp.split(";") if part.strip().startswith("style-src")), "")
     assert "'unsafe-inline'" not in style_src
+    assert "'unsafe-hashes'" in style_src
 
 
 def test_permissions_policy_present(client):
