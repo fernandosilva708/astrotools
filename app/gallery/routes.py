@@ -163,11 +163,14 @@ def index():
             return redirect(url_for("gallery.index"))
 
         if action == "delete":
-            for img_id in image_ids:
-                image = GalleryImage.query.get(img_id)
-                if image and image.user_id == current_user.id:
-                    _remove_image_file(image)
-                    db.session.delete(image)
+            # Query única (id.in_) em vez de uma consulta por imagem — mesmo
+            # padrão dos ramos associate/update abaixo.
+            images = GalleryImage.query.filter(
+                GalleryImage.id.in_(image_ids), GalleryImage.user_id == current_user.id
+            ).all()
+            for image in images:
+                _remove_image_file(image)
+                db.session.delete(image)
             db.session.commit()
             flash_i18n("gallery_images_deleted", "Imagens eliminadas.", "success")
 
