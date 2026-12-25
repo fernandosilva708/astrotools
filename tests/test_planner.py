@@ -116,3 +116,155 @@ def test_planner_chart_data(mock_ts, mock_earth, mock_location, auth_client):
     assert len(data["labels"]) == 13
     assert len(data["altitudes"]) == 13
     assert data["altitudes"][0] == 30.0
+
+
+@patch("app.utils.LocationService.get_current_location", return_value=None)
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_index_sem_localizacao_usa_fallback(
+    mock_ts, mock_earth, mock_location, auth_client
+):
+    """Sem localização (None), o planeador recorre às coordenadas de Lisboa."""
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 20.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    response = auth_client.get("/planner/")
+    assert response.status_code == 200
+
+
+def test_planner_index_usa_catalogo_da_bd(auth_client, app):
+    """Com objetos na base de dados, o planeador usa-os em vez do catálogo estático."""
+    from app.models import CelestialObject
+
+    with app.app_context():
+        db.session.add(CelestialObject(name="ObjetoBD1", ra=5.5, dec=12.0))
+        db.session.add(CelestialObject(name="ObjetoBD2", ra=12.0, dec=-30.0))
+        db.session.commit()
+
+    with (
+        patch("app.utils.LocationService.get_current_location") as mock_location,
+        patch("app.planner.routes.earth") as mock_earth,
+        patch("app.planner.routes.ts"),
+    ):
+        mock_loc = MagicMock()
+        mock_loc.latitude = 40.0
+        mock_loc.longitude = -8.0
+        mock_loc.timezone = "Europe/Lisbon"
+        mock_location.return_value = mock_loc
+        mock_observer = MagicMock()
+        mock_earth.__add__.return_value = mock_observer
+        mock_altaz = MagicMock()
+        mock_altaz.degrees = 55.0
+        mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+        response = auth_client.get("/planner/")
+        assert response.status_code == 200
+        body = response.data.decode()
+        assert "ObjetoBD1" in body
+        assert "ObjetoBD2" in body
+
+
+@patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.ts")
+def test_planner_index_efemerides_indisponiveis(mock_ts, mock_location, auth_client):
+    """Se os efemérides estiverem indisponíveis, a lista de objetos fica vazia."""
+    # Importada do módulo sob teste: test_etapa2 recarrega
+    # app.ephemeris.service, criando um objeto de classe distinto.
+    from app.planner.routes import EphemerisDataUnavailable
+
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_loc.timezone = "Europe/Lisbon"
+    mock_location.return_value = mock_loc
+    mock_ts.utc.side_effect = EphemerisDataUnavailable("kernel DE440 indisponível")
+
+    response = auth_client.get("/planner/")
+    assert response.status_code == 200
+    # Nenhum objeto é listado quando o cálculo falha.
+    assert "Polaris" not in response.data.decode()
+
+
+@patch("app.utils.LocationService.get_current_location", return_value=None)
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_chart_sem_localizacao_usa_fallback(
+    mock_ts, mock_earth, mock_location, auth_client
+):
+    """O gráfico de altitude também tolera ausência de localização."""
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 15.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    response = auth_client.get("/planner/chart/Polaris")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data is not None
+    assert len(data["labels"]) == 13
+
+
+def test_planner_chart_objeto_da_bd(auth_client, app):
+    """Um objeto guardado na base de dados é resolvido pelo nome (ilike)."""
+    from app.models import CelestialObject
+
+    with app.app_context():
+        db.session.add(CelestialObject(name="Nebulosa Teste", ra=5.5, dec=12.0))
+        db.session.commit()
+
+    with (
+        patch("app.utils.LocationService.get_current_location") as mock_location,
+        patch("app.planner.routes.earth") as mock_earth,
+        patch("app.planner.routes.ts"),
+    ):
+        mock_loc = MagicMock()
+        mock_loc.latitude = 40.0
+        mock_loc.longitude = -8.0
+        mock_loc.timezone = "Europe/Lisbon"
+        mock_location.return_value = mock_loc
+        mock_observer = MagicMock()
+        mock_earth.__add__.return_value = mock_observer
+        mock_altaz = MagicMock()
+        mock_altaz.degrees = 42.0
+        mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+        response = auth_client.get("/planner/chart/nebulosa teste")
+        assert response.status_code == 200
+        data = response.get_json()
+        assert data is not None
+        assert data["object"] == "nebulosa teste"
+        assert data["altitudes"][0] == 42.0
+
+
+def test_planner_chart_objeto_inexistente_devolve_404(auth_client):
+    """Um objeto desconhecido devolve 404 JSON sem calcular efemérides."""
+    response = auth_client.get("/planner/chart/objeto-que-nao-existe-xyz")
+    assert response.status_code == 404
+    data = response.get_json()
+    assert data is not None
+    assert data["error"] == "Objeto não encontrado"
+
+
+@patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.ts")
+def test_planner_chart_efemerides_indisponiveis_devolve_503(mock_ts, mock_location, auth_client):
+    """Kernel indisponível no gráfico devolve 503 com a mensagem de erro."""
+    # Importada do módulo sob teste (ver comentário no teste anterior).
+    from app.planner.routes import EphemerisDataUnavailable
+
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_loc.timezone = "Europe/Lisbon"
+    mock_location.return_value = mock_loc
+    mock_ts.utc.side_effect = EphemerisDataUnavailable("kernel DE440 indisponível")
+
+    response = auth_client.get("/planner/chart/Polaris")
+    assert response.status_code == 503
+    data = response.get_json()
+    assert data is not None
+    assert "indisponível" in data["error"]
