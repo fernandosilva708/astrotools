@@ -4,7 +4,8 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>{% block title %}AstroTools{% endblock %}</title>
+    {% block title_key %}{% endblock %}
+    <title{% if self.title_key() %} data-i18n="{{ self.title_key() }}"{% endif %}>{% block title %}AstroTools{% endblock %}</title>
     <!-- Pico.css -->
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pico.min.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pico.custom.css') }}">

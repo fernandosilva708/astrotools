@@ -86,9 +86,13 @@ _DATA_I18N_RE = re.compile(r'data-i18n(?:-[a-z]+)?="([^"]+)"')
 # 5 locales, caso contrário o utilizador vê a própria chave no diálogo.
 _DATA_CONFIRM_I18N_RE = re.compile(r'data-confirm-i18n="([^"]+)"')
 
+# Títulos de página (tab do navegador): cada template define o bloco
+# ``title_key`` com a chave traduzida aplicada ao ``<title>`` na base.html.
+_TITLE_KEY_RE = re.compile(r"{%\s*block\s+title_key\s*%}\s*([A-Za-z0-9_]+)\s*{%")
+
 
 def test_template_i18n_keys_exist_in_all_locales():
-    """Todas as chaves data-i18n/data-confirm-i18n dos templates existem nos locales.
+    """Todas as chaves data-i18n/data-confirm-i18n/title_key dos templates existem nos locales.
 
     Expressões Jinja dentro do atributo (``{% ... %}``/``{{ ... }}``) são
     ignoradas: resolvem-se em tempo de renderização para chaves simples.
@@ -96,7 +100,11 @@ def test_template_i18n_keys_exist_in_all_locales():
     used: set[str] = set()
     for template in _TEMPLATES_DIR.rglob("*.html"):
         text = template.read_text(encoding="utf-8")
-        candidates = _DATA_I18N_RE.findall(text) + _DATA_CONFIRM_I18N_RE.findall(text)
+        candidates = (
+            _DATA_I18N_RE.findall(text)
+            + _DATA_CONFIRM_I18N_RE.findall(text)
+            + _TITLE_KEY_RE.findall(text)
+        )
         for key in candidates:
             if "{%" in key or "{{" in key:
                 continue
