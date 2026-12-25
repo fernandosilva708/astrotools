@@ -1,9 +1,11 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Testes das rotas do módulo de Plate Solving (``app/astrometry/routes.py``).
 
-Cobrem o índice com filtro de estado, a submissão manual de imagens
-(auto/offline/online) e o teste da chave da Astrometry.net, com as
-dependências externas (thread de solve, rede) mockadas.
+Cobrem o índice com filtro de estado e a submissão manual de imagens
+(auto/offline/online), com as dependências externas (thread de solve, rede)
+mockadas. O teste da chave da Astrometry.net vive em ``/config`` (com
+``error_key`` traduzível); o endpoint duplicado ``/astrometry/test-key``
+sem consumidor na UI foi removido.
 """
 
 from unittest.mock import patch
@@ -11,7 +13,7 @@ from unittest.mock import patch
 import pytest
 
 from app import db
-from app.astrometry.services import AstrometrySettingsService, ConnectivityService
+from app.astrometry.services import AstrometrySettingsService
 from app.models import GalleryImage, PlateSolveAttempt, User
 
 
@@ -178,58 +180,3 @@ def test_submit_lock_busy_warning(app, client, owner, tmp_path):
         resp = client.post(f"/astrometry/submit/{img.id}", follow_redirects=True)
     assert resp.status_code == 200
     assert "já tem uma resolução em curso" in resp.get_data(as_text=True)
-
-
-# ---------------------------------------------------------------------------
-# POST /astrometry/test-key
-# ---------------------------------------------------------------------------
-def test_test_key_without_key_is_400(app, client, owner, tmp_path):
-    """Sem chave no formulário nem configurada → 400."""
-    # Utilizador sem chave e app sem ASTROMETRY_API_KEY.
-    owner.astrometry_api_key = None
-    db.session.commit()
-    _login(client, "astro_owner")
-    with patch.object(AstrometrySettingsService, "get_api_key", return_value=None):
-        resp = client.post("/astrometry/test-key", data={})
-    assert resp.status_code == 400
-    assert resp.get_json()["success"] is False
-
-
-def test_test_key_without_internet_is_503(app, client, owner, tmp_path):
-    """Sem ligação à Internet → 503."""
-    _login(client, "astro_owner")
-    with patch.object(ConnectivityService, "check_internet", return_value=False):
-        resp = client.post("/astrometry/test-key", data={"api_key": "chave-abc"})
-    assert resp.status_code == 503
-    assert resp.get_json()["success"] is False
-
-
-def test_test_key_valid(app, client, owner, tmp_path):
-    """Chave válida → JSON de sucesso com a mensagem do serviço."""
-    _login(client, "astro_owner")
-    with (
-        patch.object(ConnectivityService, "check_internet", return_value=True),
-        patch.object(
-            AstrometrySettingsService, "test_connection", return_value=(True, "Autenticação OK")
-        ),
-    ):
-        resp = client.post("/astrometry/test-key", data={"api_key": "chave-abc"})
-    assert resp.status_code == 200
-    payload = resp.get_json()
-    assert payload["success"] is True
-    assert "Autenticação OK" in payload["message"]
-
-
-def test_test_key_uses_form_key_over_stored(app, client, owner, tmp_path):
-    """A chave do formulário tem prioridade sobre a chave armazenada."""
-    _login(client, "astro_owner")
-    with (
-        patch.object(ConnectivityService, "check_internet", return_value=True),
-        patch.object(
-            AstrometrySettingsService, "test_connection", return_value=(False, "inválida")
-        ) as mock_test,
-    ):
-        resp = client.post("/astrometry/test-key", data={"api_key": "chave-do-form"})
-    assert resp.status_code == 200
-    # Confirma que foi a chave do formulário (e não a armazenada) a ser testada.
-    assert mock_test.call_args.args[0] == "chave-do-form"

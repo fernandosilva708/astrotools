@@ -8,7 +8,6 @@ from flask import (
     Blueprint,
     abort,
     current_app,
-    jsonify,
     redirect,
     render_template,
     request,
@@ -17,10 +16,7 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy import select
 
-from app.astrometry.services import (
-    AstrometrySettingsService,
-    ConnectivityService,
-)
+from app.astrometry.services import AstrometrySettingsService
 from app.astrometry.solver import start_solving_thread
 from app.models import GalleryImage, PlateSolveAttempt, User
 from app.utils import flash_i18n
@@ -153,25 +149,3 @@ def submit(image_id: int):
         )
 
     return redirect(url_for("astrometry.index"))
-
-
-@astrometry_bp.route("/test-key", methods=["POST"])
-@login_required
-def test_key():
-    """Testa a validade da chave do Astrometry.net."""
-    key = request.form.get("api_key") or AstrometrySettingsService.get_api_key(
-        user=_current_user(), app=current_app
-    )
-    if not key:
-        return jsonify({"success": False, "message": "Nenhuma chave de API fornecida."}), 400
-
-    if not ConnectivityService.check_internet():
-        return jsonify(
-            {
-                "success": False,
-                "message": "Sem ligação à Internet para validar a chave do Astrometry.net.",
-            }
-        ), 503
-
-    valid, msg = AstrometrySettingsService.test_connection(key)
-    return jsonify({"success": valid, "message": msg})
