@@ -56,7 +56,7 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 
 ## Estado atual — 25/12/2026
 
-- **Suite:** **894 testes**, todos a passar (Linux e Windows no CI).
+- **Suite:** **899 testes**, todos a passar (Linux e Windows no CI).
 - **Cobertura global:** **99%** (5224/5231 declarações).
 - Todos os módulos do pacote `app/` estão a **100%**, com a única exceção de
   `app/astrometry/services.py` (99%), cujas 7 linhas em falta são ramos
@@ -76,5 +76,6 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 |---|---|---|---|
 | 23/12/2026 | 188 testes | 74,6% | Baseline inicial (R2-1): `pytest-cov` 7.1.0 instalado, meta de 70% aplicada no CI e no `deploy-rpi.sh`. |
 | 25/12/2026 | 894 testes | 99% | Cobertura concluída: todos os módulos a 100%, excepto ramos defensivos inalcançáveis em `astrometry/services.py` (7 linhas). |
+| 25/12/2026 | 899 testes | 99% | Auditoria i18n: +5 testes de regressão (`tests/test_i18n_consistency.py`) que garantem chaves iguais nos 5 locales, sem valores vazios, e que todas as chaves `data-i18n`/`data-confirm-i18n`/`t()` existem em pt/en/fr/it/de. |
 
 *Actualize esta tabela sempre que a meta ou a baseline mudarem de forma relevante.*
