@@ -45,7 +45,10 @@ def test_acquire_com_integrity_error_de_corrida_devolve_none(app):
         with patch.object(
             db.session,
             "commit",
-            side_effect=[IntegrityError("dup", None, None), None],
+            side_effect=[
+                IntegrityError("dup", None, RuntimeError("unicidade violada")),
+                None,
+            ],
         ):
             job = BackgroundJobService.acquire(job_type="corrida", resource_key="jobs-test:corrida")
         # Sem linha na BD (o INSERT foi revertido), o UPDATE não apanha nada.

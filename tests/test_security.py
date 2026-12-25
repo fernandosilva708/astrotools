@@ -302,21 +302,20 @@ def test_rate_limiter_check_db_sem_ligacao_levantes_erro():
 
 def test_rate_limiter_reset_sem_ligacao_e_com_erro_operacional():
     """_reset_db tolera ausência de ligação e OperationalError na BD."""
-    from unittest.mock import MagicMock, patch
+    from typing import cast
+    from unittest.mock import MagicMock
 
     limiter = SlidingWindowRateLimiter()
     # Sem ligação: nada a fazer, sem exceção.
     limiter._reset_db()
 
     # Com ligação simulada cujo DELETE falha: o erro é engolido.
-    with patch("app.security.sqlite3.connect") as mock_connect:
-        mock_connect.return_value = MagicMock()
-        limiter.init_app(Flask(__name__), "sqlite:///falso.db")
-        assert limiter._db_conn is not None
-        limiter._db_conn.execute.side_effect = sqlite3.OperationalError("no such table")
-        limiter.reset()  # não deve levantar exceção
+    conn = MagicMock()
+    conn.execute.side_effect = sqlite3.OperationalError("no such table")
+    limiter._db_conn = cast(sqlite3.Connection, conn)
+    limiter.reset()  # não deve levantar exceção
 
-        # close() também tolera falhas no fechamento da ligação.
-        limiter._db_conn.close.side_effect = RuntimeError("falha ao fechar")
-        limiter.close()
-        assert limiter._db_conn is None
+    # close() também tolera falhas no fechamento da ligação.
+    conn.close.side_effect = RuntimeError("falha ao fechar")
+    limiter.close()
+    assert limiter._db_conn is None
