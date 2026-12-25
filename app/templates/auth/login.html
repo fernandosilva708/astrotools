@@ -9,11 +9,11 @@
         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
         <label>
             <span data-i18n="auth_username">Utilizador</span>
-            <input type="text" name="username" required autofocus>
+            <input type="text" name="username" autocomplete="username" required autofocus>
         </label>
         <label>
             <span data-i18n="auth_password">Password</span>
-            <input type="password" name="password" required>
+            <input type="password" name="password" autocomplete="current-password" required>
         </label>
         <label>
             <input type="checkbox" name="remember" value="1">

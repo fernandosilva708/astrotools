@@ -103,6 +103,59 @@ def test_templates_th_exigem_scope():
     )
 
 
+def test_nav_links_tem_aria_current():
+    """As ligações da nav do base.html anunciam a página activa (aria-current).
+
+    Leitores de ecrã usam ``aria-current="page"`` para situar o utilizador na
+    navegação. Cada ligação com ``url_for`` (excepto ``auth.logout``, que é
+    acção e não página) deve ter a condição ``request.endpoint``; adicionado
+    a 25/12/2026.
+    """
+    import re
+    from pathlib import Path
+
+    base = (Path(__file__).resolve().parent.parent / "app" / "templates" / "base.html").read_text(
+        encoding="utf-8"
+    )
+    nav = base.split('<ul class="nav-menu"', 1)[-1].split("</nav>", 1)[0]
+    offenders = []
+    for match in re.finditer(r"<li><a href=\"\{\{ url_for\('([^']+)'\) \}\}\"([^>]*)>", nav):
+        endpoint, attrs = match.group(1), match.group(2)
+        if endpoint == "auth.logout":
+            continue
+        if "aria-current" not in attrs:
+            offenders.append(endpoint)
+    assert not offenders, f"Ligações da nav sem aria-current: {offenders}"
+
+
+def test_campos_password_tem_autocomplete():
+    """Todos os campos type=password declaram autocomplete semântico.
+
+    ``current-password`` (login/alteração) e ``new-password`` (registo/nova
+    password) permitem aos gestores de palavras-passe preencher correctamente;
+    sem o atributo o browser não sabe que tipo de credencial é. Adicionado
+    a 25/12/2026 (login, registo e configurações).
+    """
+    import re
+    from pathlib import Path
+
+    templates_dir = Path(__file__).resolve().parent.parent / "app" / "templates"
+    valid_values = {"current-password", "new-password"}
+    offenders = []
+    for template in sorted(templates_dir.rglob("*.html")):
+        text = template.read_text(encoding="utf-8")
+        for match in re.finditer(r"<input[^>]*type=[\"']password[\"'][^>]*>", text, re.IGNORECASE):
+            tag = match.group(0)
+            value = re.search(r"autocomplete=[\"']([^\"']+)[\"']", tag)
+            line = text[: match.start()].count("\n") + 1
+            if not value or value.group(1) not in valid_values:
+                offenders.append(f"{template.name}:{line}")
+    assert not offenders, (
+        "Campos password sem autocomplete válido (current-password/new-password):\n"
+        + "\n".join(offenders)
+    )
+
+
 def test_formatter_estruturado_em_json():
     """O formatador estruturado emite JSON com metadados quando as_json está ativo."""
     from app import _StructuredFormatter

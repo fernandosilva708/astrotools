@@ -28,7 +28,7 @@
                 </label>
                 <label>
                     <span data-i18n="config_email">Email</span>
-                    <input type="email" name="email" value="{{ current_user.email or '' }}" required>
+                    <input type="email" name="email" value="{{ current_user.email or '' }}" autocomplete="email" required>
                 </label>
             </div>
         </div>
@@ -36,11 +36,11 @@
         <h3 data-i18n="config_change_password">Alterar Password</h3>
         <label>
             <span data-i18n="config_current_password">Password Atual (Necessária para alterar password)</span>
-            <input type="password" name="current_password">
+            <input type="password" name="current_password" autocomplete="current-password">
         </label>
         <label>
             <span data-i18n="config_new_password">Nova Password</span>
-            <input type="password" name="new_password">
+            <input type="password" name="new_password" autocomplete="new-password">
         </label>
         
         <h3 data-i18n="config_apis_backup">APIs & Integrações</h3>
