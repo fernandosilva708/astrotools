@@ -82,6 +82,27 @@ def index():
     )
 
 
+@observations_bp.route("/details/<int:obs_id>")
+@login_required
+def details(obs_id):
+    """Apresenta uma observação do diário com as imagens associadas.
+
+    Página de consulta (leitura) complementar à edição: mostra os metadados da
+    observação e as imagens ligadas, servindo de destino para o link "ver no
+    diário" da galeria e para a lista do diário.
+    """
+    obs = Observation.query.get_or_404(obs_id)
+    if obs.user_id != current_user.id:
+        abort(403)
+    # Imagens associadas numa consulta única, mais recentes primeiro.
+    images = (
+        GalleryImage.query.filter_by(observation_id=obs.id)
+        .order_by(GalleryImage.created_at.desc())
+        .all()
+    )
+    return render_template("observations/details.html", obs=obs, images=images)
+
+
 @observations_bp.route("/add", methods=["GET", "POST"])
 @login_required
 def add():

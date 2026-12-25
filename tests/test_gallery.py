@@ -1338,3 +1338,33 @@ def test_gallery_unlink_sem_ligacao_avisa(client, app):
     resp = client.post(f"/gallery/unlink/{img_id}", follow_redirects=True)
     assert resp.status_code == 200
     assert "não está associada" in resp.data.decode()
+
+
+def test_gallery_details_link_ver_no_diario_aponta_para_detalhes(client, app):
+    """O link "ver no diário" da ficha da imagem leva à página de detalhes da observação."""
+    from app.models import Observation
+
+    dono_id = create_user(app, "gal_vdono", "gal_vdono@example.com")
+    client.post("/auth/login", data={"username": "gal_vdono", "password": "password123"})
+
+    with app.app_context():
+        obs = Observation(target="M27", user_id=dono_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+        img = GalleryImage(
+            filename="dumbbell.jpg",
+            title="Dumbbell",
+            filepath="uploads/dumbbell.jpg",
+            user_id=dono_id,
+            observation_id=obs_id,
+        )
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    # O resumo da observação liga à sua página de detalhes (não à lista geral).
+    assert f"/observations/details/{obs_id}" in body

@@ -105,6 +105,101 @@ def test_observation_delete_security(client, app):
         assert db.session.get(Observation, obs_id) is None
 
 
+def test_observation_details_pagina_completa(client, app):
+    """A página de detalhes mostra os metadados e as imagens associadas."""
+    u_id = create_user(app, "detalhes_obs", "detalhes@example.com")
+    with app.app_context():
+        obs = Observation(
+            target="M42",
+            notes="Nebulosa de Orion com boa transparência.",
+            ra=83.8221,
+            dec=-5.3911,
+            user_id=u_id,
+        )
+        db.session.add(obs)
+        db.session.commit()
+        db.session.add(
+            GalleryImage(
+                filename="orion.fits",
+                filepath="uploads/orion.fits",
+                title="M42 Light",
+                user_id=u_id,
+                observation_id=obs.id,
+            )
+        )
+        db.session.commit()
+        obs_id = obs.id
+
+    client.post("/auth/login", data={"username": "detalhes_obs", "password": "pass123"})
+    resp = client.get(f"/observations/details/{obs_id}")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    # Metadados visíveis.
+    assert "M42" in body
+    assert "Nebulosa de Orion" in body
+    assert "83.8221" in body
+    # A imagem associada aparece com link para a ficha da galeria.
+    assert "M42 Light" in body
+    assert "/gallery/details/" in body
+
+
+def test_observation_details_sem_imagens(client, app):
+    """Uma observação sem imagens mostra a mensagem "sem imagens associadas"."""
+    u_id = create_user(app, "sem_img_obs", "semimg@example.com")
+    with app.app_context():
+        obs = Observation(target="Vénus", notes="Fase gibosa.", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+
+    client.post("/auth/login", data={"username": "sem_img_obs", "password": "pass123"})
+    resp = client.get(f"/observations/details/{obs_id}")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "Vénus" in body
+    # A mensagem de "sem imagens" é renderizada (chave i18n com fallback PT).
+    assert "obs_detail_no_images" in body
+
+
+def test_observation_details_acesso_negado(client, app):
+    """A página de detalhes de outra pessoa devolve 403."""
+    u1_id = create_user(app, "proprio_det", "proprio@example.com")
+    create_user(app, "estranho_det", "estranho@example.com")
+    with app.app_context():
+        obs = Observation(target="Saturno", user_id=u1_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+
+    client.post("/auth/login", data={"username": "estranho_det", "password": "pass123"})
+    resp = client.get(f"/observations/details/{obs_id}")
+    assert resp.status_code == 403
+
+
+def test_observation_details_inexistente_404(client, app):
+    """Um id inexistente devolve 404."""
+    create_user(app, "det404_obs", "det404@example.com")
+    client.post("/auth/login", data={"username": "det404_obs", "password": "pass123"})
+    resp = client.get("/observations/details/999999")
+    assert resp.status_code == 404
+
+
+def test_observation_index_tem_botao_detalhes(client, app):
+    """A lista do diário liga cada registo à sua página de detalhes."""
+    u_id = create_user(app, "idx_det_obs", "idxdet@example.com")
+    with app.app_context():
+        obs = Observation(target="M13", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+
+    client.post("/auth/login", data={"username": "idx_det_obs", "password": "pass123"})
+    resp = client.get("/observations/")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert f"/observations/details/{obs_id}" in body
+
+
 def test_observation_export_csv(client, app):
     """A exportação CSV devolve apenas as observações do utilizador autenticado."""
     u1_id = create_user(app, "autor_csv", "autor_csv@example.com")

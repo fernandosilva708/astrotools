@@ -85,9 +85,8 @@
                 {% if image.observation_id is none %}
                 <a href="{{ url_for('observations.add', from_image=image.id) }}" role="button" class="secondary btn-full mt-sm" data-i18n="obs_create_from_image">Criar Observação</a>
                 {% elif observation %}
-                {# Observação associada: resumo em linha (o diário não tem
-                   página de detalhes e a observação pode estar em qualquer
-                   página da paginação, por isso um âncora não bastaria). #}
+                {# Observação associada: resumo em linha com link para a página
+                   de detalhes do diário. #}
                 <div class="mt-sm">
                     <p class="mb-0">
                         <small data-i18n="obs_linked_to">Associada à observação</small>
@@ -100,7 +99,7 @@
                     <p class="mb-0"><small>{{ observation.notes }}</small></p>
                     {% endif %}
                     <p class="mb-0">
-                        <a href="{{ url_for('observations.index') }}" data-i18n="obs_view_in_journal">ver no diário</a>
+                        <a href="{{ url_for('observations.details', obs_id=observation.id) }}" data-i18n="obs_view_in_journal">ver no diário</a>
                     </p>
                     {# Desassociar a imagem da observação (a imagem mantém-se na galeria). #}
                     <form action="{{ url_for('gallery.unlink', image_id=image.id) }}" method="post" class="mt-sm">

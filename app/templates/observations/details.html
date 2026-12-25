@@ -1,0 +1,70 @@
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+{% extends 'base.html' %}
+{% block title_key %}page_title_obs_details{% endblock %}
+{% block title %}{{ obs.target }} — AstroTools{% endblock %}
+
+{% block content %}
+<nav aria-label="Trilho de navegação" data-i18n-aria-label="nav_aria_breadcrumb">
+  <ul>
+    <li><a href="{{ url_for('observations.index') }}" data-i18n="nav_observations">Diário de Observações</a></li>
+    <li>{{ obs.target }}</li>
+  </ul>
+</nav>
+
+<div class="grid">
+    <section>
+        <article>
+            <h2>{{ obs.target }}</h2>
+            <ul>
+                <li>
+                    <strong data-i18n="eph_date">Data e Hora:</strong>
+                    {{ obs.observed_at|localdt('%Y-%m-%d %H:%M') if obs.observed_at else '—' }}
+                </li>
+                <li>
+                    <strong data-i18n="obs_ra_deg">RA (deg):</strong>
+                    <code>{{ '%.4f'|format(obs.ra) if obs.ra is not none else '—' }}</code>
+                </li>
+                <li>
+                    <strong data-i18n="obs_dec_deg">Dec (deg):</strong>
+                    <code>{{ '%.4f'|format(obs.dec) if obs.dec is not none else '—' }}</code>
+                </li>
+                <li>
+                    <strong data-i18n="obs_notes">Notas:</strong>
+                    {{ obs.notes or '—' }}
+                </li>
+            </ul>
+            <div class="grid">
+                <a href="{{ url_for('observations.edit', obs_id=obs.id) }}" role="button" data-i18n="obs_edit">Editar</a>
+                {# Eliminar exige confirmação traduzível (mesmo padrão da lista). #}
+                <form action="{{ url_for('observations.delete', obs_id=obs.id) }}" method="post" data-confirm-i18n="obs_delete_confirm">
+                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+                    <button type="submit" class="secondary outline" data-i18n="delete">Eliminar</button>
+                </form>
+            </div>
+        </article>
+    </section>
+
+    <section>
+        <article>
+            <h3 data-i18n="obs_detail_images_title">Imagens associadas</h3>
+            {% if images %}
+            <div class="grid grid-fill-250">
+                {% for img in images %}
+                <article class="card-flush">
+                    <a href="{{ url_for('gallery.details', image_id=img.id) }}">
+                        <img src="{{ url_for('gallery.serve_thumb', image_id=img.id) }}" alt="{{ img.title or img.filename }}" class="img-cover" loading="lazy">
+                    </a>
+                    <div class="card-body">
+                        <p class="mb-sm"><strong>{{ img.title or img.filename }}</strong></p>
+                        <p class="font-xs mb-sm">{{ img.created_at|localdt('%Y-%m-%d') }}</p>
+                    </div>
+                </article>
+                {% endfor %}
+            </div>
+            {% else %}
+            <p data-i18n="obs_detail_no_images">Sem imagens associadas a esta observação.</p>
+            {% endif %}
+        </article>
+    </section>
+</div>
+{% endblock %}
