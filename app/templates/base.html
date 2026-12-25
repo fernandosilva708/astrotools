@@ -50,9 +50,13 @@
                 <li><a href="{{ url_for('auth.login') }}" data-i18n="auth_login">Iniciar Sessão</a></li>
                 {% endif %}
                 <li>
+                    <!-- Sem override de papel: o <summary> nativo é focável,
+                         abre/fecha com Enter/Espaço e expõe o estado de
+                         expansão; role="link" e listbox com <a> eram ARIA
+                         inválido (listbox exige role=option nos filhos). -->
                     <details class="dropdown">
-                      <summary aria-haspopup="listbox" role="link" class="secondary theme-select" aria-label="Selecionar Idioma" data-i18n-aria-label="nav_aria_lang">🌐</summary>
-                      <ul role="listbox">
+                      <summary class="secondary theme-select" aria-label="Selecionar Idioma" data-i18n-aria-label="nav_aria_lang">🌐</summary>
+                      <ul>
                         <li><a href="#" data-lang="pt">Português</a></li>
                         <li><a href="#" data-lang="en">English</a></li>
                         <li><a href="#" data-lang="fr">Français</a></li>
