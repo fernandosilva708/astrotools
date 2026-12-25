@@ -25,6 +25,7 @@ from app.gallery.ingest import (
     ingest_seestar_folder,
     unique_destination_path,
 )
+from app.gallery.thumbs import ensure_thumbnail, thumbnail_path_for
 from app.jobs import BackgroundJobService
 from app.models import GalleryImage, Observation, PlateSolveAttempt
 from app.utils import flash_i18n, get_gallery_upload_dir, validate_directory_setting
@@ -139,6 +140,13 @@ def _remove_image_file(image: GalleryImage) -> None:
     """Remove o ficheiro físico de uma imagem apenas se estiver na pasta de uploads."""
     try:
         upload_dir = get_gallery_upload_dir().resolve()
+        # Remove também a miniatura em cache (evita órfãos ao eliminar a imagem).
+        try:
+            thumb = thumbnail_path_for(upload_dir, image.id)
+            if thumb.is_file():
+                thumb.unlink()
+        except (OSError, ValueError):
+            pass
         candidates = [Path(image.filepath)]
         if not Path(image.filepath).is_absolute():
             candidates.append(upload_dir / Path(image.filepath).name)
@@ -303,6 +311,26 @@ def serve_image(image_id: int):
     if image.user_id != current_user.id:
         abort(403)
     upload_dir = get_gallery_upload_dir()
+    filename = Path(image.filepath).name or image.filename
+    return send_from_directory(upload_dir, filename)
+
+
+@gallery_bp.route("/thumb/<int:image_id>")
+@login_required
+def serve_thumb(image_id: int):
+    """Serve a pré-visualização no browser: miniatura JPEG para FITS/TIFF.
+
+    Formatos nativos do browser (JPEG/PNG/GIF/WebP) — e falhas na geração da
+    miniatura — caem para o ficheiro original, pelo que o utilizador pode
+    sempre descarregar/clickar na imagem em tamanho real.
+    """
+    image = GalleryImage.query.get_or_404(image_id)
+    if image.user_id != current_user.id:
+        abort(403)
+    upload_dir = get_gallery_upload_dir()
+    thumb = ensure_thumbnail(image, upload_dir)
+    if thumb is not None and thumb.is_file():
+        return send_from_directory(thumb.parent, thumb.name, mimetype="image/jpeg")
     filename = Path(image.filepath).name or image.filename
     return send_from_directory(upload_dir, filename)
 

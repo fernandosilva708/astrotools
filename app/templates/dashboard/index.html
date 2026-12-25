@@ -373,7 +373,7 @@
                 {% for img in recent_images %}
                 <div class="text-center">
                     <a href="{{ url_for('gallery.details', image_id=img.id) }}">
-                        <img src="{{ url_for('gallery.serve_image', image_id=img.id) }}" alt="{{ img.title or img.filename }}" class="img-thumb">
+                        <img src="{{ url_for('gallery.serve_thumb', image_id=img.id) }}" alt="{{ img.title or img.filename }}" class="img-thumb">
                     </a>
                     <small class="truncate">{{ img.title or img.filename }}</small>
                 </div>
