@@ -376,7 +376,16 @@ def test_gallery_index_filtro_por_observacao(client, app):
     # A imagem de outro utilizador nunca aparece, mesmo com a mesma obs_id.
     assert "de_outro.fits" not in body
 
+    # Indicador do filtro ativo: mostra a observação e link para limpar.
+    assert 'data-i18n="gallery_obs_filter_active"' in body
+    assert "M42" in body  # alvo da observação visível no indicador
+    assert 'data-i18n="gallery_obs_filter_clear"' in body
+    # O formulário de filtros preserva obs num input hidden.
+    assert 'name="obs"' in body
+
     # obs inválido (não numérico) é ignorado: galeria completa.
     resp2 = client.get("/gallery/?obs=abc")
     assert resp2.status_code == 200
     assert "sem_obs.fits" in resp2.data.decode()
+    # Sem filtro ativo, não há indicador.
+    assert 'data-i18n="gallery_obs_filter_active"' not in resp2.data.decode()

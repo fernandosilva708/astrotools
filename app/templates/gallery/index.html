@@ -18,6 +18,8 @@
     
     <!-- Barra de Pesquisa e Filtros Avançados -->
     <form method="get" action="{{ url_for('gallery.index') }}" class="mb-lg">
+        {# Preserva o filtro por observação quando o utilizador aplica outros filtros. #}
+        <input type="hidden" name="obs" value="{{ obs_filter or '' }}">
         <div class="grid grid-fit-180">
             <label class="mb-0">
                 <span class="font-xs" data-i18n="gallery_filter_search">Pesquisa de texto</span>
@@ -57,6 +59,17 @@
             </div>
         </div>
     </form>
+
+    {% if obs_filter %}
+    {# Indicador do filtro por observação (chegado pelo link do diário). #}
+    {% set obs_ativa = observations | selectattr("id", "equalto", obs_filter) | first %}
+    <p class="mb-md" role="status">
+        <small data-i18n="gallery_obs_filter_active">A mostrar apenas as imagens da observação</small>
+        {% if obs_ativa %}<strong> — {{ obs_ativa.target }}</strong>{% endif %}
+        ·
+        <a href="{{ url_for('gallery.index') }}" data-i18n="gallery_obs_filter_clear">Limpar filtro</a>
+    </p>
+    {% endif %}
 </section>
 
 <form id="gallery-form" method="post">

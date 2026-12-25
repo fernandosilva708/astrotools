@@ -37,7 +37,7 @@ O pipeline completo tem três fases:
 
 1. **Fase A — Importação (USB)**: ao importar do Seestar, cada ficheiro é copiado com escrita em `.part` + `fsync` + renomeamento atómico + verificação do hash SHA-256. Ficheiros `.part` nunca entram no índice de uploads. A importação aborta se o espaço livre em disco ficar abaixo de `BACKUP_MIN_FREE_GB` (predefinição: 5 GB).
 2. **Fase B — Sincronização (rclone)**: `scripts/backup-sync.py sync` corre `rclone copy` (nunca `sync`, nunca `--fast-list`, com `--exclude *.part`) e marca como enviadas apenas as imagens cujo nome e tamanho são confirmados no remoto via `rclone lsjson`. Cada execução cria um registo em `backup_sessions` com resultado e contagens.
-3. **Fase C — Retenção local**: `scripts/backup-sync.py purge` elimina localmente apenas ficheiros com `upload_status='uploaded'` (já verificados no remoto). Nunca toca em pendentes nem em originais por confirmar.
+3. **Fase C — Retenção local**: `scripts/backup-sync.py purge` elimina localmente apenas ficheiros com `upload_status='uploaded'` (já verificados no remoto). Nunca toca em pendentes nem em originais por confirmar. Na galeria, as imagens purgadas mantêm a pré-visualização (miniatura em cache em `thumbs/`) e exibem o selo "Original no backup"; o ficheiro completo fica apenas no remoto.
 
 ### Acionamento manual (sem agendador)
 
