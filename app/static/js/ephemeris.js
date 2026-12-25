@@ -59,6 +59,16 @@
             resultsDiv.replaceChildren(p);
         };
 
+        // Erro específico do servidor (data inválida, objeto não suportado,
+        // erro interno). Construído com textContent (DOM seguro); a mensagem
+        // já vem traduzida pelo motor t() a partir do error_key.
+        const showError = (message) => {
+            const p = document.createElement("p");
+            p.className = "alert alert-danger";
+            p.textContent = message;
+            resultsDiv.replaceChildren(p);
+        };
+
         const appendRow = (tbody, label, value) => {
             const tr = document.createElement("tr");
             const labelCell = document.createElement("td");
@@ -93,7 +103,13 @@
                 appendRow(tbody, t("eph_distance"), data.distance);
                 table.appendChild(tbody);
                 resultsDiv.replaceChildren(table);
+            } else if (data.error_key && typeof t === "function") {
+                // Erro fixo com chave: mostra a mensagem traduzida específica
+                // (ex.: formato de data inválido) em vez do aviso genérico.
+                showError(t(data.error_key));
             } else {
+                // Sem error_key (ex.: kernel indisponível, mensagem dinâmica):
+                // mantém-se o aviso genérico "sem efemérides".
                 showNoEphemeris();
             }
         } catch (err) {

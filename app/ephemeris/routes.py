@@ -101,14 +101,25 @@ def calculate():
         else:
             obs_datetime = obs_datetime.astimezone(UTC)
     except ValueError:
+        # error_key permite ao cliente traduzir o erro (fallback PT no "message").
         return jsonify(
-            {"status": "error", "message": "Formato de data inválido. Use AAAA-MM-DD."}
+            {
+                "status": "error",
+                "message": "Formato de data inválido. Use AAAA-MM-DD.",
+                "error_key": "eph_invalid_date",
+            }
         ), 400
 
     try:
         body, body_type = get_body_object(target_name)
         if not body:
-            return jsonify({"status": "error", "message": "Objeto não suportado."}), 404
+            return jsonify(
+                {
+                    "status": "error",
+                    "message": "Objeto não suportado.",
+                    "error_key": "eph_unsupported_object",
+                }
+            ), 404
 
         t = ts.utc(
             obs_datetime.year,
@@ -145,14 +156,26 @@ def calculate():
             }
         )
     except EphemerisDataUnavailable as exc:
+        # Mensagem dinâmica do kernel (mantida em PT por desenho); o cliente
+        # mostra o aviso genérico "sem efemérides" quando não há error_key.
         return jsonify({"status": "error", "message": str(exc)}), 503
     except ValueError:
         return jsonify(
-            {"status": "error", "message": "Formato de data inválido. Use AAAA-MM-DD."}
+            {
+                "status": "error",
+                "message": "Formato de data inválido. Use AAAA-MM-DD.",
+                "error_key": "eph_invalid_date",
+            }
         ), 400
     except Exception:
         logger.exception("Erro ao calcular efemérides para %s", target_name)
-        return jsonify({"status": "error", "message": "Erro interno ao calcular efemérides."}), 500
+        return jsonify(
+            {
+                "status": "error",
+                "message": "Erro interno ao calcular efemérides.",
+                "error_key": "eph_internal_error",
+            }
+        ), 500
 
 
 @ephemeris_bp.route("/calculate_iss", methods=["POST"])

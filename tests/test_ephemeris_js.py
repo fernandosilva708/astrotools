@@ -31,6 +31,9 @@ globalThis.t = (key) => {
         eph_distance: "Distância",
         eph_no_ephemeris: "Não há efemérides",
         eph_update_error: "Erro ao atualizar efemérides.",
+        eph_invalid_date: "Formato de data inválido. Use AAAA-MM-DD.",
+        eph_unsupported_object: "Objeto não suportado.",
+        eph_internal_error: "Erro interno ao calcular efemérides.",
     };
     return dict[key] !== undefined ? dict[key] : key;
 };
@@ -386,6 +389,71 @@ def test_resposta_nao_sucesso_mostra_alerta_sem_efemerides(node, tmp_path):
         "i18n": "eph_no_ephemeris",
         "text": "Não há efemérides",
     }
+
+
+def test_erro_com_error_key_mostra_mensagem_especifica_traduzida(node, tmp_path):
+    """Resposta de erro com error_key mostra a mensagem específica traduzida.
+
+    Diferente do aviso genérico: usa a classe ``alert-danger`` e o texto
+    traduzido da chave (ex.: formato de data inválido), não "sem efemérides".
+    """
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    __status: 400,
+                    status: "error",
+                    message: "Formato de data inválido. Use AAAA-MM-DD.",
+                    error_key: "eph_invalid_date",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                const p = __nodes["results"].children[0];
+                return {
+                    tag: p.tagName,
+                    className: p.className,
+                    text: p.textContent,
+                    hasI18n: "data-i18n" in p.attrs,
+                };
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == {
+        "tag": "P",
+        "className": "alert alert-danger",
+        "text": "Formato de data inválido. Use AAAA-MM-DD.",
+        "hasI18n": False,
+    }
+
+
+def test_erro_com_error_key_sem_motor_t_recorre_ao_generico(node, tmp_path):
+    """Sem t() definido, um erro com error_key ainda mostra o aviso genérico.
+
+    A ramificação específica exige ``typeof t === 'function'``; sem o motor
+    de i18n o cliente não consegue traduzir a chave e mantém o fallback
+    estático "Sem efemérides." (evita mostrar a chave crua ao utilizador).
+    """
+    result = _run_ephemeris_js(
+        node,
+        {
+            "t_code": "",
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {status: "error", error_key: "eph_unsupported_object"};
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return {
+                    className: __nodes["results"].children[0].className,
+                    text: __nodes["results"].children[0].textContent,
+                };
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == {"className": "alert alert-warning", "text": "Sem efemérides."}
 
 
 def test_falha_de_rede_mostra_alerta_sem_efemerides(node, tmp_path):

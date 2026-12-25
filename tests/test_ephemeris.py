@@ -275,18 +275,31 @@ def test_ephemeris_calculate_data_com_fuso_converte_utc(
 
 @patch("app.ephemeris.routes.get_body_object")
 def test_ephemeris_calculate_data_invalida(mock_get_body, auth_client):
-    """Formato de data inválido devolve 400."""
+    """Formato de data inválido devolve 400 com error_key traduzível."""
     mock_get_body.return_value = (MagicMock(), "planet")
     resp = auth_client.post("/ephemeris/calculate", json={"target": "mars", "date": "28-06-2026"})
     assert resp.status_code == 400
-    assert "data" in resp.get_json()["message"].lower()
+    body = resp.get_json()
+    assert "data" in body["message"].lower()
+    assert body["error_key"] == "eph_invalid_date"
+
+
+@patch("app.ephemeris.routes.get_body_object")
+def test_ephemeris_calculate_objeto_nao_suportado(mock_get_body, auth_client):
+    """Objeto desconhecido devolve 404 com error_key traduzível."""
+    mock_get_body.return_value = (None, None)
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "objeto_xyz"})
+    assert resp.status_code == 404
+    body = resp.get_json()
+    assert body["error_key"] == "eph_unsupported_object"
 
 
 @patch("app.ephemeris.routes.get_body_object", side_effect=Exception("falha"))
 def test_ephemeris_calculate_erro_interno(mock_get_body, auth_client):
-    """Falha inesperada no cálculo devolve 500."""
+    """Falha inesperada no cálculo devolve 500 com error_key traduzível."""
     resp = auth_client.post("/ephemeris/calculate", json={"target": "mars"})
     assert resp.status_code == 500
+    assert resp.get_json()["error_key"] == "eph_internal_error"
 
 
 @patch("app.ephemeris.routes.get_body_object")
@@ -297,7 +310,11 @@ def test_ephemeris_calculate_ephemeris_indisponivel(mock_get_body, auth_client):
     mock_get_body.side_effect = EphemerisDataUnavailable("kernel em falta")
     resp = auth_client.post("/ephemeris/calculate", json={"target": "mars"})
     assert resp.status_code == 503
-    assert "kernel" in resp.get_json()["message"]
+    body = resp.get_json()
+    assert "kernel" in body["message"]
+    # Mensagem dinâmica do kernel: sem error_key (o cliente mostra o aviso
+    # genérico "sem efemérides"), mantida em PT por desenho.
+    assert "error_key" not in body
 
 
 # -- /calculate: ramo satélite ----------------------------------------------------
