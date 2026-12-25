@@ -102,3 +102,79 @@ def test_observation_export_csv_requires_login(client, app):
     """Sem sessão, a exportação redirecciona para o início de sessão."""
     resp = client.get("/observations/export.csv", follow_redirects=False)
     assert resp.status_code in (302, 401)
+
+
+def test_safe_float_valores_invalidos():
+    """Valores não numéricos devolvem None em vez de rebentar."""
+    from app.observations.routes import safe_float
+
+    assert safe_float("banana") is None
+    assert safe_float([]) is None  # TypeError capturado
+    assert safe_float("") is None
+    assert safe_float(None) is None
+    assert safe_float("12.5") == 12.5
+
+
+def test_observation_add_alvo_vazio_redireciona(client, app):
+    """Sem alvo, o formulário não é gravado e volta ao editor com aviso."""
+    u_id = create_user(app, "alvo_user", "alvo@example.com")
+    client.post("/auth/login", data={"username": "alvo_user", "password": "pass123"})
+
+    resp = client.post(
+        "/observations/add",
+        data={"target": "   ", "notes": "sem alvo"},
+        follow_redirects=True,
+    )
+    assert resp.status_code == 200
+    assert "O nome do alvo é obrigatório." in resp.get_data(as_text=True)
+    with app.app_context():
+        assert Observation.query.filter_by(user_id=u_id).count() == 0
+
+
+def test_observation_add_erro_de_gravacao_devolve_aviso(client, app):
+    """Uma falha na gravação faz rollback e mostra o aviso de erro."""
+    from unittest.mock import patch
+
+    u_id = create_user(app, "erro_user", "erro@example.com")
+    client.post("/auth/login", data={"username": "erro_user", "password": "pass123"})
+
+    with patch(
+        "app.observations.routes.local_input_to_utc_naive",
+        side_effect=ValueError("data inválida"),
+    ):
+        resp = client.post(
+            "/observations/add",
+            data={"target": "M42", "observed_at": "2026-12-25T22:00"},
+        )
+    # Sem redirect: o formulário é reaberto com o flash de erro.
+    assert resp.status_code == 200
+    assert "Não foi possível guardar a observação." in resp.get_data(as_text=True)
+    with app.app_context():
+        assert Observation.query.filter_by(user_id=u_id).count() == 0
+
+
+def test_observation_add_from_image_preenche_ra_dec(client, app):
+    """O pré-preenchimento a partir de uma imagem inclui RA/Dec quando existem."""
+    from app.models import GalleryImage
+
+    u_id = create_user(app, "prefill_user", "prefill@example.com")
+    client.post("/auth/login", data={"username": "prefill_user", "password": "pass123"})
+
+    with app.app_context():
+        image = GalleryImage(
+            filename="M42_light.fits",
+            filepath="/tmp/M42_light.fits",
+            user_id=u_id,
+            target_name="M42",
+            ra=10.1234,
+            dec=-5.6789,
+        )
+        db.session.add(image)
+        db.session.commit()
+        image_id = image.id
+
+    resp = client.get(f"/observations/add?from_image={image_id}")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert 'value="10.1234"' in body
+    assert 'value="-5.6789"' in body

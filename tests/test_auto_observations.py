@@ -272,3 +272,54 @@ def test_solve_pipeline_respects_disabled_flag(app, user, monkeypatch):
         with patch("app.astrometry.solver.BackgroundJobService"):
             solve_pipeline_background(app, image_id)
     assert Observation.query.count() == 0
+
+
+def test_dedup_window_valor_invalido_usa_predefinicao(app):
+    """Um valor de configuração não numérico recorre à janela predefinida."""
+    from types import SimpleNamespace
+
+    from app.observations.auto import (
+        DEFAULT_DEDUP_WINDOW_HOURS,
+        _dedup_window_hours,
+    )
+
+    invalida = SimpleNamespace(config={"AUTO_OBSERVATION_DEDUP_HOURS": "banana"})
+    assert _dedup_window_hours(invalida) == DEFAULT_DEDUP_WINDOW_HOURS
+    nula = SimpleNamespace(config={"AUTO_OBSERVATION_DEDUP_HOURS": None})
+    assert _dedup_window_hours(nula) == DEFAULT_DEDUP_WINDOW_HOURS
+    # Valores negativos são limitados a 1 hora.
+    negativa = SimpleNamespace(config={"AUTO_OBSERVATION_DEDUP_HOURS": -5})
+    assert _dedup_window_hours(negativa) == 1
+
+
+def test_sem_contexto_de_aplicacao_cria_contexto_proprio(app, user):
+    """Sem contexto ativo, a função cria um contexto próprio e funciona."""
+    image_id = _make_image(user)
+    with patch("app.observations.auto.has_app_context", return_value=False):
+        observation, action = ensure_observation_for_image(app, image_id)
+    assert action == ACTION_CREATED
+    assert observation is not None
+
+
+def test_falha_interna_devolve_skipped(app, user):
+    """Qualquer erro interno é engolido: devolve skipped e não propaga."""
+    with patch(
+        "app.observations.auto._ensure_observation",
+        side_effect=RuntimeError("falha inesperada"),
+    ):
+        observation, action = ensure_observation_for_image(app, 999)
+    assert observation is None
+    assert action == ACTION_SKIPPED
+
+
+def test_falha_com_rollback_que_falha_ainda_devolve_skipped(app, user):
+    """Se nem o rollback funciona, a função continua a devolver skipped."""
+    fake_db = MagicMock()
+    fake_db.session.rollback.side_effect = RuntimeError("rollback falhou")
+    with (
+        patch("app.observations.auto._ensure_observation", side_effect=RuntimeError("falha")),
+        patch("app.observations.auto.db", fake_db),
+    ):
+        observation, action = ensure_observation_for_image(app, 999)
+    assert observation is None
+    assert action == ACTION_SKIPPED
