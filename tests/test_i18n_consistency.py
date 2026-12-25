@@ -119,6 +119,36 @@ def test_template_i18n_keys_exist_in_all_locales():
     assert not missing, f"Chaves data-i18n em falta nos locales: {missing}"
 
 
+# Literais Jinja com texto visível: o scanner HTML ignora expressões ``{{ ... }}``
+# (resolvem-se em tempo de renderização), por isso um literal como
+# ``{{ 'ficheiros verificados' }}`` ficava invisível à auditoria de i18n e era
+# mostrado em PT a todos os idiomas. Heurística: acentuação PT ou duas ou mais
+# palavras de 3+ caracteres; códigos técnicos curtos (ex.: ``'ASTAP'``, ``'—'``)
+# ficam de fora.
+_JINJA_LITERAL_RE = re.compile(r"\{\{\s*'([^']{1,80})'\s*\}\}")
+_JINJA_WORD_RE = re.compile(r"[A-Za-zÀ-ÿ]{3,}")
+_PT_ACCENT_RE = re.compile(r"[áéíóúàâêôãõçÁÉÍÓÚÀÂÊÔÃÕÇ]")
+
+
+def test_no_jinja_string_literals_with_visible_text():
+    """Nenhum literal Jinja ``{{ 'texto' }}`` contém texto visível por traduzir.
+
+    Textos assim devem ser marcados com ``data-i18n`` (com a chave existente)
+    ou ter a chave criada nos 5 locales; caso contrário o utilizador vê PT
+    independentemente do idioma.
+    """
+    offenders: list[str] = []
+    for template in _TEMPLATES_DIR.rglob("*.html"):
+        text = template.read_text(encoding="utf-8")
+        for n, line in enumerate(text.splitlines(), 1):
+            for match in _JINJA_LITERAL_RE.finditer(line):
+                val = match.group(1)
+                words = _JINJA_WORD_RE.findall(val)
+                if _PT_ACCENT_RE.search(val) or len(words) >= 2:
+                    offenders.append(f"{template.name}:{n}: {{{{ {val!r} }}}}")
+    assert not offenders, "Literais Jinja com texto visível por traduzir:\n" + "\n".join(offenders)
+
+
 # Scripts partilhados (traduções dinâmicas via t()); o próprio ficheiro de
 # traduções é excluído para não ler as definições como utilizações.
 _JS_DIR = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
