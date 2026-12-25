@@ -8,9 +8,11 @@ em falta e a monotonicidade (vento/nuvens piores nunca melhoram o rótulo).
 from app.weather.quality import (
     SEEING_FAIR,
     SEEING_GOOD,
+    SEEING_KEYS,
     SEEING_POOR,
     TRANSPARENCY_EXCELLENT,
     TRANSPARENCY_GOOD,
+    TRANSPARENCY_KEYS,
     TRANSPARENCY_POOR,
     average_upper_wind,
     estimate_seeing,
@@ -133,3 +135,28 @@ def test_dew_penalty_spread_intermedio():
     assert _dew_penalty(10.0, 8.0, 50.0) == 15.0  # dispersão 2.0
     assert _dew_penalty(10.0, 8.6, 50.0) == 25.0  # dispersão 1.4 (< 1.5)
     assert _dew_penalty(10.0, 6.0, 50.0) == 0.0  # dispersão 4.0, humidade baixa
+
+
+def test_quality_label_keys_mapping_is_complete():
+    """Cada rótulo devolvido por ``estimate_seeing``/``estimate_transparency`` tem chave i18n.
+
+    As funções só devolvem as constantes ``SEEING_*``/``TRANSPARENCY_*``; se
+    alguém adicionar um rótulo novo sem o registar em ``SEEING_KEYS``/
+    ``TRANSPARENCY_KEYS``, a interface deixaria de o conseguir traduzir (o
+    ``.get()`` devolvia ``None`` e o rótulo PT ficava por traduzir). Este teste
+    falha nesse caso, garantindo que o mapeamento rótulo→chave está completo.
+    """
+    seeing_labels = {SEEING_GOOD, SEEING_FAIR, SEEING_POOR}
+    transparency_labels = {TRANSPARENCY_EXCELLENT, TRANSPARENCY_GOOD, TRANSPARENCY_POOR}
+
+    assert set(SEEING_KEYS) == seeing_labels, (
+        f"SEEING_KEYS não cobre todos os rótulos: faltam {seeing_labels - set(SEEING_KEYS)}, "
+        f"sobram {set(SEEING_KEYS) - seeing_labels}"
+    )
+    assert set(TRANSPARENCY_KEYS) == transparency_labels, (
+        f"TRANSPARENCY_KEYS não cobre todos os rótulos: faltam "
+        f"{transparency_labels - set(TRANSPARENCY_KEYS)}, sobram {set(TRANSPARENCY_KEYS) - transparency_labels}"
+    )
+    # Cada chave mapeada é uma string não vazia (formato de chave i18n).
+    for key in list(SEEING_KEYS.values()) + list(TRANSPARENCY_KEYS.values()):
+        assert isinstance(key, str) and key, f"chave i18n inválida: {key!r}"
