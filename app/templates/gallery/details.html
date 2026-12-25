@@ -3,7 +3,7 @@
 {% block title %}{{ image.title }} — AstroTools{% endblock %}
 
 {% block content %}
-<nav aria-label="breadcrumb">
+<nav aria-label="Trilho de navegação" data-i18n-aria-label="nav_aria_breadcrumb">
   <ul>
     <li><a href="{{ url_for('gallery.index') }}" data-i18n="nav_gallery">Galeria</a></li>
     <li>{{ image.title }}</li>
