@@ -169,6 +169,40 @@ def test_planner_index_usa_catalogo_da_bd(auth_client, app):
 
 
 @patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_registo_link_inclui_coordenadas_em_graus(
+    mock_ts, mock_earth, mock_location, auth_client, app
+):
+    """O botão "Registar" leva RA/Dec em graus decimais (RA do catálogo em horas × 15)."""
+    from app.models import CelestialObject
+
+    with app.app_context():
+        # ra=1.0 h -> 15.0°; dec=45.0° (valores distintos para não ambiguarizar).
+        db.session.add(CelestialObject(name="CoordTeste", ra=1.0, dec=45.0))
+        db.session.commit()
+
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_loc.timezone = "Europe/Lisbon"
+    mock_location.return_value = mock_loc
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 55.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    response = auth_client.get("/planner/")
+    assert response.status_code == 200
+    body = response.data.decode()
+    # O link para o diário traz as coordenadas já convertidas para graus.
+    assert "observations/add" in body
+    assert "ra=15.0000" in body
+    assert "dec=45.0000" in body
+
+
+@patch("app.utils.LocationService.get_current_location")
 @patch("app.planner.routes.ts")
 def test_planner_index_efemerides_indisponiveis(mock_ts, mock_location, auth_client):
     """Se os efemérides estiverem indisponíveis, a lista de objetos fica vazia."""

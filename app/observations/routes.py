@@ -31,6 +31,18 @@ def safe_float(val):
         return None
 
 
+def _prefill_coord(raw):
+    """Normaliza uma coordenada de query para pré-preenchimento do formulário.
+
+    Devolve a coordenada com 4 casas decimais quando é um número válido; caso
+    contrário devolve string vazia (evita pré-preencher lixo no campo numérico).
+    """
+    value = safe_float(raw)
+    if value is None:
+        return ""
+    return f"{value:.4f}"
+
+
 @observations_bp.route("/")
 @login_required
 def index():
@@ -139,11 +151,12 @@ def add():
     # R1-6: pré-preenchimento a partir de uma imagem da galeria (?from_image=<id>).
     from_image_id = request.args.get("from_image", type=int)
     from_image = None
-    # Pré-preenchimento do alvo via ?target= (o planeador liga "Registar" com o
-    # nome do objeto visível); o caso ?from_image= sobrepõe com os dados da imagem.
+    # Pré-preenchimento via query: ?target=/?ra=/?dec= vêm do botão "Registar"
+    # do planeador (coordenadas já em graus decimais); o caso ?from_image=
+    # sobrepõe com os dados da imagem quando existem.
     prefill_target = request.args.get("target", "").strip()
-    prefill_ra = ""
-    prefill_dec = ""
+    prefill_ra = _prefill_coord(request.args.get("ra"))
+    prefill_dec = _prefill_coord(request.args.get("dec"))
     observed_value = now_str
     if from_image_id:
         from_image = GalleryImage.query.get(from_image_id)

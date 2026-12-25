@@ -65,9 +65,13 @@
                 {% endif %}
             </div>
             <footer class="footer-mt">
+                {# Coordenadas em graus decimais para o diário (o planeador já
+                   converteu o RA do catálogo de horas para graus). #}
+                {% set ra_str = '%.4f'|format(obj.ra_deg) %}
+                {% set dec_str = '%.4f'|format(obj.dec) %}
                 <div class="grid">
                     <button class="outline btn-chart btn-xs" data-object="{{ obj.name }}"{% if is_search %} data-start-date="{{ search_date }}" data-start-hora="{{ search_hora }}"{% endif %} data-i18n="planner_altitude_chart">Gráfico</button>
-                    <a href="{{ url_for('observations.add', target=obj.name) }}" role="button" class="outline contrast btn-xs" data-i18n="planner_log_btn">Registar</a>
+                    <a href="{{ url_for('observations.add', target=obj.name, ra=ra_str, dec=dec_str) }}" role="button" class="outline contrast btn-xs" data-i18n="planner_log_btn">Registar</a>
                 </div>
             </footer>
         </article>

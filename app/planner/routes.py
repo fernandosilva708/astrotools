@@ -92,6 +92,11 @@ def index():
                     "azimuth": f"{az.degrees:.1f}°",
                     "visible": alt.degrees > 10,
                     "alt_deg": alt.degrees,
+                    # Coordenadas para o botão "Registar" pré-preencher o diário.
+                    # O catálogo guarda RA em horas; o diário usa graus decimais.
+                    # ``float`` satisfaz o verificador (o dict é heterogéneo).
+                    "ra_deg": float(obj["ra"]) * 15.0,
+                    "dec": obj["dec"],
                 }
             )
     except EphemerisDataUnavailable:

@@ -273,6 +273,31 @@ def test_observation_add_preenche_alvo_do_planeador(client, app):
     assert 'name="target" value="M42"' in body
 
 
+def test_observation_add_preenche_coordenadas_do_planeador(client, app):
+    """Os parâmetros ?ra=/?dec= (graus decimais do planeador) pré-preenchem as coordenadas."""
+    create_user(app, "planner_coords", "planner_coords@example.com")
+    client.post("/auth/login", data={"username": "planner_coords", "password": "pass123"})
+
+    resp = client.get("/observations/add?target=M42&ra=83.8221&dec=-5.3911")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert 'name="ra" value="83.8221"' in body
+    assert 'name="dec" value="-5.3911"' in body
+
+
+def test_observation_add_coordenada_invalida_nao_pre_preenche(client, app):
+    """Uma coordenada de query não numérica é ignorada (não polui o campo numérico)."""
+    create_user(app, "planner_badcoord", "planner_badcoord@example.com")
+    client.post("/auth/login", data={"username": "planner_badcoord", "password": "pass123"})
+
+    resp = client.get("/observations/add?target=M42&ra=banana&dec=abc")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    # Sem valor inválido refletido nos campos numéricos.
+    assert 'name="ra" value="banana"' not in body
+    assert 'name="dec" value="abc"' not in body
+
+
 def test_observation_add_lista_imagens_disponiveis_render(client, app):
     """A lista de seleção de imagens renderiza id/título/ficheiro via named tuples.
 
