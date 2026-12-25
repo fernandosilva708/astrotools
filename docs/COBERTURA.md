@@ -56,7 +56,7 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 
 ## Estado atual — 25/12/2026
 
-- **Suite:** **916 testes**, todos a passar (Linux e Windows no CI).
+- **Suite:** **917 testes**, todos a passar (Linux e Windows no CI).
 - **Cobertura global:** **99%** (5263/5270 declarações; 99,87%).
 - Todos os módulos do pacote `app/` estão a **100%**, com a única exceção de
   `app/astrometry/services.py` (99%), cujas 7 linhas em falta são ramos
@@ -86,5 +86,7 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 | 25/12/2026 | 913 testes | 99,87% | Reforço da completude do mapeamento rótulo→chave: `test_quality_label_keys_mapping_is_complete` garante que todo rótulo devolvido por `estimate_seeing`/`estimate_transparency` tem chave i18n (falha se um rótulo novo for adicionado sem registo). |
 | 25/12/2026 | 914 testes | 99,87% | i18n do rótulo "ficheiros verificados" na última sessão de backup (chave `backup_verified_files` já existia); +1 teste de regressão `test_no_jinja_string_literals_with_visible_text` (literais Jinja `{{ 'texto' }}` com texto visível ficam invisíveis ao scanner HTML). |
 | 25/12/2026 | 915 testes | 99,87% | Limpeza de chaves de tradução mortas (20 chaves × 5 locales removidas, p. ex. `weather_clear`/`obs_target`/`dash_*` de designs antigos); funcionalidade "Lembrar-me" no login ligada à rota (checkbox `name="remember"` já suportado por `login_user`) com teste de regressão `test_login_lembrar_me_autentica_sessao_nova`; botão de backup ganhou `data-confirm-i18n="backup_confirm"` (chave já existente nos 5 locales). |
+| 25/12/2026 | 916 testes | 99,87% | Guarda `test_no_unused_translation_keys`: falha se alguma chave do locale pt ficar sem consumidor (template, `t()` em JS ou constante Python); validada com chave injetada. |
+| 25/12/2026 | 917 testes | 99,87% | `data-i18n-aria-label` nos três campos de edição em lote da galeria (aria-labels PT ficavam em PT em qualquer idioma) + guarda `test_accented_attributes_have_i18n_variant` (atributo placeholder/aria-label/title/alt com acentuação PT exige variante i18n). |
 
 *Actualize esta tabela sempre que a meta ou a baseline mudarem de forma relevante.*

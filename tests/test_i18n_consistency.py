@@ -8,6 +8,7 @@ from __future__ import annotations
 import ast
 import json
 import re
+from html.parser import HTMLParser
 from pathlib import Path
 
 TRANSLATIONS_JS = (
@@ -148,6 +149,53 @@ def test_no_jinja_string_literals_with_visible_text():
                 if _PT_ACCENT_RE.search(val) or len(words) >= 2:
                     offenders.append(f"{template.name}:{n}: {{{{ {val!r} }}}}")
     assert not offenders, "Literais Jinja com texto visível por traduzir:\n" + "\n".join(offenders)
+
+
+# Atributos com texto PT (acentuado) mas sem variante i18n: o motor de i18n
+# só traduz o que está marcado. placeholder aceita a variante genérica
+# (data-i18n num INPUT/TEXTAREA com placeholder define el.placeholder no
+# i18n.js); aria-label/title/alt exigem a variante específica.
+_I18N_ATTR_VARIANTS = {
+    "placeholder": ("data-i18n", "data-i18n-placeholder"),
+    "aria-label": ("data-i18n-aria-label",),
+    "title": ("data-i18n-title",),
+    "alt": ("data-i18n-alt",),
+}
+
+
+class _AttrI18nScanner(HTMLParser):
+    """Procura atributos com acentuação PT sem variante i18n correspondente."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.missing: list[str] = []
+        self._file = ""
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        present = dict(attrs)
+        for attr, variants in _I18N_ATTR_VARIANTS.items():
+            value = present.get(attr)
+            if not value or value.startswith("{") or not _PT_ACCENT_RE.search(value):
+                continue
+            if not any(variant in present for variant in variants):
+                self.missing.append(f'{self._file}:{self.getpos()[0]}: <{tag} {attr}="{value}">')
+
+
+def test_accented_attributes_have_i18n_variant():
+    """Todo atributo placeholder/aria-label/title/alt com texto PT tem variante i18n.
+
+    Sem a variante, o atributo fica em PT independentemente do idioma
+    (ex.: aria-label="Novo título" numa página EN). Foi o caso dos três
+    campos de edição em lote da galeria, corrigido a 25/12/2026.
+    """
+    scanner = _AttrI18nScanner()
+    for template in _TEMPLATES_DIR.rglob("*.html"):
+        scanner._file = template.name
+        scanner.feed(template.read_text(encoding="utf-8"))
+        scanner.reset()
+    assert not scanner.missing, "Atributos com texto PT sem variante i18n:\n" + "\n".join(
+        scanner.missing
+    )
 
 
 # Scripts partilhados (traduções dinâmicas via t()); o próprio ficheiro de
