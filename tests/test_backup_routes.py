@@ -898,18 +898,30 @@ def test_seestar_remote_status_requires_host(app, client, monkeypatch):
 
 
 def test_seestar_remote_status_success(app, client, monkeypatch):
-    """Estado devolvido pelo controlador é encaminhado com connected=True."""
+    """Estado devolvido pelo controlador é encaminhado com connected=True.
+
+    A forma do payload reflete a que a UI de controlo remoto consome:
+    ``tracking``/``slewing`` para a linha de detalhes e ``ra``/``dec``
+    para as coordenadas atuais do telescópio.
+    """
     _login_admin(client)
     monkeypatch.setattr(backup_routes, "get_runtime_config", lambda key, default="": "10.0.0.5")
     monkeypatch.setattr(backup_routes, "SeestarController", _FakeSeestarController)
-    _FakeSeestarController.status = {"state": "connected"}
+    real_status = {
+        "connected": True,
+        "slewing": False,
+        "tracking": True,
+        "ra": 12.5,
+        "dec": -30.0,
+    }
+    _FakeSeestarController.status = real_status
     _FakeSeestarController.constructor_error = None
 
     response = client.get("/backup/seestar/status")
     assert response.status_code == 200
     data = response.get_json()
     assert data["connected"] is True
-    assert data["status"] == {"state": "connected"}
+    assert data["status"] == real_status
 
 
 def test_seestar_remote_status_unavailable(app, client, monkeypatch):
