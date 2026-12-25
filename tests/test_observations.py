@@ -38,6 +38,43 @@ def test_observation_add_and_list(client, app):
         assert obs.dec == 41.269
 
 
+def test_observation_index_paginacao(client, app):
+    """O diário pagina por 25 observações com navegação Anterior/Próximo."""
+    from datetime import datetime, timedelta
+
+    u_id = create_user(app, "obs_pagina", "pag@example.com")
+    client.post("/auth/login", data={"username": "obs_pagina", "password": "pass123"})
+
+    base = datetime(2026, 12, 1, 22, 0, 0)
+    with app.app_context():
+        obs_list = [
+            Observation(
+                target=f"Alvo-{i}",
+                observed_at=base - timedelta(minutes=i),
+                user_id=u_id,
+            )
+            for i in range(26)
+        ]
+        db.session.add_all(obs_list)
+        db.session.commit()
+
+    # Página 1: 25 registos (Alvo-0 a Alvo-24) + controlos de paginação.
+    resp = client.get("/observations/")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert html.count("<tr>") >= 26  # 25 dados + cabeçalho
+    assert "Alvo-0" in html
+    assert "Alvo-25" not in html  # o mais antigo cai na página 2
+    assert 'data-i18n="nav_next"' in html
+
+    # Página 2: o registo remanescente.
+    resp = client.get("/observations/?page=2")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert "Alvo-25" in html
+    assert 'data-i18n="nav_prev"' in html
+
+
 def test_observation_delete_security(client, app):
     """Testa se apenas o autor da observação consegue eliminá-la via POST."""
     u1_id = create_user(app, "autor_obs", "autor@example.com")

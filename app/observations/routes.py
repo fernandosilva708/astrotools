@@ -35,12 +35,17 @@ def safe_float(val):
 @login_required
 def index():
     """Apresenta o histórico de observações registadas pelo utilizador."""
-    observations = (
+    # Paginação unificada (mesmo padrão da galeria): evita carregar todo o
+    # histórico de uma só vez num Raspberry Pi com muitas observações.
+    page = request.args.get("page", 1, type=int)
+    pagination = (
         Observation.query.filter_by(user_id=current_user.id)
         .order_by(Observation.observed_at.desc())
-        .all()
+        .paginate(page=page, per_page=25, error_out=False)
     )
-    return render_template("observations/index.html", observations=observations)
+    return render_template(
+        "observations/index.html", observations=pagination.items, pagination=pagination
+    )
 
 
 @observations_bp.route("/add", methods=["GET", "POST"])
