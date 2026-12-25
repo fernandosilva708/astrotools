@@ -261,6 +261,18 @@ def test_observation_add_from_image_preenche_ra_dec(client, app):
     assert 'value="-5.6789"' in body
 
 
+def test_observation_add_preenche_alvo_do_planeador(client, app):
+    """O parâmetro ?target= (enviado pelo botão "Registar" do planeador) pré-preenche o alvo."""
+    create_user(app, "planner_target", "planner_target@example.com")
+    client.post("/auth/login", data={"username": "planner_target", "password": "pass123"})
+
+    resp = client.get("/observations/add?target=M42")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    # O campo alvo recebe o valor pesquisado no planeador.
+    assert 'name="target" value="M42"' in body
+
+
 def test_observation_add_lista_imagens_disponiveis_render(client, app):
     """A lista de seleção de imagens renderiza id/título/ficheiro via named tuples.
 

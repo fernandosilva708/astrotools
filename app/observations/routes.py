@@ -139,7 +139,9 @@ def add():
     # R1-6: pré-preenchimento a partir de uma imagem da galeria (?from_image=<id>).
     from_image_id = request.args.get("from_image", type=int)
     from_image = None
-    prefill_target = ""
+    # Pré-preenchimento do alvo via ?target= (o planeador liga "Registar" com o
+    # nome do objeto visível); o caso ?from_image= sobrepõe com os dados da imagem.
+    prefill_target = request.args.get("target", "").strip()
     prefill_ra = ""
     prefill_dec = ""
     observed_value = now_str
@@ -154,7 +156,7 @@ def add():
                 "warning",
             )
             return redirect(url_for("gallery.details", image_id=from_image.id))
-        prefill_target = from_image.target_name or from_image.title or ""
+        prefill_target = from_image.target_name or from_image.title or prefill_target
         if from_image.ra is not None:
             prefill_ra = f"{from_image.ra:.4f}"
         if from_image.dec is not None:
