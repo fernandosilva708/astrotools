@@ -389,3 +389,43 @@ def test_gallery_index_filtro_por_observacao(client, app):
     assert "sem_obs.fits" in resp2.data.decode()
     # Sem filtro ativo, não há indicador.
     assert 'data-i18n="gallery_obs_filter_active"' not in resp2.data.decode()
+
+
+def test_delete_observacao_liberta_imagens_sem_as_danar(client, app):
+    """Eliminar uma observação com imagens associadas não as apaga nem rebenta.
+
+    O FK ``gallery_images.observation_id`` não tem ``ondelete`` no esquema
+    (NO ACTION), mas a única eliminação existente passa pelo ORM
+    (``db.session.delete``), onde o SQLAlchemy faz deassign do FK (SET NULL)
+    antes do DELETE — mesmo com ``PRAGMA foreign_keys=ON``. Este teste fixa
+    esse comportamento: as imagens sobrevivem com ``observation_id`` NULL e
+    voltam a aparecer como "não associadas" na galeria.
+    """
+    u_id = create_user(app, "delobs_user", "delobs_user@example.com")
+    with app.app_context():
+        obs = Observation(target="M45", notes="Plêiades.", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        db.session.add(
+            GalleryImage(
+                filename="pleiades.fits",
+                filepath="uploads/pleiades.fits",
+                user_id=u_id,
+                observation_id=obs.id,
+            )
+        )
+        db.session.commit()
+        obs_id = obs.id
+        img = GalleryImage.query.filter_by(filename="pleiades.fits").first()
+        assert img is not None
+        img_id = img.id
+
+    client.post("/auth/login", data={"username": "delobs_user", "password": "pass123"})
+    resp = client.post(f"/observations/delete/{obs_id}", follow_redirects=True)
+    assert resp.status_code == 200
+
+    with app.app_context():
+        assert db.session.get(Observation, obs_id) is None
+        image = db.session.get(GalleryImage, img_id)
+        assert image is not None  # a imagem sobrevive
+        assert image.observation_id is None  # o link é libertado
