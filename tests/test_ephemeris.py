@@ -192,6 +192,7 @@ def test_ephemeris_calculate_iss_invalid_target(mock_get_iss, auth_client):
     assert response.status_code == 400
     data = response.get_json()
     assert data["status"] == "error"
+    assert data["error_key"] == "eph_iss_not_found"
 
 
 @patch("app.ephemeris.routes.loader")
@@ -352,6 +353,7 @@ def test_ephemeris_calculate_iss_erro_interno(auth_client):
             mock_planets.__getitem__.side_effect = RuntimeError("falha")
             resp = auth_client.post("/ephemeris/calculate_iss", json={"target": "mars"})
     assert resp.status_code == 500
+    assert resp.get_json()["error_key"] == "eph_iss_internal_error"
 
 
 def test_ephemeris_calculate_satellite_erro_interno(auth_client):
@@ -361,6 +363,7 @@ def test_ephemeris_calculate_satellite_erro_interno(auth_client):
             mock_planets.__getitem__.side_effect = RuntimeError("falha")
             resp = auth_client.post("/ephemeris/calculate_satellite", json={"target": "mars"})
     assert resp.status_code == 500
+    assert resp.get_json()["error_key"] == "eph_satellite_internal_error"
 
 
 def test_ephemeris_calculate_satellite_alvo_invalido(auth_client):
@@ -368,6 +371,7 @@ def test_ephemeris_calculate_satellite_alvo_invalido(auth_client):
     with patch("app.ephemeris.routes.get_satellite", return_value=MagicMock()):
         resp = auth_client.post("/ephemeris/calculate_satellite", json={"target": "nao-existe"})
     assert resp.status_code == 400
+    assert resp.get_json()["error_key"] == "eph_satellite_not_found"
 
 
 # -- /update_ephemeris: falhas parciais --------------------------------------------

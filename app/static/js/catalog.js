@@ -10,7 +10,11 @@ document.addEventListener('DOMContentLoaded', () => {
     document.querySelectorAll('form[data-confirm-delete]').forEach((form) => {
         form.addEventListener('submit', (event) => {
             const targetName = form.getAttribute('data-confirm-delete') || 'este alvo';
-            const message = `Eliminar "${targetName}" do catálogo? Esta ação não pode ser anulada.`;
+            // Mensagem traduzível via chave i18n com interpolação {nome};
+            // o literal PT fica como reserva caso o motor i18n não esteja ativo.
+            const message = typeof t === "function"
+                ? t("catalog_delete_confirm", { nome: targetName })
+                : `Eliminar "${targetName}" do catálogo? Esta ação não pode ser anulada.`;
             if (!window.confirm(message)) {
                 event.preventDefault();
             }

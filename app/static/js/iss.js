@@ -25,10 +25,16 @@
                 body: JSON.stringify({ target }),
             });
             const data = await res.json();
+            // error_key permite traduzir os erros fixos do servidor; sem ele
+            // usa a mensagem PT devolvida ou uma chave genérica.
+            const detail =
+                data.error_key && typeof t === "function"
+                    ? t(data.error_key)
+                    : data.message || t("generic_error_unknown");
             results.textContent =
                 data.status === "success"
                     ? `${t("eph_distance")}: ${data.distance_au} AU`
-                    : `${t("generic_error")}: ${data.message || t("generic_error_unknown")}`;
+                    : `${t("generic_error")}: ${detail}`;
         } catch (e) {
             results.textContent = `${t("generic_error")}: ${t("generic_error_comm")}`;
         } finally {

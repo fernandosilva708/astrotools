@@ -43,15 +43,21 @@
             .then((response) => response.json())
             .then((data) => {
                 btn.removeAttribute("aria-busy");
+                // error_key permite traduzir as mensagens fixas do servidor;
+                // as mensagens dinâmicas de diagnóstico mantêm-se em PT.
+                const message =
+                    data.error_key && typeof t === "function"
+                        ? t(data.error_key)
+                        : data.message;
                 if (data.success) {
-                    showResult(true, data.message || "");
+                    showResult(true, message || "");
                 } else {
-                    showResult(false, data.message || "Erro desconhecido.");
+                    showResult(false, message || t("generic_error_unknown"));
                 }
             })
             .catch(() => {
                 btn.removeAttribute("aria-busy");
-                showResult(false, "Erro de comunicação com o servidor local.");
+                showResult(false, t("generic_error_comm"));
             });
     });
 })();

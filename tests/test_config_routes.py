@@ -403,7 +403,9 @@ def test_test_astrometry_without_key_is_400(app, client):
     with patch.dict(app.config, clear=False, values={"ASTROMETRY_API_KEY": ""}):
         resp = client.post("/config/test-astrometry")
     assert resp.status_code == 400
-    assert resp.get_json()["success"] is False
+    payload = resp.get_json()
+    assert payload["success"] is False
+    assert payload["error_key"] == "config_test_no_key"
 
 
 def test_test_astrometry_without_internet_is_503(app, client):
@@ -415,7 +417,9 @@ def test_test_astrometry_without_internet_is_503(app, client):
     with patch.object(ConnectivityService, "check_internet", return_value=False):
         resp = client.post("/config/test-astrometry")
     assert resp.status_code == 503
-    assert resp.get_json()["success"] is False
+    payload = resp.get_json()
+    assert payload["success"] is False
+    assert payload["error_key"] == "config_test_no_internet"
 
 
 def test_test_astrometry_success(app, client):

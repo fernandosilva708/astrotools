@@ -426,6 +426,7 @@ def test_astrometry():
                 {
                     "success": False,
                     "message": "Nenhuma chave de API configurada para testar.",
+                    "error_key": "config_test_no_key",
                 }
             ),
             400,
@@ -437,6 +438,7 @@ def test_astrometry():
                 {
                     "success": False,
                     "message": "Sem ligação à Internet para efetuar o teste de autenticação.",
+                    "error_key": "config_test_no_internet",
                 }
             ),
             503,

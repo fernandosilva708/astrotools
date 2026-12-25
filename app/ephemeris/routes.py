@@ -165,7 +165,16 @@ def calculate_iss():
     planet_key = PLANET_KEYS.get(target_name)
     iss = get_iss()
     if not iss or planet_key is None:
-        return jsonify({"status": "error", "message": "ISS ou objeto não encontrado."}), 400
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": "ISS ou objeto não encontrado.",
+                    "error_key": "eph_iss_not_found",
+                }
+            ),
+            400,
+        )
 
     try:
         t = ts.now()
@@ -176,9 +185,16 @@ def calculate_iss():
         return jsonify({"status": "error", "message": str(exc)}), 503
     except Exception:
         logger.exception("Erro ao calcular distância ISS-%s", target_name)
-        return jsonify(
-            {"status": "error", "message": "Erro interno ao calcular distância da ISS."}
-        ), 500
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": "Erro interno ao calcular distância da ISS.",
+                    "error_key": "eph_iss_internal_error",
+                }
+            ),
+            500,
+        )
 
 
 @ephemeris_bp.route("/calculate_satellite", methods=["POST"])
@@ -196,7 +212,16 @@ def calculate_satellite():
     planet_key = PLANET_KEYS.get(target_name)
     satellite = get_satellite(satellite_name)
     if not satellite or planet_key is None:
-        return jsonify({"status": "error", "message": "Satélite ou objeto não encontrado."}), 400
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": "Satélite ou objeto não encontrado.",
+                    "error_key": "eph_satellite_not_found",
+                }
+            ),
+            400,
+        )
 
     try:
         t = ts.now()
@@ -207,9 +232,16 @@ def calculate_satellite():
         return jsonify({"status": "error", "message": str(exc)}), 503
     except Exception:
         logger.exception("Erro ao calcular distância %s-%s", satellite_name, target_name)
-        return jsonify(
-            {"status": "error", "message": "Erro interno ao calcular distância do satélite."}
-        ), 500
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": "Erro interno ao calcular distância do satélite.",
+                    "error_key": "eph_satellite_internal_error",
+                }
+            ),
+            500,
+        )
 
 
 @ephemeris_bp.route("/update_ephemeris", methods=["POST"])

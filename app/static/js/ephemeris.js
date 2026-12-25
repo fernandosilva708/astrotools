@@ -33,7 +33,7 @@
                 const data = await res.json();
                 alert(data.message);
             } catch (e) {
-                alert("Erro ao atualizar efemérides.");
+                alert(t("eph_update_error"));
             } finally {
                 updateBtn.disabled = false;
             }
