@@ -49,10 +49,27 @@ jobs:
         run: python scripts/download_ephemeris.py
 
       - name: Executar suite de testes offline (Pytest) com cobertura (R2-1)
+        shell: bash
         env:
           APP_ENV: testing
           SECRET_KEY: ci-testing-secret
-        run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
+          # faulthandler: se o processo morrer com SIGSEGV (exit 139, visto
+          # intermitentemente nos runners Ubuntu), o Python imprime na saída
+          # a pilha de todos os threads — permite identificar o módulo nativo.
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          echo "::notice title=Ambiente de teste::$({ python -V; uname -srm; } | tr '\n' ' ')"
+          set +e
+          pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70 2>&1 | tee pytest-output.log
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            # Anotação legível via API (os logs não são): cauda da saída,
+            # incluindo o traceback do faulthandler em caso de SIGSEGV.
+            tail_msg=$(tail -n 40 pytest-output.log | tr '\n\r\t' '   ')
+            echo "::error title=Suite de testes falhou (exit $status)::$tail_msg"
+            exit "$status"
+          fi
 
   # Validação da aplicação num runner Windows (Windows 11): confirma que a
   # suite de testes, as ferramentas de qualidade e o arranque da app funcionam
@@ -101,10 +118,23 @@ jobs:
         run: python scripts/download_ephemeris.py
 
       - name: Executar suite de testes offline (Pytest) com cobertura (R2-1)
+        shell: bash
         env:
           APP_ENV: testing
           SECRET_KEY: ci-testing-secret
-        run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
+          # Mesma instrumentação de diagnóstico do job Ubuntu (ver acima).
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          echo "::notice title=Ambiente de teste::$({ python -V; uname -srm; } | tr '\n' ' ')"
+          set +e
+          pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70 2>&1 | tee pytest-output.log
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            tail_msg=$(tail -n 40 pytest-output.log | tr '\n\r\t' '   ')
+            echo "::error title=Suite de testes falhou (exit $status)::$tail_msg"
+            exit "$status"
+          fi
 
   # CD: deploy via SSH para o destino (Raspberry Pi ou outro host Linux).
   # Só corre no push para master/main e apenas se os secrets estiverem
