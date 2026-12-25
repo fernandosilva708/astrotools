@@ -38,10 +38,16 @@ def index():
     # Paginação unificada (mesmo padrão da galeria): evita carregar todo o
     # histórico de uma só vez num Raspberry Pi com muitas observações.
     page = request.args.get("page", 1, type=int)
-    pagination = (
-        Observation.query.filter_by(user_id=current_user.id)
-        .order_by(Observation.observed_at.desc())
-        .paginate(page=page, per_page=25, error_out=False)
+    query = request.args.get("q", "").strip()
+    base_query = Observation.query.filter_by(user_id=current_user.id)
+    # Pesquisa por alvo ou notas (mesmo padrão ilike da galeria).
+    if query:
+        search = f"%{query}%"
+        base_query = base_query.filter(
+            (Observation.target.ilike(search)) | (Observation.notes.ilike(search))
+        )
+    pagination = base_query.order_by(Observation.observed_at.desc()).paginate(
+        page=page, per_page=25, error_out=False
     )
     # Contagem de imagens por observação numa única consulta agrupada
     # (evita o N+1 do lazy-load ``obs.images`` linha a linha).
@@ -60,6 +66,7 @@ def index():
         observations=pagination.items,
         pagination=pagination,
         image_counts=image_counts,
+        search_query=query,
     )
 
 

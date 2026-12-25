@@ -443,3 +443,46 @@ def test_observation_index_target_liga_a_efemerides(client, app):
     resp = client.get("/observations/")
     assert resp.status_code == 200
     assert 'href="/ephemeris/?target=M42"' in resp.data.decode()
+
+
+def test_observation_index_pesquisa_por_alvo_e_notas(client, app):
+    """?q= pesquisa por alvo ou notas (case-insensitive) e preserva na paginação."""
+    u_id = create_user(app, "pesq_user", "pesq_user@example.com")
+    with app.app_context():
+        db.session.add_all(
+            [
+                Observation(target="M31", notes="Galáxia de Andrómeda.", user_id=u_id),
+                Observation(target="M42", notes="Nebulosa de Órion.", user_id=u_id),
+                Observation(target="Vénus", notes="Fase gibosa.", user_id=u_id),
+            ]
+        )
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "pesq_user", "password": "pass123"})
+
+    # Pesquisa por alvo (minúsculas também encontra maiúsculas).
+    resp = client.get("/observations/?q=m31")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    assert "M31" in body
+    assert "Nebulosa de Órion" not in body
+
+    # Pesquisa por notas.
+    resp2 = client.get("/observations/?q=gibosa")
+    assert "Vénus" in resp2.data.decode()
+    assert "M31" not in resp2.data.decode()
+
+    # O valor pesquisado mantém-se no campo de pesquisa.
+    assert 'value="gibosa"' in resp2.data.decode()
+
+    # Pesquisa sem resultados mostra mensagem específica.
+    resp3 = client.get("/observations/?q=naoexiste")
+    assert resp3.status_code == 200
+    assert 'data-i18n="obs_no_search_results"' in resp3.data.decode()
+
+    # Sem pesquisa são listadas todas as observações (campo vazio).
+    resp4 = client.get("/observations/")
+    body4 = resp4.data.decode()
+    assert "M31" in body4
+    assert "Vénus" in body4
+    assert 'value=""' in body4
