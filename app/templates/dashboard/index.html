@@ -198,7 +198,7 @@
 <div class="grid grid-2col">
     <section>
         <article>
-            <header data-i18n="dash_iss_passes">🛰 Passes da ISS (acima de 10°)</header>
+            <header><a href="{{ url_for('ephemeris.iss_page') }}" data-i18n="dash_iss_passes">🛰 Passes da ISS (acima de 10°)</a></header>
             {% if tonight.iss_passes %}
             <table class="table-md">
                 <thead>

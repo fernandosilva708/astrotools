@@ -50,6 +50,9 @@ def test_ephemeris_pages_load(auth_client):
     response = auth_client.get("/ephemeris/")
     assert response.status_code == 200
     assert b"Efem" in response.data
+    # A página da ISS não tem item próprio na nav: o índice de efemérides é o
+    # ponto de entrada (descobribilidade da página implementada em R2-2).
+    assert b"/ephemeris/iss" in response.data
 
     response = auth_client.get("/ephemeris/iss")
     assert response.status_code == 200
