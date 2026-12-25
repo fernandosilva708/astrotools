@@ -1,4 +1,5 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-2.0-only
 # ═══════════════════════════════════════════════════════════════
 # AstroTools — Script de Instalação para CachyOS (Arch Linux)
 # ═══════════════════════════════════════════════════════════════
