@@ -38,10 +38,13 @@ def _fake_tonight() -> dict:
                     "wind": "12 km/h",
                     "seeing": "Bom",
                     "transparency": "Excelente",
+                    "seeing_key": "seeing_good",
+                    "transparency_key": "transparency_excellent",
                 }
             ],
             "avg_clouds": 20,
             "status": "Céu propício",
+            "status_key": "weather_status_favorable",
             "source": "Open-Meteo",
         },
         "targets": [
@@ -156,6 +159,10 @@ def test_dashboard_renders_i18n_verdict_and_moon(client, app):
     # aria-label do gráfico de altitude traduzível, com o nome do alvo em vars.
     assert 'data-i18n-aria-label="dash_chart_aria"' in html
     assert '{"name": "M42"}' in html
+    # Rótulos meteorológicos traduzíveis (seeing/transparência/estado).
+    assert 'data-i18n="seeing_good"' in html
+    assert 'data-i18n="transparency_excellent"' in html
+    assert 'data-i18n="weather_status_favorable"' in html
     # Fallback PT visível sem JS.
     assert "Noite propícia" in html
     assert "Gibosa Minguante" in html
@@ -163,6 +170,37 @@ def test_dashboard_renders_i18n_verdict_and_moon(client, app):
     # quoting); podem existir outros atributos (flashes), daí findall.
     vars_list = [json.loads(m) for m in re.findall(r"data-i18n-vars='([^']+)'", html)]
     assert {"hours": "8.0"} in vars_list
+
+
+def test_dashboard_legacy_weather_cache_without_keys(client, app):
+    """Cache antigo sem as chaves i18n não quebra; rótulos PT ficam visíveis.
+
+    O template só emite ``data-i18n`` quando a chave existe; sem ela (cache
+    gerado antes de ``seeing_key``/``status_key``) o rótulo PT é mostrado tal
+    qual, sem atributo de tradução.
+    """
+    _make_user_with_location(app)
+    client.post("/auth/login", data={"username": "dash_user", "password": "pass123"})
+
+    payload = _fake_tonight()
+    # Simula cache antigo: remove as chaves i18n dos rótulos meteorológicos.
+    for row in payload["weather"]["hourly"]:
+        row.pop("seeing_key", None)
+        row.pop("transparency_key", None)
+    payload["weather"].pop("status_key", None)
+
+    with patch("app.tonight.service.build_tonight", return_value=payload):
+        resp = client.get("/")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    # Rótulos PT continuam visíveis...
+    assert "Bom" in html
+    assert "Excelente" in html
+    assert "Céu propício" in html
+    # ...mas sem atributos de tradução para esses rótulos.
+    assert 'data-i18n="seeing_good"' not in html
+    assert 'data-i18n="transparency_excellent"' not in html
+    assert 'data-i18n="weather_status_favorable"' not in html
 
 
 def test_dashboard_tonight_panel(client, app):
