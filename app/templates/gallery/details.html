@@ -52,6 +52,9 @@
                     <button type="submit" class="outline btn-full" data-i18n="{% if image.plate_solved %}gallery_resolve_rerun{% else %}gallery_resolve_auto{% endif %}">{% if image.plate_solved %}Re-executar Plate Solve{% else %}Executar Plate Solve (Auto){% endif %}</button>
                 </form>
 
+                <!-- Descarregar o ficheiro original (a pré-visualização é com perdas) -->
+                <a href="{{ url_for('gallery.serve_image', image_id=image.id) }}" role="button" class="secondary outline btn-full mt-sm" download data-i18n="gallery_download_original">Descarregar original</a>
+
                 <!-- R1-6: criar observação no diário a partir desta imagem -->
                 {% if image.observation_id is none %}
                 <a href="{{ url_for('observations.add', from_image=image.id) }}" role="button" class="secondary btn-full mt-sm" data-i18n="obs_create_from_image">Criar Observação</a>

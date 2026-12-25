@@ -873,3 +873,35 @@ def test_gallery_index_observacao_dropdown_render(client, app):
         db.session.commit()
     resp2 = client.get("/gallery/")
     assert "M42" not in resp2.data.decode()
+
+
+def test_details_page_has_download_original_link(client, app, tmp_path, monkeypatch):
+    """A página de detalhes liga ao ficheiro original (download), não só à pré-visualização."""
+    import app.gallery.routes as gallery_routes
+
+    upload_dir = tmp_path / "uploads"
+    upload_dir.mkdir()
+    monkeypatch.setattr(gallery_routes, "get_gallery_upload_dir", lambda: upload_dir)
+
+    fits_path = upload_dir / "captura.fits"
+    fits_path.write_bytes(b"FITSESCHEMA")
+    user_id = create_user(app, "dl_user", "dl@example.com")
+    client.post("/auth/login", data={"username": "dl_user", "password": "password123"})
+    with app.app_context():
+        image = GalleryImage(
+            filename="captura.fits",
+            title="Captura",
+            filepath=str(fits_path),
+            user_id=user_id,
+        )
+        db.session.add(image)
+        db.session.commit()
+        image_id = image.id
+
+    resp = client.get(f"/gallery/details/{image_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode()
+    # Link de download aponta para serve_image (ficheiro completo) e não para a miniatura.
+    assert f'href="/gallery/image/{image_id}"' in body
+    assert "download" in body
+    assert 'data-i18n="gallery_download_original"' in body
