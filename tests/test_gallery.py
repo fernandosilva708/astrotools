@@ -145,6 +145,39 @@ def test_gallery_idor_protection(client, app):
         assert db.session.get(GalleryImage, img_id) is None
 
 
+def test_details_alt_and_title_fall_back_to_filename(client, app):
+    """Sem título, o alt/<title>/breadcrumb recorrem ao nome do ficheiro.
+
+    ``GalleryImage.title`` é nullable: se ficar ``None``/vazio, os templates
+    não podem renderizar a string "None" nem deixar o alt vazio — usam o
+    ``filename`` como fallback (acessibilidade + título de separador legível).
+    """
+    create_user(app, "sem_titulo", "sem_titulo@example.com")
+    client.post("/auth/login", data={"username": "sem_titulo", "password": "password123"})
+
+    with app.app_context():
+        owner = User.query.filter_by(username="sem_titulo").first()
+        assert owner is not None
+        img = GalleryImage(
+            filename="nebulosa_orion.jpg",
+            title=None,  # estado possível na coluna nullable
+            filepath="/tmp/nebulosa_orion.jpg",
+            user_id=owner.id,
+        )
+        db.session.add(img)
+        db.session.commit()
+        img_id = img.id
+
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    # O alt da imagem usa o nome do ficheiro, nunca a string "None".
+    assert 'alt="nebulosa_orion.jpg"' in body
+    assert 'alt="None"' not in body
+    # O título do separador também recorre ao ficheiro.
+    assert "<title>nebulosa_orion.jpg — AstroTools</title>" in body
+
+
 def test_upload_triggers_auto_solve(client, app, tmp_path, monkeypatch):
     """O upload manual enfileira plate solving automático quando configurado."""
     import io

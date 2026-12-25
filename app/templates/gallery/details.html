@@ -1,19 +1,19 @@
 <!-- SPDX-License-Identifier: GPL-2.0-only -->
 {% extends 'base.html' %}
-{% block title %}{{ image.title }} — AstroTools{% endblock %}
+{% block title %}{{ image.title or image.filename }} — AstroTools{% endblock %}
 
 {% block content %}
 <nav aria-label="Trilho de navegação" data-i18n-aria-label="nav_aria_breadcrumb">
   <ul>
     <li><a href="{{ url_for('gallery.index') }}" data-i18n="nav_gallery">Galeria</a></li>
-    <li>{{ image.title }}</li>
+    <li>{{ image.title or image.filename }}</li>
   </ul>
 </nav>
 
 <div class="grid">
     <section>
         <article class="card-flush">
-            <img src="{{ url_for('gallery.serve_image', image_id=image.id) }}" alt="{{ image.title }}" class="img-top-rounded">
+            <img src="{{ url_for('gallery.serve_image', image_id=image.id) }}" alt="{{ image.title or image.filename }}" class="img-top-rounded">
             <div class="card-body">
                 <h2 data-i18n="gallery_tech_data">Dados Técnicos</h2>
                 <ul>
