@@ -7,7 +7,7 @@
 ## 🌟 Funcionalidades Principais
 
 - **Dashboard Astronómico:** Resumo consolidado do estado do sistema, imagens recentes capturadas, últimas entradas do diário de observações, previsão meteorológica e objectos celestes visíveis em tempo real.
-- **Galeria de Astrofotografia:** Gestão e visualização de capturas com extração automática de metadados técnicos de ficheiros FITS (tempo de exposição, ganho, alvo) e suporte de importação em lote do telescópio inteligente Seestar S50.
+- **Galeria de Astrofotografia:** Gestão e visualização de capturas com extração automática de metadados técnicos de ficheiros FITS (tempo de exposição, ganho, alvo), importação em lote por USB e **importação WiFi direta do Seestar S50** (protocolo JSON-RPC com handshake RSA e sessão AES-128-GCM, pré-filtro por nome antes do download, staging atómico e dedupe por SHA-256, plate solving automático pós-importação).
 - **Diário de Observações:** Registo detalhado de sessões de observação astronómica, com ligação directa às astrofotografias arquivadas na galeria.
 - **Planeador de Sessão com Gráficos Dinâmicos:** Cálculo de altitude dinâmica e visibilidade de objectos celestes (Catálogo Messier, estrelas de referência e planetas) através de gráficos interactivos gerados com Chart.js.
 - **Resolução Astrométrica (Plate Solving):** Identificação e calibração de coordenadas celestes (Ascensão Reta e Declinação) através de uma arquitetura *Offline-First* com o **ASTAP local prioritário** e *fallback* inteligente para a API do **Astrometry.net** sob conectividade. Inclui auditoria completa de tentativas e histórico. Consulte a documentação:
@@ -15,12 +15,12 @@
   - [Guia de Instalação do ASTAP](docs/astap_guide.md)
   - [Guia de Configuração do Astrometry.net](docs/astrometry_guide.md)
   - [Guia de Utilização do Plate Solving](docs/user_guide_plate_solving.md)
-- **Efemérides Astronómicas:** Cálculos de mecânica celeste de alta precisão baseados na biblioteca `skyfield` e kernels JPL (`de440.bsp`), incluindo acompanhamento em tempo real da Estação Espacial Internacional (ISS).
+- **Efemérides Astronómicas:** Cálculos de mecânica celeste de alta precisão baseados na biblioteca `skyfield` e kernels JPL (`de440.bsp`), incluindo acompanhamento em tempo real da Estação Espacial Internacional (ISS), **cometas e asteroides a partir de elementos orbitais MPC** (parser nativo de `CometEls.txt` e `MPCORB.DAT.gz`, sem dependências pesadas) e **satélites artificiais** (grupos Celestrak, incluindo estações) com passes calculados.
 - **Controlo Remoto Seestar S50:** Comunicação bidirecional e controlo de telescópio inteligente através do protocolo ASCOM/Alpaca REST (verificação de ligação, estado, rotação para coordenadas celestes, disparo de exposições, aborto e estacionamento).
 - **Meteorologia para Astronomia:** Previsões horárias de nebulosidade, estabilidade atmosférica (*seeing*) e transparência através da API Open-Meteo.
 - **Cópias de Segurança (Backup):** Pipeline de cópia em duas fases com verificação — importação USB do Seestar com integridade SHA-256 (Fase A) e sincronização para a cloud através do utilitário `rclone` com verificação remota `lsjson` (Fase B) e retenção local segura (Fase C), acionadas manualmente por botões na página `/backup`.
-- **Internacionalização (i18n):** Interface localizada para **Português Europeu (PT-PT)** e **Inglês (EN)**, com suporte preparatório para Francês, Italiano e Alemão.
-- **Interface Moderna e Acessível:** Layout responsivo mobile-first baseado no framework semântico leve **Pico.css**, com menu móvel colapsável e respeito pelas preferências de acessibilidade e redução de movimento (`prefers-reduced-motion`).
+- **Internacionalização (i18n):** Interface totalmente localizada em **5 idiomas** — Português (PT-PT), Inglês (EN), Francês (FR), Italiano (IT) e Alemão (DE) — com seletor de idioma, tradução de títulos de página, mensagens flash, erros JSON e rótulos acessíveis; chaves verificadas por testes de consistência nos 5 locales.
+- **Interface Moderna e Acessível:** Layout responsivo mobile-first baseado no framework semântico leve **Pico.css**, com menu móvel colapsável, **modo escuro** (escolha manual persistida em `localStorage` com precedência sobre `prefers-color-scheme`, aplicação antes da primeira pintura sem flash), respeito pelas preferências de acessibilidade e redução de movimento (`prefers-reduced-motion`), e guards de acessibilidade verificados por testes (alt, nomes acessíveis, `scope` em tabelas, autocomplete em credenciais).
 
 ---
 
@@ -133,6 +133,8 @@ MAX_CONTENT_LENGTH=33554432
 ```
 
 > O ficheiro `.env` é carregado antes da avaliação da configuração. Em produção, a validação usa a `SECRET_KEY` efetivamente aplicada à aplicação (não apenas a variável de ambiente).
+>
+> O `.env` guarda configuração estática e segredos. As definições de runtime são geridas na aplicação sem reinício: a página **/config** (tabela `system_settings`) gere os caminhos globais (importação Seestar, endereço e chave PEM do telescópio, diretório de uploads da galeria, remote e path do rclone), enquanto a localização de observação e a chave pessoal do Astrometry.net são por utilizador.
 
 ### 4. Inicializar a Base de Dados SQLite
 Aplique primeiro as migrações Alembic e carregue depois o catálogo base:
