@@ -7,18 +7,18 @@
 <h1 data-i18n="nav_backup">Backup</h1>
 
 <div class="grid">
-    <article>
+    <article id="backup-sync-card" data-status-url="{{ url_for('backup.status_json') }}">
         <h2 data-i18n="backup_sync_title">Sincronização rclone</h2>
         <p>
             <strong><span data-i18n="backup_status_label">Status</span>:</strong>
-            <span data-i18n="{{ 'backup_running' if status.running else 'backup_stopped' }}">{{ 'A sincronizar...' if status.running else 'Parado' }}</span><br>
-            <strong><span data-i18n="backup_last_result">Último resultado</span>:</strong> {{ status.last_result }}<br>
+            <span id="backup-sync-status" data-i18n="{{ 'backup_running' if status.running else 'backup_stopped' }}">{{ 'A sincronizar...' if status.running else 'Parado' }}</span><br>
+            <strong><span data-i18n="backup_last_result">Último resultado</span>:</strong> <span id="backup-sync-result">{{ status.last_result }}</span><br>
             <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
-            {% if status.last_run %}{{ status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
+            <span id="backup-sync-lastrun">{% if status.last_run %}{{ status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}</span>
         </p>
         <form method="post" action="{{ url_for('backup.run_backup') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" {% if status.running %}disabled{% endif %} data-confirm-i18n="backup_confirm" data-confirm="Iniciar cópia agora?" data-i18n="backup_run">Backup para a Cloud</button>
+            <button type="submit" id="backup-sync-btn" {% if status.running %}disabled{% endif %} data-confirm-i18n="backup_confirm" data-confirm="Iniciar cópia agora?" data-i18n="backup_run">Backup para a Cloud</button>
         </form>
     </article>
 
@@ -27,14 +27,14 @@
         <p data-i18n="backup_seestar_usb_desc">Deteta o Seestar ligado por USB, transfere todas as fotos para o Raspberry Pi e apaga-as do telescópio após a transferência.</p>
         <p>
             <strong><span data-i18n="backup_status_label">Estado</span>:</strong>
-            <span data-i18n="{{ 'backup_seestar_running' if seestar_status.running else 'backup_seestar_stopped' }}">{{ 'A transferir...' if seestar_status.running else 'Inativo' }}</span><br>
-            <strong><span data-i18n="backup_last_result">Último resultado</span>:</strong> {{ seestar_status.last_result }}<br>
+            <span id="backup-usb-status" data-i18n="{{ 'backup_seestar_running' if seestar_status.running else 'backup_seestar_stopped' }}">{{ 'A transferir...' if seestar_status.running else 'Inativo' }}</span><br>
+            <strong><span data-i18n="backup_last_result">Último resultado</span>:</strong> <span id="backup-usb-result">{{ seestar_status.last_result }}</span><br>
             <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
-            {% if seestar_status.last_run %}{{ seestar_status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
+            <span id="backup-usb-lastrun">{% if seestar_status.last_run %}{{ seestar_status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}</span>
         </p>
         <form method="post" action="{{ url_for('backup.run_seestar_usb') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" {% if seestar_status.running %}disabled{% endif %} data-i18n="backup_seestar_usb_btn">Transferir do Seestar</button>
+            <button type="submit" id="backup-usb-btn" {% if seestar_status.running %}disabled{% endif %} data-i18n="backup_seestar_usb_btn">Transferir do Seestar</button>
         </form>
     </article>
 
@@ -43,14 +43,14 @@
         <p data-i18n="backup_seestar_wifi_desc">Liga-se ao Seestar pela rede local (JSON-RPC), transfere apenas as fotos que ainda não estão na Galeria e nunca apaga ficheiros do telescópio.</p>
         <p>
             <strong><span data-i18n="backup_status_label">Estado</span>:</strong>
-            <span data-i18n="{{ 'backup_seestar_running' if seestar_wifi_status.running else 'backup_seestar_stopped' }}">{{ 'A transferir...' if seestar_wifi_status.running else 'Inativo' }}</span><br>
-            <strong><span data-i18n="backup_last_result">Último resultado</span>:</strong> {{ seestar_wifi_status.last_result }}<br>
+            <span id="backup-wifi-status" data-i18n="{{ 'backup_seestar_running' if seestar_wifi_status.running else 'backup_seestar_stopped' }}">{{ 'A transferir...' if seestar_wifi_status.running else 'Inativo' }}</span><br>
+            <strong><span data-i18n="backup_last_result">Último resultado</span>:</strong> <span id="backup-wifi-result">{{ seestar_wifi_status.last_result }}</span><br>
             <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
-            {% if seestar_wifi_status.last_run %}{{ seestar_wifi_status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}
+            <span id="backup-wifi-lastrun">{% if seestar_wifi_status.last_run %}{{ seestar_wifi_status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}</span>
         </p>
         <form method="post" action="{{ url_for('backup.run_seestar_wifi') }}">
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
-            <button type="submit" {% if seestar_wifi_status.running %}disabled{% endif %} data-i18n="backup_seestar_wifi_btn">Importar via WiFi</button>
+            <button type="submit" id="backup-wifi-btn" {% if seestar_wifi_status.running %}disabled{% endif %} data-i18n="backup_seestar_wifi_btn">Importar via WiFi</button>
         </form>
     </article>
 
@@ -104,9 +104,9 @@
         <h2 data-i18n="backup_pipeline_title">Pipeline de Cópia (2 Fases)</h2>
         <p data-i18n="backup_pipeline_desc">Seestar → Raspberry Pi (Fase A, verificada) → OneDrive (Fase B, rclone). A Fase C só remove ficheiros locais após verificação no remoto.</p>
         <ul>
-            <li><span data-i18n="backup_counts_pending">Por sincronizar</span>: <strong>{{ pipeline.counts.pending }}</strong></li>
-            <li><span data-i18n="backup_counts_uploaded">Verificadas no remoto</span>: <strong>{{ pipeline.counts.uploaded }}</strong></li>
-            <li><span data-i18n="backup_counts_purged">Removidas localmente</span>: <strong>{{ pipeline.counts.purged }}</strong></li>
+            <li><span data-i18n="backup_counts_pending">Por sincronizar</span>: <strong id="backup-count-pending">{{ pipeline.counts.pending }}</strong></li>
+            <li><span data-i18n="backup_counts_uploaded">Verificadas no remoto</span>: <strong id="backup-count-uploaded">{{ pipeline.counts.uploaded }}</strong></li>
+            <li><span data-i18n="backup_counts_purged">Removidas localmente</span>: <strong id="backup-count-purged">{{ pipeline.counts.purged }}</strong></li>
         </ul>
         <p>
             {% if pipeline.rclone_installed %}
@@ -115,15 +115,15 @@
             <span data-i18n="backup_rclone_missing">rclone NÃO instalado</span> ⚠
             {% endif %}<br>
             <strong><span data-i18n="backup_disk_free">Espaço livre em disco</span>:</strong>
-            {% if pipeline.disk_free_gb is not none %}{{ pipeline.disk_free_gb }} GB{% else %}—{% endif %}<br>
+            <span id="backup-disk-free">{% if pipeline.disk_free_gb is not none %}{{ pipeline.disk_free_gb }} GB{% else %}—{% endif %}</span><br>
             <strong><span data-i18n="backup_last_session">Última sessão</span>:</strong>
-            {% if pipeline.last_session %}
+            <span id="backup-last-session">{% if pipeline.last_session %}
             {{ pipeline.last_session.status }} · {{ pipeline.last_session.triggered_by }} ·
             {{ pipeline.last_session.started_at }} ·
             {{ pipeline.last_session.verified_files }} <span data-i18n="backup_verified_files">ficheiros verificados</span>
             {% else %}
             <span data-i18n="backup_session_none">Sem sessões registadas.</span>
-            {% endif %}
+            {% endif %}</span>
         </p>
     </article>
 
@@ -140,6 +140,7 @@
 
 {% block scripts %}
 {% if current_user.is_admin %}
+<script src="{{ url_for('static', filename='js/backup_status.js') }}"></script>
 <script src="{{ url_for('static', filename='js/seestar_remote.js') }}"></script>
 {% endif %}
 {% endblock %}

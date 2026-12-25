@@ -676,6 +676,29 @@ def test_backup_index_renders_for_logged_user(app, client):
     assert response.status_code == 200
 
 
+def test_backup_index_polling_script_admin_only(app, client):
+    """O polling do estado (backup_status.js) só é carregado por administradores.
+
+    O endpoint /backup/status.json é admin_required; um utilizador comum que
+    visse o script receberia 403 em cada ciclo. Os ids dos cartões existem
+    para ambos (renderização server-side), mas o script não.
+    """
+    _create_user("viewer_poll")
+    _login(client, "viewer_poll")
+    html = client.get("/backup/").get_data(as_text=True)
+    assert "backup_status.js" not in html
+    # Os ids de polling existem na renderização base (úteis para depuração).
+    assert 'id="backup-sync-card"' in html
+    assert 'id="backup-sync-status"' in html
+
+    client.get("/auth/logout")
+    _create_user("admin_poll", is_admin=True)
+    _login(client, "admin_poll")
+    html = client.get("/backup/").get_data(as_text=True)
+    assert "backup_status.js" in html
+    assert 'data-status-url="/backup/status.json"' in html
+
+
 def test_backup_index_remote_control_admin_only(app, client):
     """O cartão de controlo remoto do Seestar só aparece a administradores.
 

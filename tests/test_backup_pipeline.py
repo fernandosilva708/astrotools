@@ -366,6 +366,11 @@ def test_status_json_requires_admin(app, client):
     assert resp.status_code == 200
     payload = resp.get_json()
     assert "counts" in payload and "running" in payload
+    # O cliente backup_status.js usa também o estado das importações Seestar.
+    assert payload["seestar_usb"]["running"] is False
+    assert payload["seestar_wifi"]["running"] is False
+    assert "last_result" in payload["seestar_usb"]
+    assert "last_result" in payload["seestar_wifi"]
 
 
 # ---------------------------------------------------------------------------

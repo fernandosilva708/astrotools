@@ -649,8 +649,16 @@ def index():
 @login_required
 @admin_required
 def status_json():
-    """Endpoint de monitorização do pipeline de cópia (só administração)."""
-    return jsonify(pipeline_status())
+    """Endpoint de monitorização do pipeline de cópia (só administração).
+
+    Inclui também o estado das importações do Seestar (USB e WiFi) para que o
+    cliente ``backup_status.js`` possa actualizar todos os cartões com um
+    único pedido de polling.
+    """
+    payload = pipeline_status()
+    payload["seestar_usb"] = get_seestar_usb_status()
+    payload["seestar_wifi"] = get_seestar_wifi_status()
+    return jsonify(payload)
 
 
 @backup_bp.route("/run", methods=["POST"])
