@@ -987,6 +987,30 @@ def test_build_targets_com_objetos_da_bd(app):
     assert t["photographable"] is False  # 120' > campo do Seestar (90')
 
 
+def test_build_targets_alvo_nunca_observavel_e_excluido(app):
+    """Alvo abaixo da altitude mínima em toda a janela não entra na lista.
+
+    Determinístico: o observador falso devolve -20° (nunca visível) e a
+    janela ``None`` faz ``_sample_target_curve`` devolver -90°, por isso
+    ambas as condições do filtro (``max_alt`` e ``alt_now`` abaixo de
+    ``MIN_TARGET_ALTITUDE``) são verdadeiras e o alvo é saltado.
+    """
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    with patch.object(tonight, "PLANET_TARGETS", [("Saturno", "saturn")]):
+        with patch.object(tonight, "planets", {"saturn": object()}):
+            with patch.object(tonight, "ts", ts):
+                with patch("app.models.CelestialObject.query") as q:
+                    q.all.return_value = []
+                    with patch.object(tonight, "messier_entries", return_value=[]):
+                        with app.app_context():
+                            targets = tonight._build_targets(_FakeObserver(-20.0), None, None, UTC)
+    assert targets == []
+
+
 def test_build_targets_corpo_com_falha_e_saltado(app):
     """Um corpo cujas efemérides rebentam não derruba a construção da lista."""
     from unittest.mock import patch

@@ -56,8 +56,8 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 
 ## Estado atual — 25/12/2026
 
-- **Suite:** **919 testes**, todos a passar (Linux e Windows no CI).
-- **Cobertura global:** **99%** (5263/5270 declarações; 99,87%).
+- **Suite:** **930 testes**, todos a passar (Linux e Windows no CI).
+- **Cobertura global:** **99,87%** (5263/5270 declarações; 7 em falta).
 - Todos os módulos do pacote `app/` estão a **100%**, com a única exceção de
   `app/astrometry/services.py` (99%), cujas 7 linhas em falta são ramos
   defensivos **inalcançáveis**:
@@ -92,5 +92,6 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 | 25/12/2026 | 919 testes | 99,87% | Scripts de tradução (translations.js/i18n.js) no `<head>` com `defer` (a página deixava de pintar em PT antes da primeira pintura) + guarda `test_head_scripts_use_defer`. |
 | 25/12/2026 | 922 testes | 99,87% | Lote de acessibilidade: `scope="col"` em 54 `<th>` + guarda `test_templates_th_exigem_scope`; remoção de `role="grid"` (boilerplate); `aria-current="page"` nas ligações da nav + guarda `test_nav_links_tem_aria_current`; `autocomplete` em campos de credenciais (login/registo/config) + guarda `test_campos_password_tem_autocomplete`; `loading="lazy"` nas miniaturas da galeria; aria-labels de paginação/trilho/fechar traduzíveis (`nav_aria_pagination`/`nav_aria_breadcrumb`/`planner_close_chart`); `lang` nos 5 links do seletor de idioma. |
 | 25/12/2026 | 929 testes | 99,85% | Modo escuro (R2-8): `theme.js` (pré-pintura sem flash como 1.º script `defer`, escolha manual em `localStorage` com precedência sobre `prefers-color-scheme`); tokens dark em `pico.custom.css` (paleta da marca, coerente com o azul do tema claro); botão `#themeToggle` com `aria-pressed` e rótulo i18n (`nav_aria_theme`); CSP mantida sem `unsafe-inline`/`unsafe-hashes` (o tema não requer relaxamento); gráfico do planeador adapta texto/grelha ao tema; +7 testes em `tests/test_theme_js.py` (harness Node com DOM simulado, cross-platform via ficheiro temporário). |
+| 25/12/2026 | 930 testes | 99,87% | `tonight/service.py` atinge 100%: teste determinístico do filtro de altitude mínima em `_build_targets` (alvo nunca observável é excluído via `continue`, linha 489). Restam apenas as 7 linhas defensivas de `astrometry/services.py`. |
 
 *Actualize esta tabela sempre que a meta ou a baseline mudarem de forma relevante.*
