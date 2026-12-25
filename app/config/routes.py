@@ -3,6 +3,7 @@
 
 import ipaddress
 import re
+from collections.abc import Iterable
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -76,10 +77,51 @@ def safe_float(val: str | None, default: float = 0.0) -> float:
         return default
 
 
-def _validate_global_config_form() -> tuple[dict[str, str | None], list[str]]:
-    """Valida os campos de configuração global antes de os persistir."""
+# Mensagens PT (fallback visível) das validações traduzíveis, por chave i18n.
+# As rotas emitem estes itens via ``_flash_validation_errors``; as mensagens de
+# validação de caminhos (rótulos fornecidos pelo chamador) mantêm-se em PT.
+_VALIDATION_MESSAGE_PT: dict[str, str] = {
+    "config_seestar_host_invalid": "Endereço do Seestar inválido. Utilize um IPv4 ou IPv6 (ex.: 192.168.88.50).",
+    "config_timezone_invalid": "Fuso horário IANA inválido: '{tz}'.",
+    "config_location_lat_invalid": "A latitude deve estar entre -90 e 90 graus.",
+    "config_location_lon_invalid": "A longitude deve estar entre -180 e 180 graus.",
+    "config_location_elev_invalid": "A altitude deve estar entre -500 e 10000 metros.",
+    "config_catalog_name_required": "O nome do alvo é obrigatório (máximo 128 caracteres).",
+    "config_catalog_name_duplicate": "Já existe um alvo chamado '{name}' no catálogo.",
+    "config_catalog_ra_required": "A ascensão reta é obrigatória e deve ser numérica (horas, 0 a 24).",
+    "config_catalog_ra_range": "A ascensão reta deve estar entre 0 e 24 horas.",
+    "config_catalog_dec_required": "A declinação é obrigatória e deve ser numérica (graus, -90 a 90).",
+    "config_catalog_dec_range": "A declinação deve estar entre -90 e 90 graus.",
+    "config_catalog_magnitude_numeric": "A magnitude deve ser numérica (ou deixar em branco).",
+    "config_catalog_magnitude_range": "A magnitude deve estar entre -30 e 30.",
+    "config_catalog_size_numeric": "O tamanho angular deve ser numérico (ou deixar em branco).",
+    "config_catalog_size_negative": "O tamanho angular não pode ser negativo.",
+    "config_catalog_category_max": "A categoria deve ter no máximo 64 caracteres.",
+    "config_catalog_description_max": "A descrição deve ter no máximo 2000 caracteres.",
+}
+
+
+def _flash_validation_errors(items: Iterable[str | tuple[str, dict[str, object]]]) -> None:
+    """Apresenta erros de validação: chaves i18n traduzíveis ou strings PT."""
+    for item in items:
+        if isinstance(item, tuple):
+            key, params = item
+            # A interpolação das variáveis na fallback é feita por flash_i18n().
+            flash_i18n(key, _VALIDATION_MESSAGE_PT[key], "danger", **params)
+        else:
+            flash(item, "danger")
+
+
+def _validate_global_config_form() -> tuple[
+    dict[str, str | None], list[tuple[str, dict[str, object]] | str]
+]:
+    """Valida os campos de configuração global antes de os persistir.
+
+    Devolve ``(updates, erros)``: erros traduzíveis como ``(chave, vars)`` e
+    erros de validação de caminhos como strings PT (rótulos do chamador).
+    """
     updates: dict[str, str | None] = {}
-    errors: list[str] = []
+    errors: list[tuple[str, dict[str, object]] | str] = []
 
     if "seestar_path" in request.form:
         try:
@@ -97,9 +139,7 @@ def _validate_global_config_form() -> tuple[dict[str, str | None], list[str]]:
             try:
                 ipaddress.ip_address(host)
             except ValueError:
-                errors.append(
-                    "Endereço do Seestar inválido. Utilize um IPv4 ou IPv6 (ex.: 192.168.88.50)."
-                )
+                errors.append(("config_seestar_host_invalid", {}))
             else:
                 updates["SEESTAR_HOST"] = host
         else:
@@ -190,7 +230,7 @@ def index():
             return redirect(url_for("config.index"))
 
         global_updates: dict[str, str | None] = {}
-        validation_errors: list[str] = []
+        validation_errors: list[tuple[str, dict[str, object]] | str] = []
 
         # As definições globais só podem ser alteradas por administradores.
         if is_admin:
@@ -204,19 +244,20 @@ def index():
             latitude = safe_float(request.form.get("lat"), 0.0)
             longitude = safe_float(request.form.get("lon"), 0.0)
             elevation = safe_float(request.form.get("elev"), 0.0)
+            tz_raw = (
+                request.form.get("loc_timezone") or request.form.get("timezone") or ""
+            ).strip()
             try:
-                location_timezone = validate_timezone_name(
-                    request.form.get("loc_timezone") or request.form.get("timezone")
-                )
-            except ValueError as exc:
-                validation_errors.append(str(exc))
+                location_timezone = validate_timezone_name(tz_raw)
+            except ValueError:
+                validation_errors.append(("config_timezone_invalid", {"tz": tz_raw}))
                 location_timezone = None
             if not -90.0 <= latitude <= 90.0:
-                validation_errors.append("A latitude deve estar entre -90 e 90 graus.")
+                validation_errors.append(("config_location_lat_invalid", {}))
             if not -180.0 <= longitude <= 180.0:
-                validation_errors.append("A longitude deve estar entre -180 e 180 graus.")
+                validation_errors.append(("config_location_lon_invalid", {}))
             if not -500.0 <= elevation <= 10000.0:
-                validation_errors.append("A altitude deve estar entre -500 e 10000 metros.")
+                validation_errors.append(("config_location_elev_invalid", {}))
             if location_timezone:
                 new_loc_data = {
                     "name": loc_name,
@@ -227,9 +268,8 @@ def index():
                 }
 
         if validation_errors:
-            # Lista dinâmica de validação (coordenadas, fuso, caminhos) — mantida em PT.
-            for message in validation_errors:
-                flash(message, "danger")
+            # Itens traduzíveis (chave, vars) e mensagens de caminhos em PT.
+            _flash_validation_errors(validation_errors)
             return redirect(url_for("config.index"))
 
         # Validação e atualização dos dados de perfil do utilizador
@@ -450,17 +490,20 @@ CATALOG_SUGGESTED_CATEGORIES = [
 ]
 
 
-def _validate_catalog_form(existing: CelestialObject | None) -> tuple[dict | None, list[str]]:
+def _validate_catalog_form(
+    existing: CelestialObject | None,
+) -> tuple[dict | None, list[tuple[str, dict[str, object]]]]:
     """Valida os campos do formulário do catálogo e devolve ``(dados, erros)``.
 
     ``dados`` contém apenas os campos a persistir (magnitude/tamanho podem ser
-    ``None``); se houver erros, ``dados`` é ``None``.
+    ``None``); se houver erros, ``dados`` é ``None`` e ``erros`` lista itens
+    ``(chave i18n, variáveis)`` traduzíveis via ``_flash_validation_errors``.
     """
-    errors: list[str] = []
+    errors: list[tuple[str, dict[str, object]]] = []
 
     name = request.form.get("name", "").strip()
     if not name or len(name) > 128:
-        errors.append("O nome do alvo é obrigatório (máximo 128 caracteres).")
+        errors.append(("config_catalog_name_required", {}))
     else:
         duplicate_query = CelestialObject.query.filter(
             func.lower(CelestialObject.name) == name.lower()
@@ -468,41 +511,41 @@ def _validate_catalog_form(existing: CelestialObject | None) -> tuple[dict | Non
         if existing is not None:
             duplicate_query = duplicate_query.filter(CelestialObject.id != existing.id)
         if duplicate_query.first() is not None:
-            errors.append(f"Já existe um alvo chamado '{name}' no catálogo.")
+            errors.append(("config_catalog_name_duplicate", {"name": name}))
 
     ra = _parse_optional_float(request.form.get("ra"))
     if ra is None:
-        errors.append("A ascensão reta é obrigatória e deve ser numérica (horas, 0 a 24).")
+        errors.append(("config_catalog_ra_required", {}))
     elif not 0.0 <= ra < 24.0:
-        errors.append("A ascensão reta deve estar entre 0 e 24 horas.")
+        errors.append(("config_catalog_ra_range", {}))
 
     dec = _parse_optional_float(request.form.get("dec"))
     if dec is None:
-        errors.append("A declinação é obrigatória e deve ser numérica (graus, -90 a 90).")
+        errors.append(("config_catalog_dec_required", {}))
     elif not -90.0 <= dec <= 90.0:
-        errors.append("A declinação deve estar entre -90 e 90 graus.")
+        errors.append(("config_catalog_dec_range", {}))
 
     magnitude = _parse_optional_float(request.form.get("magnitude"))
     magnitude_raw = (request.form.get("magnitude") or "").strip()
     if magnitude_raw and magnitude is None:
-        errors.append("A magnitude deve ser numérica (ou deixar em branco).")
+        errors.append(("config_catalog_magnitude_numeric", {}))
     elif magnitude is not None and not -30.0 <= magnitude <= 30.0:
-        errors.append("A magnitude deve estar entre -30 e 30.")
+        errors.append(("config_catalog_magnitude_range", {}))
 
     size_arcmin = _parse_optional_float(request.form.get("size_arcmin"))
     size_raw = (request.form.get("size_arcmin") or "").strip()
     if size_raw and size_arcmin is None:
-        errors.append("O tamanho angular deve ser numérico (ou deixar em branco).")
+        errors.append(("config_catalog_size_numeric", {}))
     elif size_arcmin is not None and size_arcmin < 0.0:
-        errors.append("O tamanho angular não pode ser negativo.")
+        errors.append(("config_catalog_size_negative", {}))
 
     category = request.form.get("category", "").strip() or "DSO"
     if len(category) > 64:
-        errors.append("A categoria deve ter no máximo 64 caracteres.")
+        errors.append(("config_catalog_category_max", {}))
 
     description = request.form.get("description", "").strip()
     if len(description) > 2000:
-        errors.append("A descrição deve ter no máximo 2000 caracteres.")
+        errors.append(("config_catalog_description_max", {}))
 
     if errors:
         return None, errors
@@ -553,9 +596,7 @@ def catalog():
             obj = CelestialObject.query.get_or_404(object_id)
             data, errors = _validate_catalog_form(obj)
             if errors or data is None:
-                # Lista dinâmica de validação do formulário — mantida em PT.
-                for message in errors:
-                    flash(message, "danger")
+                _flash_validation_errors(errors)
                 # Mantém o formulário preenchido na vista de edição.
                 return redirect(url_for("config.catalog", edit=obj.id))
             for field, value in data.items():
@@ -572,9 +613,7 @@ def catalog():
         # create
         data, errors = _validate_catalog_form(None)
         if errors or data is None:
-            # Lista dinâmica de validação do formulário — mantida em PT.
-            for message in errors:
-                flash(message, "danger")
+            _flash_validation_errors(errors)
             return redirect(url_for("config.catalog"))
 
         db.session.add(CelestialObject(**data))

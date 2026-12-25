@@ -166,6 +166,29 @@ def test_flash_i18n_keys_exist_in_all_locales():
     assert not missing, f"Chaves flash_i18n em falta nos locales: {missing}"
 
 
+def test_message_pt_dicts_keys_exist_in_all_locales():
+    """As chaves dos dicionários de fallback PT existem em todos os locales.
+
+    As rotas emitem estas chaves dinamicamente (``flash_i18n(key, ...)``), pelo
+    que o regex de ``flash_i18n("literal")`` não as apanha: a validação é feita
+    aqui diretamente sobre ``_PASSWORD_MESSAGE_PT`` e ``_VALIDATION_MESSAGE_PT``.
+    """
+    from app.config.routes import _VALIDATION_MESSAGE_PT
+    from app.security import _PASSWORD_MESSAGE_PT
+
+    blocks = _locale_blocks()
+    key_sets = {
+        loc: {m.group(1) for m in _PAIR_RE.finditer(block)} for loc, block in blocks.items()
+    }
+    for nome, diccionario in (
+        ("password", _PASSWORD_MESSAGE_PT),
+        ("config", _VALIDATION_MESSAGE_PT),
+    ):
+        for loc, keys in key_sets.items():
+            missing = sorted(set(diccionario) - keys)
+            assert not missing, f"Chaves {nome} em falta no locale {loc}: {missing}"
+
+
 def test_flash_i18n_dict_renders_translatable_span(app, client):
     """Uma flash em dict (flash_i18n) renderiza span com data-i18n, vars e fallback.
 
