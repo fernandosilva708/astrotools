@@ -134,3 +134,46 @@ def test_js_translation_keys_exist_in_all_locales():
     }
     missing = {loc: sorted(used - keys) for loc, keys in key_sets.items() if used - keys}
     assert not missing, f"Chaves t() em falta nos locales: {missing}"
+
+
+# Mensagens flash traduzíveis (flash_i18n nas rotas Python): a chave tem de
+# existir nos 5 locales, caso contrário o motor i18n mantém a fallback PT.
+_APP_DIR = Path(__file__).resolve().parent.parent / "app"
+
+_FLASH_I18N_RE = re.compile(r"""flash_i18n\(\s*(?:"([A-Za-z0-9_]+)"|'([A-Za-z0-9_]+)')""")
+
+
+def test_flash_i18n_keys_exist_in_all_locales():
+    """Todas as chaves flash_i18n() das rotas existem em todos os locales."""
+    used: set[str] = set()
+    for py in _APP_DIR.rglob("*.py"):
+        for match in _FLASH_I18N_RE.finditer(py.read_text(encoding="utf-8")):
+            used.add(match.group(1) or match.group(2))
+
+    blocks = _locale_blocks()
+    key_sets = {
+        loc: {m.group(1) for m in _PAIR_RE.finditer(block)} for loc, block in blocks.items()
+    }
+    missing = {loc: sorted(used - keys) for loc, keys in key_sets.items() if used - keys}
+    assert not missing, f"Chaves flash_i18n em falta nos locales: {missing}"
+
+
+def test_flash_i18n_dict_renders_translatable_span(app, client):
+    """Uma flash em dict (flash_i18n) renderiza span com data-i18n, vars e fallback.
+
+    Garante o ramo novo da base.html: sem JS o utilizador vê a fallback PT;
+    com JS o motor i18n traduz a chave interpolando as variáveis.
+    """
+    with client.session_transaction() as sess:
+        sess["_flashes"] = [
+            [
+                "info",
+                {"key": "dash_tonight", "vars": {"nome": "Mundo"}, "fallback": "Texto visível"},
+            ]
+        ]
+    resp = client.get("/auth/login")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'data-i18n="dash_tonight"' in html
+    assert "Texto visível" in html
+    assert "Mundo" in html  # variáveis serializadas em data-i18n-vars

@@ -4,10 +4,11 @@ import logging
 import os
 import socket
 from pathlib import Path
+from typing import Any, cast
 from urllib.parse import urlparse
 
 import requests as http
-from flask import current_app, has_app_context, has_request_context
+from flask import current_app, flash, has_app_context, has_request_context
 from flask_login import current_user
 
 from app.timezone_utils import DEFAULT_TIMEZONE
@@ -209,3 +210,17 @@ def safe_get(url, params=None, timeout=10):
     except Exception as e:
         logger.error("Erro inesperado ao contactar %s: %s", url, e)
         raise Exception("Erro de ligação ao serviço.")
+
+
+def flash_i18n(key: str, fallback: str, category: str = "info", **variables: object) -> None:
+    """Grava uma mensagem flash traduzível (auditoria i18n).
+
+    O payload é um dicionário ``{"key", "vars", "fallback"}``: a ``base.html``
+    apresenta a ``fallback`` como texto visível (segurança sem JS) e o motor
+    i18n do cliente substitui o conteúdo pela tradução de ``key`` quando o JS
+    está ativo. As ``variables`` são interpoladas nos marcadores ``{nome}``
+    do valor traduzido (ex.: ``t("chave", {nome: ...})``).
+    """
+    # O stub do Flask tipa message como str, mas o runtime aceita qualquer
+    # payload serializável na sessão (o dicionário é convertido para JSON).
+    flash(cast(Any, {"key": key, "vars": variables, "fallback": fallback}), category)

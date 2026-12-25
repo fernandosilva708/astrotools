@@ -66,7 +66,15 @@
             {% with messages = get_flashed_messages(with_categories=true) %}
                 {% for category, message in messages %}
                     {% set cat = 'danger' if category in ['error', 'danger'] else category %}
-                    <div class="alert alert-{{ cat }}" role="alert">{{ message }}</div>
+                    {% if message is mapping %}
+                        {# Mensagem traduzível (flash_i18n): a fallback é o texto
+                           visível sem JS; o motor i18n troca pela tradução. #}
+                        <div class="alert alert-{{ cat }}" role="alert">
+                            <span data-i18n="{{ message.key }}" data-i18n-vars="{{ message.vars | tojson }}">{{ message.fallback }}</span>
+                        </div>
+                    {% else %}
+                        <div class="alert alert-{{ cat }}" role="alert">{{ message }}</div>
+                    {% endif %}
                 {% endfor %}
             {% endwith %}
 

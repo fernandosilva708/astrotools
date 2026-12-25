@@ -28,6 +28,21 @@ function t(key, vars) {
     return value;
 }
 
+// Traduz uma chave para o elemento, interpolando as variáveis opcionais
+// do atributo data-i18n-vars (JSON) nos marcadores {nome} do valor.
+function translateKey(el, key, texts) {
+    let value = texts[key];
+    const varsAttr = el.getAttribute('data-i18n-vars');
+    if (varsAttr) {
+        try {
+            value = t(key, JSON.parse(varsAttr));
+        } catch (e) {
+            value = texts[key];
+        }
+    }
+    return value;
+}
+
 function applyTranslations() {
     const lang = getLanguage();
     const texts = TRANSLATIONS[lang] || TRANSLATIONS['pt'];
@@ -35,21 +50,22 @@ function applyTranslations() {
     document.querySelectorAll('[data-i18n]').forEach(el => {
         const key = el.getAttribute('data-i18n');
         if (texts[key]) {
+            const value = translateKey(el, key, texts);
             if (el.tagName === 'INPUT' && (el.type === 'placeholder' || el.getAttribute('placeholder'))) {
-                el.placeholder = texts[key];
+                el.placeholder = value;
             } else if (el.tagName === 'TEXTAREA' && el.getAttribute('placeholder')) {
-                el.placeholder = texts[key];
+                el.placeholder = value;
             } else if (el.tagName === 'OPTGROUP' || el.tagName === 'OPTION') {
-                el.text = texts[key];
+                el.text = value;
             } else {
                 // Preservar elementos filhos (como inputs dentro de labels)
                 // Procura o primeiro nó de texto
                 let textNode = Array.from(el.childNodes).find(node => node.nodeType === Node.TEXT_NODE);
                 if (textNode) {
-                    textNode.textContent = texts[key];
+                    textNode.textContent = value;
                 } else {
                     // Se não houver nó de texto, insere no início
-                    el.prepend(document.createTextNode(texts[key]));
+                    el.prepend(document.createTextNode(value));
                 }
             }
         }
@@ -66,7 +82,7 @@ function applyTranslations() {
         document.querySelectorAll(`[${dataAttr}]`).forEach(el => {
             const key = el.getAttribute(dataAttr);
             if (texts[key]) {
-                el.setAttribute(attr, texts[key]);
+                el.setAttribute(attr, translateKey(el, key, texts));
             }
         });
     });
