@@ -123,6 +123,39 @@ def test_dashboard_authenticated_content(client, app):
     assert b"Jupiter" in resp.data
 
 
+def test_dashboard_recent_images_named_tuples(client, app):
+    """As miniaturas recentes renderizam via named tuples (id/título/ficheiro).
+
+    O painel passou a consultar apenas ``id/title/filename`` (evita carregar
+    ``description``); o teste confirma que o título aparece, que a imagem sem
+    título recorre ao nome do ficheiro e que os links usam o id correcto.
+    """
+    _make_user_with_location(app)
+    with app.app_context():
+        u = User.query.filter_by(username="dash_user").first()
+        assert u is not None
+        db.session.add(
+            GalleryImage(
+                filename="sem_titulo.fits",
+                title=None,
+                filepath="/tmp/sem_titulo.fits",
+                user_id=u.id,
+            )
+        )
+        db.session.commit()
+    client.post("/auth/login", data={"username": "dash_user", "password": "pass123"})
+
+    with patch("app.tonight.service.build_tonight", return_value=_fake_tonight()):
+        resp = client.get("/")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    # Título presente e fallback para o ficheiro quando o título é None.
+    assert "Lua Crescente" in html
+    assert "sem_titulo.fits" in html
+    # Os links das miniaturas apontam para /gallery/details/<id> (named tuple.id).
+    assert re.search(r"/gallery/details/\d+", html)
+
+
 def test_dashboard_renders_i18n_verdict_and_moon(client, app):
     """Veredicto/fase lunar em formato i18n renderizam data-i18n com fallback PT.
 

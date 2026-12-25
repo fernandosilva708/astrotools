@@ -4,6 +4,7 @@ import logging
 from flask import Blueprint, render_template
 from flask_login import current_user, login_required
 
+from app import db
 from app.backup.routes import get_backup_status
 from app.ephemeris.service import EphemerisDataUnavailable
 from app.models import GalleryImage, Observation
@@ -26,9 +27,12 @@ def index():
     ).count()
     obs_count = Observation.query.filter_by(user_id=current_user.id).count()
 
-    # Itens recentes para acesso rápido
+    # Itens recentes para acesso rápido. As miniaturas só precisam de
+    # id/título/ficheiro: consultar apenas essas colunas evita carregar
+    # ``description`` (potencialmente longa) em cada visita ao painel.
     recent_images = (
-        GalleryImage.query.filter_by(user_id=current_user.id)
+        db.session.query(GalleryImage.id, GalleryImage.title, GalleryImage.filename)
+        .filter(GalleryImage.user_id == current_user.id)
         .order_by(GalleryImage.created_at.desc())
         .limit(4)
         .all()
