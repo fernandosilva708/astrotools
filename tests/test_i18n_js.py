@@ -40,16 +40,28 @@ def _run_i18n_js(node: str, script: dict[str, object], tmp_path) -> object:
 const fs = require("fs");
 const vm = require("vm");
 const store = {{}};
-global.localStorage = {{
-    getItem: (k) => (k in store ? store[k] : null),
-    setItem: (k, v) => {{
-        store[k] = String(v);
+// localStorage e navigator podem já existir como acessores nativos do Node
+// (>=21/22), em que a atribuição direta falha silenciosamente e o código
+// fica dependente do locale do sistema (os runners Windows/EN liam "en").
+// defineProperty sobrepõe qualquer variante de forma determinística.
+Object.defineProperty(globalThis, "localStorage", {{
+    value: {{
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => {{
+            store[k] = String(v);
+        }},
+        removeItem: (k) => {{
+            delete store[k];
+        }},
     }},
-    removeItem: (k) => {{
-        delete store[k];
-    }},
-}};
-global.navigator = {{ language: "pt-PT" }};
+    configurable: true,
+    writable: true,
+}});
+Object.defineProperty(globalThis, "navigator", {{
+    value: {{ language: "pt-PT" }},
+    configurable: true,
+    writable: true,
+}});
 global.Node = {{ TEXT_NODE: 3 }};
 let reloadCount = 0;
 global.location = {{ reload: () => {{ reloadCount += 1; }} }};

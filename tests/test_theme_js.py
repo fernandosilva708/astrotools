@@ -37,12 +37,18 @@ def _run_theme_js(node: str, script: dict[str, object], tmp_path) -> dict:
     """
     harness = f"""
 const store = {{}};
-global.localStorage = {{
-    getItem: (k) => (k in store ? store[k] : null),
-    setItem: (k, v) => {{
-        store[k] = String(v);
+// localStorage pode já existir como acessor nativo do Node (>=22), em que a
+// atribuição direta falha silenciosamente; defineProperty é determinístico.
+Object.defineProperty(globalThis, "localStorage", {{
+    value: {{
+        getItem: (k) => (k in store ? store[k] : null),
+        setItem: (k, v) => {{
+            store[k] = String(v);
+        }},
     }},
-}};
+    configurable: true,
+    writable: true,
+}});
 const listeners = {{}};
 class FakeNode {{
     constructor() {{
