@@ -103,3 +103,29 @@ def test_template_i18n_keys_exist_in_all_locales():
     }
     missing = {loc: sorted(used - keys) for loc, keys in key_sets.items() if used - keys}
     assert not missing, f"Chaves data-i18n em falta nos locales: {missing}"
+
+
+# Scripts partilhados (traduções dinâmicas via t()); o próprio ficheiro de
+# traduções é excluído para não ler as definições como utilizações.
+_JS_DIR = Path(__file__).resolve().parent.parent / "app" / "static" / "js"
+
+# Chamadas t("chave")/t('chave') com limite de palavra antes do t.
+_T_CALL_RE = re.compile(r"""\bt\(\s*(?:"([A-Za-z0-9_]+)"|'([A-Za-z0-9_]+)')""")
+
+
+def test_js_translation_keys_exist_in_all_locales():
+    """Todas as chaves usadas via t() nos JS existem em todos os locales."""
+    used: set[str] = set()
+    for js in _JS_DIR.glob("*.js"):
+        if js.name == "translations.js":
+            continue
+        text = js.read_text(encoding="utf-8")
+        for match in _T_CALL_RE.finditer(text):
+            used.add(match.group(1) or match.group(2))
+
+    blocks = _locale_blocks()
+    key_sets = {
+        loc: {m.group(1) for m in _PAIR_RE.finditer(block)} for loc, block in blocks.items()
+    }
+    missing = {loc: sorted(used - keys) for loc, keys in key_sets.items() if used - keys}
+    assert not missing, f"Chaves t() em falta nos locales: {missing}"
