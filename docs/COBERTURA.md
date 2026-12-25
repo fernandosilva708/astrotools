@@ -54,10 +54,27 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 - **`backup`** (~68% no pacote): `routes.py` (61%) — rotas de estado/diagnóstico e caminhos de erro do rclone.
 - **`config`** (63%), **`health`** (61%): rotas de administração e verificações de integridade.
 
+## Estado atual — 25/12/2026
+
+- **Suite:** **894 testes**, todos a passar (Linux e Windows no CI).
+- **Cobertura global:** **99%** (5224/5231 declarações).
+- Todos os módulos do pacote `app/` estão a **100%**, com a única exceção de
+  `app/astrometry/services.py` (99%), cujas 7 linhas em falta são ramos
+  defensivos **inalcançáveis**:
+  - `334-335`, `367`, `472`, `474` — blocos `except` à volta de código cujo
+    erro o astropy só levanta durante a construção do cabeçalho/WCS (já
+    capturada noutra camada) ou operações de ficheiro já validadas.
+  - `497-498` — `except` à volta de `proj_plane_pixel_scales`/
+    `pixel_scale_matrix`: aritmética numpy pura sobre um WCS já validado na
+    construção (inputs inválidos como `CUNIT="banana"` ou `CDELT=0` fazem
+    `WCS()` levantar `InvalidTransformError`/`SingularMatrixError` antes, e
+    essa exceção já é capturada mais acima).
+
 ## Histórico
 
 | Data | Suite | Cobertura global | Notas |
 |---|---|---|---|
 | 23/12/2026 | 188 testes | 74,6% | Baseline inicial (R2-1): `pytest-cov` 7.1.0 instalado, meta de 70% aplicada no CI e no `deploy-rpi.sh`. |
+| 25/12/2026 | 894 testes | 99% | Cobertura concluída: todos os módulos a 100%, excepto ramos defensivos inalcançáveis em `astrometry/services.py` (7 linhas). |
 
 *Actualize esta tabela sempre que a meta ou a baseline mudarem de forma relevante.*
