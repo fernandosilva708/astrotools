@@ -7,6 +7,7 @@ import sqlite3
 import tempfile
 from pathlib import Path
 
+import pytest
 from flask import Flask
 
 from app.security import SlidingWindowRateLimiter, validate_password_policy
@@ -261,3 +262,61 @@ def test_is_safe_url_erro_de_resolucao_e_bloqueado(monkeypatch):
 
     monkeypatch.setattr(socket, "getaddrinfo", _falha)
     assert _is_safe_url("http://example.com/") is False
+
+
+def test_password_policy_rejeita_muito_longa():
+    """Palavras-passe acima do limite máximo são rejeitadas."""
+    from app.security import MAX_PASSWORD_LENGTH
+
+    erros = validate_password_policy("Aa1" + "x" * MAX_PASSWORD_LENGTH)
+    assert f"A palavra-passe não pode exceder {MAX_PASSWORD_LENGTH} caracteres." in erros
+
+
+def test_rate_limiter_memoria_remove_eventos_expirados():
+    """Eventos fora da janela são descartados antes da contagem."""
+    import time
+
+    limiter = SlidingWindowRateLimiter()
+    antigo = time.monotonic() - 120  # fora da janela de 60 s
+    limiter._events["chave"].extend([antigo, antigo + 1.0])
+    permitido, retry = limiter.check("chave", limit=1, window_seconds=60)
+    assert permitido is True
+    assert retry == 0
+    # Só o evento novo sobrevive.
+    assert len(limiter._events["chave"]) == 1
+
+
+def test_rate_limiter_init_app_com_uri_vazia_mantem_memoria():
+    """Uma URI 'sqlite:///' sem ficheiro mantém o limiter em memória."""
+    limiter = SlidingWindowRateLimiter()
+    limiter.init_app(Flask(__name__), "sqlite:///")
+    assert limiter._db_conn is None
+
+
+def test_rate_limiter_check_db_sem_ligacao_levantes_erro():
+    """Chamar _check_db sem init_app é um erro de programação visível."""
+    limiter = SlidingWindowRateLimiter()
+    with pytest.raises(RuntimeError, match="init_app"):
+        limiter._check_db("chave", limit=1, window_seconds=60)
+
+
+def test_rate_limiter_reset_sem_ligacao_e_com_erro_operacional():
+    """_reset_db tolera ausência de ligação e OperationalError na BD."""
+    from unittest.mock import MagicMock, patch
+
+    limiter = SlidingWindowRateLimiter()
+    # Sem ligação: nada a fazer, sem exceção.
+    limiter._reset_db()
+
+    # Com ligação simulada cujo DELETE falha: o erro é engolido.
+    with patch("app.security.sqlite3.connect") as mock_connect:
+        mock_connect.return_value = MagicMock()
+        limiter.init_app(Flask(__name__), "sqlite:///falso.db")
+        assert limiter._db_conn is not None
+        limiter._db_conn.execute.side_effect = sqlite3.OperationalError("no such table")
+        limiter.reset()  # não deve levantar exceção
+
+        # close() também tolera falhas no fechamento da ligação.
+        limiter._db_conn.close.side_effect = RuntimeError("falha ao fechar")
+        limiter.close()
+        assert limiter._db_conn is None
