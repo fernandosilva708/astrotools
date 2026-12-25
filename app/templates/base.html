@@ -10,8 +10,11 @@
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pico.min.css') }}">
     <link rel="stylesheet" href="{{ url_for('static', filename='css/pico.custom.css') }}">
     <meta name="csrf-token" content="{{ csrf_token() }}">
-    <script src="{{ url_for('static', filename='js/translations.js') }}"></script>
-    <script src="{{ url_for('static', filename='js/i18n.js') }}"></script>
+    <!-- defer: os scripts executam antes do DOMContentLoaded, portanto as
+         traduções são aplicadas antes da primeira pintura (sem flash PT para
+         utilizadores de outros idiomas). -->
+    <script defer src="{{ url_for('static', filename='js/translations.js') }}"></script>
+    <script defer src="{{ url_for('static', filename='js/i18n.js') }}"></script>
     {% block head %}{% endblock %}
 </head>
 <body>
