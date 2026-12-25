@@ -15,9 +15,17 @@ function setLanguage(lang) {
     }
 }
 
-function t(key) {
+function t(key, vars) {
     const lang = getLanguage();
-    return (TRANSLATIONS[lang] && TRANSLATIONS[lang][key]) || key;
+    let value = (TRANSLATIONS[lang] && TRANSLATIONS[lang][key]) || key;
+    // Interpolação opcional: o segundo argumento (objecto) substitui os
+    // marcadores {nome} presentes no valor traduzido.
+    if (vars && typeof vars === "object") {
+        value = value.replace(/\{(\w+)\}/g, (match, name) =>
+            Object.prototype.hasOwnProperty.call(vars, name) ? String(vars[name]) : match
+        );
+    }
+    return value;
 }
 
 function applyTranslations() {

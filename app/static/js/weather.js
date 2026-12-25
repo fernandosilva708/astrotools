@@ -22,7 +22,7 @@
             .then((response) => response.json())
             .then((data) => {
                 if (data.error) {
-                    loading.textContent = "Erro: " + data.error;
+                    loading.textContent = `${t("generic_error")}: ${data.error}`;
                     return;
                 }
                 loading.hidden = true;
@@ -60,8 +60,10 @@
                     // Alerta simples: céu limpo e seeing bom
                     if (f.clouds < 20 && f.seeing === "Bom") {
                         document.getElementById("weather-alerts").hidden = false;
-                        document.getElementById("alert-text").textContent =
-                            `Alerta: Céu limpo e seeing bom às ${f.time}!`;
+                        document.getElementById("alert-text").textContent = t(
+                            "weather_alert_clear",
+                            { time: f.time }
+                        );
                     }
                 });
             });

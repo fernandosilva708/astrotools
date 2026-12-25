@@ -31,7 +31,7 @@
                 labels: data.labels,
                 datasets: [
                     {
-                        label: "Altitude (°)",
+                        label: t("planner_chart_altitude"),
                         data: data.altitudes,
                         borderColor: "#007bff",
                         backgroundColor: "rgba(0, 123, 255, 0.1)",
@@ -45,7 +45,7 @@
                     y: {
                         beginAtZero: true,
                         max: 90,
-                        title: { display: true, text: "Graus (°)" },
+                        title: { display: true, text: t("planner_chart_degrees") },
                     },
                 },
             },

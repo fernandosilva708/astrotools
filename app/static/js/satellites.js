@@ -28,10 +28,10 @@
             const data = await res.json();
             results.textContent =
                 data.status === "success"
-                    ? `Distância: ${data.distance_au} AU`
-                    : `Erro: ${data.message || "Erro desconhecido"}`;
+                    ? `${t("eph_distance")}: ${data.distance_au} AU`
+                    : `${t("generic_error")}: ${data.message || t("generic_error_unknown")}`;
         } catch (e) {
-            results.textContent = "Erro: falha de comunicação com o servidor.";
+            results.textContent = `${t("generic_error")}: ${t("generic_error_comm")}`;
         } finally {
             btn.removeAttribute("aria-busy");
         }
