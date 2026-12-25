@@ -27,6 +27,23 @@ def app():
     with app.app_context():
         _db.create_all()
         yield app
+
+        # Drena o pool global de solve automático ANTES de tocar na base de
+        # dados: testes que disparam rotas de upload/ingest sem parchar
+        # schedule_auto_solve enfileiram tarefas reais (solve_pipeline_background)
+        # cujos workers "autosolve" fecham ligações sqlite em corrida com o
+        # teardown — causa do SIGSEGV intermitente (exit 139 em do_close) nos
+        # runners Ubuntu. Esperar as tarefas com a base ainda viva elimina a
+        # corrida; o reset evita que o teste seguinte submeta para um pool já
+        # desligado (RuntimeError). As tarefas falham depressa em CI (sem
+        # ASTAP e sem chave da API), pelo que o drain não bloqueia.
+        from app.astrometry import solver as _solver_module
+
+        _executor = _solver_module._solve_executor
+        _solver_module._solve_executor = None
+        if _executor is not None:
+            _executor.shutdown(wait=True)
+
         _db.session.remove()
 
         # No SQLite, desativa as chaves forasteiras na ligação direta antes de
