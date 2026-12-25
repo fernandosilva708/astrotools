@@ -66,7 +66,7 @@
             </div>
             <footer class="footer-mt">
                 <div class="grid">
-                    <button class="outline btn-chart btn-xs" data-object="{{ obj.name }}" data-i18n="planner_altitude_chart">Gráfico</button>
+                    <button class="outline btn-chart btn-xs" data-object="{{ obj.name }}"{% if is_search %} data-start-date="{{ search_date }}" data-start-hora="{{ search_hora }}"{% endif %} data-i18n="planner_altitude_chart">Gráfico</button>
                     <a href="{{ url_for('observations.add', target=obj.name) }}" role="button" class="outline contrast btn-xs" data-i18n="planner_log_btn">Registar</a>
                 </div>
             </footer>

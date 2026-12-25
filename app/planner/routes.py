@@ -19,6 +19,26 @@ def _location_timezone(loc):
     return get_zoneinfo(getattr(loc, "timezone", None))
 
 
+def _parse_search_datetime(args, local_tz):
+    """Interpreta os parâmetros GET ``data``/``hora`` no fuso da localização.
+
+    Partilhado entre o índice (lista de objetos) e o endpoint do gráfico,
+    para que a janela horária do gráfico comece no instante pesquisado (e não
+    sempre em "agora"). Devolve ``(search_dt, search_date, search_hora)``:
+    ``search_dt`` é ``None`` quando a pesquisa está em falta ou é inválida
+    (o chamador decide o fallback).
+    """
+    search_date = (args.get("data") or "").strip()
+    search_hora = (args.get("hora") or "").strip()
+    if not (search_date and search_hora):
+        return None, search_date, search_hora
+    try:
+        naive = datetime.strptime(f"{search_date} {search_hora}", "%Y-%m-%d %H:%M")
+        return naive.replace(tzinfo=local_tz).astimezone(UTC), search_date, search_hora
+    except ValueError:
+        return None, search_date, search_hora
+
+
 @planner_bp.route("/")
 @login_required
 def index():
@@ -39,15 +59,7 @@ def index():
         local_tz = get_zoneinfo(None)
 
     # Pesquisa por data/hora: interpreta os valores no fuso da localização.
-    search_date = request.args.get("data", "").strip()
-    search_hora = request.args.get("hora", "").strip()
-    search_dt: datetime | None = None
-    if search_date and search_hora:
-        try:
-            naive = datetime.strptime(f"{search_date} {search_hora}", "%Y-%m-%d %H:%M")
-            search_dt = naive.replace(tzinfo=local_tz).astimezone(UTC)
-        except ValueError:
-            search_dt = None
+    search_dt, search_date, search_hora = _parse_search_datetime(request.args, local_tz)
 
     when_utc = search_dt or datetime.now(UTC)
 
@@ -100,7 +112,13 @@ def index():
 @planner_bp.route("/chart/<object_name>")
 @login_required
 def get_chart_data(object_name):
-    """Gera pontos de altitude horária para as próximas 12 horas para um objeto."""
+    """Gera pontos de altitude horária para 12 horas a partir do instante pedido.
+
+    Sem parâmetros de pesquisa, usa o instante atual; com ``data``/``hora``
+    (os mesmos do formulário de pesquisa do índice), a janela começa nesse
+    instante — coerente com a lista de objetos, que mostra altitudes no
+    instante pesquisado.
+    """
     try:
         loc = LocationService.get_current_location()
         if loc is None:
@@ -111,6 +129,10 @@ def get_chart_data(object_name):
     except EphemerisDataUnavailable:
         lat, lon = 38.7223, -9.1393
         local_tz = get_zoneinfo(None)
+
+    # Instante de partida: pesquisa por data/hora (se válida) ou "agora".
+    search_dt, _, _ = _parse_search_datetime(request.args, local_tz)
+    start_time = search_dt or datetime.now(UTC)
 
     # Procura primeiro na base de dados
     db_obj = CelestialObject.query.filter(CelestialObject.name.ilike(object_name)).first()
@@ -131,7 +153,6 @@ def get_chart_data(object_name):
 
     star = Star(ra_hours=ra_val, dec_degrees=dec_val)
     labels, altitudes = [], []
-    start_time = datetime.now(UTC)
 
     try:
         observer = earth + wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon)

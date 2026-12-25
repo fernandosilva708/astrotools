@@ -430,3 +430,50 @@ def test_fecho_do_modal_acessivel(node, tmp_path):
         tmp_path,
     )
     assert result == {"prevented": True, "closeCount": 1}
+
+
+def test_botao_com_pesquisa_transmite_instante_no_url(node, tmp_path):
+    """Com data-start-date/data-start-hora o fetch inclui data/hora no URL."""
+    result = _run_planner_js(
+        node,
+        {
+            "extra_setup": _setup_planner("M42")
+            + """
+__nodes.__btnCharts[0].attrs["data-start-date"] = "2026-12-24";
+__nodes.__btnCharts[0].attrs["data-start-hora"] = "23:00";
+""",
+            "evaluate": """(async () => {
+                __fireDOM();
+                __fetchData = {labels: ["23:00"], altitudes: [30]};
+                __clickChart(__nodes.__btnCharts[0]);
+                await __flush();
+                return {fetchCalls: __fetchCalls};
+            })()""",
+        },
+        tmp_path,
+    )
+    # encodeURIComponent escapa os ":" da hora (%3A) — o servidor recebe o
+    # valor decodificado, pelo que a pesquisa funciona na mesma.
+    assert result["fetchCalls"] == ["/planner/chart/M42?data=2026-12-24&hora=23%3A00"]
+
+
+def test_botao_sem_pesquisa_completa_nao_envia_parametros(node, tmp_path):
+    """Com só um dos atributos de pesquisa o URL permanece sem parâmetros."""
+    result = _run_planner_js(
+        node,
+        {
+            "extra_setup": _setup_planner("M42")
+            + """
+__nodes.__btnCharts[0].attrs["data-start-date"] = "2026-12-24";
+""",
+            "evaluate": """(async () => {
+                __fireDOM();
+                __fetchData = {labels: ["20:00"], altitudes: [30]};
+                __clickChart(__nodes.__btnCharts[0]);
+                await __flush();
+                return {fetchCalls: __fetchCalls};
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result["fetchCalls"] == ["/planner/chart/M42"]

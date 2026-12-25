@@ -11,14 +11,23 @@
 
     let myChart = null;
 
-    async function showChart(objName) {
+    async function showChart(objName, btn) {
         const title = document.getElementById("chartTitle");
         title.innerText = `${typeof t === "function" ? t("planner_altitude_chart") : "Altitude"}: ${objName}`;
         modal.showModal();
 
+        // Instante pesquisado (quando o índice foi pesquisado por data/hora):
+        // a janela do gráfico começa aí, coerente com a lista de objetos.
+        const startDate = btn ? btn.getAttribute("data-start-date") : null;
+        const startTime = btn ? btn.getAttribute("data-start-hora") : null;
+        let url = `/planner/chart/${encodeURIComponent(objName)}`;
+        if (startDate && startTime) {
+            url += `?data=${encodeURIComponent(startDate)}&hora=${encodeURIComponent(startTime)}`;
+        }
+
         const ctx = document.getElementById("altitudeChart").getContext("2d");
         try {
-            const response = await fetch(`/planner/chart/${encodeURIComponent(objName)}`);
+            const response = await fetch(url);
             const data = await response.json();
             if (!response.ok || !Array.isArray(data.labels)) {
                 // Erro do servidor (ex.: objeto não encontrado): mostra a
@@ -84,7 +93,7 @@
         document.querySelectorAll(".btn-chart").forEach((btn) => {
             btn.addEventListener("click", function (e) {
                 e.preventDefault();
-                showChart(this.getAttribute("data-object"));
+                showChart(this.getAttribute("data-object"), this);
             });
         });
 

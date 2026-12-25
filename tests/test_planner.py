@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -268,3 +269,59 @@ def test_planner_chart_efemerides_indisponiveis_devolve_503(mock_ts, mock_locati
     data = response.get_json()
     assert data is not None
     assert "indisponível" in data["error"]
+
+
+@patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_chart_com_pesquisa_data_hora(mock_ts, mock_earth, mock_location, auth_client):
+    """O gráfico começa no instante pesquisado (coerente com a lista do índice)."""
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_loc.timezone = "Europe/Lisbon"
+    mock_location.return_value = mock_loc
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 30.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    response = auth_client.get("/planner/chart/Polaris?data=2026-12-24&hora=23:00")
+    assert response.status_code == 200
+    # A primeira chamada de ts.utc é o instante pesquisado (convertido para
+    # UTC no fuso local; em dezembro Lisboa é UTC+0, logo 23:00).
+    first_call = mock_ts.utc.call_args_list[0][0]
+    assert first_call[:5] == (2026, 12, 24, 23, 0)
+
+
+@patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_chart_pesquisa_invalida_recorre_a_agora(
+    mock_ts, mock_earth, mock_location, auth_client
+):
+    """Data/hora inválida no gráfico não rebenta: a janela começa em "agora"."""
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_loc.timezone = "Europe/Lisbon"
+    mock_location.return_value = mock_loc
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 30.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    response = auth_client.get("/planner/chart/Polaris?data=banana&hora=99:99")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert data is not None
+    assert len(data["labels"]) == 13
+    # Sem instante válido, a janela começa em "agora" (ano/mês atuais, não
+    # na pesquisa inválida — que nem sequer tem data parseável).
+    now_utc = datetime.now(UTC)
+    first_call = mock_ts.utc.call_args_list[0][0]
+    assert (first_call[0], first_call[1]) == (now_utc.year, now_utc.month)
