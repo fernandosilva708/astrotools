@@ -289,6 +289,12 @@ summary:focus-visible {
 .flex-gap-sm { display: flex; gap: 0.5rem; align-items: center; }
 
 /* Grelhas responsivas */
+/* Pico define ``.grid { grid-template-columns: repeat(auto-fit, minmax(0%, 1fr)) }``
+   e ``minmax(0%, ...)`` dá todas as faixas a mesma largura: com 6 cartões o
+   contentor divide o espaço por 6 e o layout colapsa (texto quebrado a 180 px).
+   Um mínimo de 340 px mantém os cartões legíveis e degrada para menos faixas
+   em ecrãs pequenos (auto-fit). */
+.grid { grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); }
 .grid-fit-180 { grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); align-items: end; }
 .grid-fit-200 { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
 .grid-fit-200-sm { grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); font-size: 0.85rem; }
