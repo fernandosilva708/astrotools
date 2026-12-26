@@ -216,6 +216,7 @@ def test_run_database_backup_falha_rclone(file_app, monkeypatch):
         assert result["ok"] is False
         assert result["status"] == "failed"
         session = db.session.get(BackupSession, result["session_id"])
+        assert session is not None
         assert session.status == "failed"
         assert "erro simulado" in (session.error_sample or "")
         assert session.rclone_exit_code == 23
@@ -234,6 +235,7 @@ def test_run_database_backup_verificacao_falha(file_app, monkeypatch):
         assert result["ok"] is False
         assert result["status"] == "partial"
         session = db.session.get(BackupSession, result["session_id"])
+        assert session is not None
         assert session.status == "partial"
         assert session.verified_files == 0
 
