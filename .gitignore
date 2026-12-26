@@ -48,3 +48,4 @@ opencode.json
 # Cobertura de testes (pytest-cov)
 .coverage
 htmlcov/
+.screenshots-tmp/
