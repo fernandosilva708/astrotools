@@ -31,7 +31,7 @@ As definições `RCLONE_REMOTE` e `RCLONE_PATH` também podem ser configuradas n
 > [!IMPORTANT]
 > O AstroTools executa `rclone copy` (e não `sync`): os ficheiros são copiados para o destino sem apagar remotamente ficheiros que já lá existam. Cada execução tem um limite de 3600 segundos no processo local e um `--timeout 10m` por transferência do rclone. Após uma cópia bem-sucedida **e verificação remota** (`rclone lsjson`: nome e tamanho), as imagens concerned são marcadas com `backup_status=True` e `upload_status='uploaded'`. O estado da tarefa é persistido na tabela `background_jobs`, pelo que os botões da UI e o CLI manual partilham o mesmo lock atómico e nunca correm em simultâneo. Na importação USB do Seestar, as imagens são copiadas para a pasta da galeria e os originais só são removidos depois de confirmados na base de dados; a sincronização e a desmontagem (`sync` + `umount`) são executadas num bloco de limpeza garantido, mesmo que o `sync` exceda o tempo limite.
 
-## 5. Pipeline de cópia em duas fases (Seestar → Raspberry Pi → OneDrive)
+## 5. Pipeline de cópia em duas fases (Seestar → Raspberry Pi → Cloud)
 
 O pipeline completo tem três fases:
 
