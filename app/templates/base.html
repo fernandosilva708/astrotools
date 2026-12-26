@@ -4,8 +4,13 @@
 <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    {% block title_key %}{% endblock %}
-    <title{% if self.title_key() %} data-i18n="{{ self.title_key() }}"{% endif %}>{% block title %}AstroTools{% endblock %}</title>
+    <!-- O bloco ``title_key`` é definido apenas nos templates filhos e é
+         lido via ``self.title_key()`` abaixo; NÃO é emitido aqui, pois um
+         bloco emitido escreve a chave como texto visível no <head> e o
+         parser do navegador move o <title> e os scripts para o <body>
+         (DOM malformado). O ``is defined`` cobre os templates que não
+         definem o bloco. -->
+    <title{% if self.title_key is defined and self.title_key() %} data-i18n="{{ self.title_key() }}"{% endif %}>{% block title %}AstroTools{% endblock %}</title>
     <!-- Pré-pintura do tema: primeiro script defer do <head> (o defer
          preserva a ordem, portanto o data-theme é aplicado antes de i18n.js
          e antes da primeira pintura — sem flash do tema errado). -->

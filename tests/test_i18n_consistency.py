@@ -121,6 +121,25 @@ def test_template_i18n_keys_exist_in_all_locales():
     assert not missing, f"Chaves data-i18n em falta nos locales: {missing}"
 
 
+def test_title_key_nao_e_emitido_como_texto_no_head(client):
+    """``title_key`` não vaza como texto visível no ``<head>``.
+
+    Regressão (26/12/2026): a base.html emitia ``{% block title_key %}`` no
+    head, escrevendo a chave como nó de texto. O parser do navegador trata
+    texto solto no head como fecho do head e move o ``<title>`` e os scripts
+    subsequentes para o ``<body>``, deixando a chave visível no topo de todas
+    as páginas (e o DOM malformado).
+    """
+    resp = client.get("/auth/login")
+    assert resp.status_code == 200
+    head = resp.data.split(b"</head>", 1)[0]
+    assert b'data-i18n="page_title_login"' in head
+    assert not re.search(rb">\s*page_title_\w+", head), (
+        "A chave title_key foi emitida como texto no <head> — remover o "
+        "{% block title_key %} da base.html."
+    )
+
+
 # Literais Jinja com texto visível: o scanner HTML ignora expressões ``{{ ... }}``
 # (resolvem-se em tempo de renderização), por isso um literal como
 # ``{{ 'ficheiros verificados' }}`` ficava invisível à auditoria de i18n e era
