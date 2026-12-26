@@ -12,6 +12,9 @@ Modos:
                 remoto (``upload_status == 'uploaded'``).
   retry-failed  alias de ``sync`` para re-tentar cópias falhadas (o ``rclone
                 copy`` é idempotente e a verificação lsjson cobre tudo).
+  database      cópia da base de dados: snapshot coerente (API ``backup`` do
+                ``sqlite3``) enviado para a pasta ``backups`` do destino
+                remoto e verificado via lsjson (``app.backup.database``).
   status        imprime o resumo do pipeline em JSON e sai sem efeitos.
 
 Nunca corre ``rclone sync`` nem ``--fast-list``; ver ``app.backup.sync``.
@@ -35,7 +38,7 @@ def main() -> int:
         "mode",
         nargs="?",
         default="sync",
-        choices=["sync", "purge", "retry-failed", "status"],
+        choices=["sync", "purge", "retry-failed", "database", "status"],
         help="Modo de execução (predefinição: sync).",
     )
     args = parser.parse_args()
@@ -52,6 +55,13 @@ def main() -> int:
             removed = purge_local_uploaded()
             print(f"retention: {removed} ficheiros locais eliminados (verificados no remoto).")
             return 0
+
+        if args.mode == "database":
+            from app.backup.database import run_database_backup
+
+            result = run_database_backup(triggered_by="cli")
+            print(f"database: [{result['status']}] {result['result']}")
+            return 0 if result["ok"] else 1
 
         # sync / retry-failed
         result = run_phase_b(triggered_by="cli")

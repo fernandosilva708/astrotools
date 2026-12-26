@@ -22,6 +22,7 @@ from flask_login import current_user, login_required
 
 from app import db, get_runtime_config
 from app.astrometry.solver import schedule_auto_solve
+from app.backup.database import DATABASE_BACKUP_JOB_KEY, run_database_backup
 from app.backup.sync import BACKUP_JOB_KEY, list_sessions, pipeline_status, run_phase_b
 from app.decorators import admin_required
 from app.gallery.ingest import (
@@ -108,10 +109,23 @@ def get_seestar_wifi_status() -> dict[str, Any]:
     )
 
 
+def get_database_backup_status() -> dict[str, Any]:
+    """Devolve o estado atual da cópia da base de dados (``background_jobs``)."""
+    return BackgroundJobService.get_status(
+        DATABASE_BACKUP_JOB_KEY, default_result="Nenhuma cópia efetuada."
+    )
+
+
 def run_rclone_task(app_context, triggered_by: str = "ui", user_id: int | None = None):
     """Tarefa em segundo plano: Fase B do pipeline de cópia (lock partilhado)."""
     with app_context:
         run_phase_b(triggered_by=triggered_by, user_id=user_id)
+
+
+def run_database_backup_task(app_context, triggered_by: str = "ui", user_id: int | None = None):
+    """Tarefa em segundo plano: cópia da base de dados (lock próprio)."""
+    with app_context:
+        run_database_backup(triggered_by=triggered_by, user_id=user_id)
 
 
 def _stderr_detail(result: Any) -> str:
@@ -661,6 +675,7 @@ def index():
         status=get_backup_status(),
         seestar_status=get_seestar_usb_status(),
         seestar_wifi_status=get_seestar_wifi_status(),
+        database_status=get_database_backup_status(),
         pipeline=pipeline_status(),
         config=runtime_config,
         sessions_pagination=sessions_pagination,
@@ -683,6 +698,7 @@ def status_json():
     payload = pipeline_status()
     payload["seestar_usb"] = get_seestar_usb_status()
     payload["seestar_wifi"] = get_seestar_wifi_status()
+    payload["database"] = get_database_backup_status()
     return jsonify(payload)
 
 
@@ -725,6 +741,47 @@ def run_backup():
     thread.start()
 
     flash_i18n("backup_started", "Cópia de segurança iniciada em segundo plano.", "info")
+    return redirect(url_for("backup.index"))
+
+
+@backup_bp.route("/database", methods=["POST"])
+@login_required
+@admin_required
+def run_database_backup_route():
+    """Inicia a cópia da base de dados em segundo plano (snapshot + rclone verificado).
+
+    O snapshot coerente da base (diário, utilizadores, configurações) é criado
+    com a API ``backup`` do ``sqlite3``, enviado para a pasta ``backups`` do
+    destino remoto e confirmado no remoto via ``lsjson``; o snapshot local é
+    removido após a execução. Corre sob lock próprio (``backup_database``),
+    paralelo com a cópia da galeria.
+    """
+    remote = get_runtime_config("RCLONE_REMOTE", "") or ""
+    if not remote:
+        flash_i18n(
+            "backup_db_not_configured",
+            "RCLONE_REMOTE deve estar definido nas configurações.",
+            "danger",
+        )
+        return redirect(url_for("backup.index"))
+
+    # Verificação otimista; o lock atómico definitivo é adquirido em run_database_backup.
+    if get_database_backup_status().get("running"):
+        flash_i18n(
+            "backup_db_in_progress",
+            "Já existe uma cópia da base de dados em curso.",
+            "warning",
+        )
+        return redirect(url_for("backup.index"))
+
+    thread = threading.Thread(
+        target=run_database_backup_task,
+        args=(current_app.app_context(), "ui", current_user.id),
+    )
+    thread.daemon = True
+    thread.start()
+
+    flash_i18n("backup_db_started", "Cópia da base de dados iniciada em segundo plano.", "info")
     return redirect(url_for("backup.index"))
 
 

@@ -18,7 +18,7 @@
 - **Efemérides Astronómicas:** Cálculos de mecânica celeste de alta precisão baseados na biblioteca `skyfield` e kernels JPL (`de440.bsp`), incluindo acompanhamento em tempo real da Estação Espacial Internacional (ISS), **cometas e asteroides a partir de elementos orbitais MPC** (parser nativo de `CometEls.txt` e `MPCORB.DAT.gz`, sem dependências pesadas) e **satélites artificiais** (grupos Celestrak, incluindo estações) com passes calculados.
 - **Controlo Remoto Seestar S50:** Comunicação bidirecional e controlo de telescópio inteligente através do protocolo ASCOM/Alpaca REST (verificação de ligação, estado com rastreamento e coordenadas atuais, rotação para coordenadas celestes, disparo de exposições, aborto e estacionamento), com cartão de controlo na página `/backup` (acesso restrito a administradores).
 - **Meteorologia para Astronomia:** Previsões horárias de nebulosidade, estabilidade atmosférica (*seeing*) e transparência através da API Open-Meteo.
-- **Cópias de Segurança (Backup):** Pipeline de cópia em duas fases com verificação — importação USB do Seestar com integridade SHA-256 (Fase A) e sincronização para a cloud através do utilitário `rclone` com verificação remota `lsjson` (Fase B) e retenção local segura (Fase C), acionadas manualmente por botões na página `/backup`.
+- **Cópias de Segurança (Backup):** Pipeline de cópia em duas fases com verificação — importação USB do Seestar com integridade SHA-256 (Fase A) e sincronização para a cloud através do utilitário `rclone` com verificação remota `lsjson` (Fase B) e retenção local segura (Fase C), acionadas manualmente por botões na página `/backup`. Inclui **cópia da base de dados**: snapshot coerente da SQLite (diário, utilizadores, configurações) enviado para a pasta `backups` do destino remoto e verificado no remoto.
 - **Internacionalização (i18n):** Interface totalmente localizada em **5 idiomas** — Português (PT-PT), Inglês (EN), Francês (FR), Italiano (IT) e Alemão (DE) — com seletor de idioma, tradução de títulos de página, mensagens flash, erros JSON e rótulos acessíveis; chaves verificadas por testes de consistência nos 5 locales.
 - **Interface Moderna e Acessível:** Layout responsivo mobile-first baseado no framework semântico leve **Pico.css**, com menu móvel colapsável, **modo escuro** (escolha manual persistida em `localStorage` com precedência sobre `prefers-color-scheme`, aplicação antes da primeira pintura sem flash), respeito pelas preferências de acessibilidade e redução de movimento (`prefers-reduced-motion`), e guards de acessibilidade verificados por testes (alt, nomes acessíveis, `scope` em tabelas, autocomplete em credenciais).
 
@@ -294,6 +294,7 @@ Em alternativa, através do utilitário `rclone` (configurado na interface web e
 - Os backups são copiados para o armazenamento remoto configurado (Proton Drive, S3, Nextcloud, uma partilha CIFS/SMB local, etc.) com `rclone copy`, sem apagar ficheiros existentes no destino.
 - Pipeline completo em duas fases (Seestar → Raspberry Pi → Cloud): a Fase A importa do Seestar com escrita atómica e verificação SHA-256; a Fase B copia com `rclone copy` e só marca como enviadas as imagens confirmadas no remoto via `rclone lsjson`; a Fase C elimina localmente apenas ficheiros já verificados.
 - Acionamento exclusivamente manual: cada fase tem o seu botão na página `/backup` ("Transferir do Seestar" para a Fase A e "Backup para a Cloud" para a Fase B/C), partilhando o mesmo lock atómico.
+- **Cópia da Base de Dados:** o cartão homónimo em `/backup` cria um snapshot coerente da base (API `backup` do `sqlite3`, seguro com a aplicação em execução), envia-o para a pasta `backups` do destino remoto (irmã do remoto da galeria: `proton:AstroTools/gallery` → `proton:AstroTools/backups`) e confirma no remoto via `lsjson` antes de o dar como concluído; o snapshot local é removido após a verificação. Corre sob lock próprio, em paralelo com a cópia da galeria, e também fica registado no histórico de sessões. CLI: `scripts/backup-sync.py database`.
 - A página `/backup` inclui o **histórico de sessões** paginado com filtro por estado (em curso, concluída, parcial, falhou, timeout): cada linha regista data/hora local, origem (interface, CLI ou timer), ficheiros copiados, verificados e o total da execução. Guia completo em [`docs/BACKUP_GUIDE.md`](docs/BACKUP_GUIDE.md).
 
 ### 2. Registar Ficheiros Já Presentes na Pasta da Galeria
@@ -333,6 +334,20 @@ sudo systemctl stop astrotools.service
 cp instance/astrotools_backup_YYYYMMDD_HHMMSS.db instance/astrotools.db
 
 # 3. Reiniciar o serviço
+sudo systemctl start astrotools.service
+```
+
+Os snapshots criados pelo cartão "Cópia da Base de Dados" ficam no remoto
+(`rclone lsf <remoto-da-galeria-pai>/backups`, um ficheiro `astrotools-AAAAMMDD-HHMMSS.db`
+por execução). Para restaurar a partir deles:
+
+```bash
+# Transferir o snapshot pretendido do remoto para uma pasta local
+rclone copy proton:AstroTools/backups ./restauracao --include "astrotools-*.db"
+
+# Substituir a base de dados (com o serviço parado) e reiniciar
+sudo systemctl stop astrotools.service
+cp ./restauracao/astrotools-AAAAMMDD-HHMMSS.db instance/astrotools.db
 sudo systemctl start astrotools.service
 ```
 

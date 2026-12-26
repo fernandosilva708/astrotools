@@ -4,10 +4,11 @@
 // reflectia o estado no carregamento: iniciar um backup exigia recarregar a
 // página para ver o progresso. O cliente faz polling enquanto o separador
 // está visível (pausa em separadores escondidos para não castigar o Pi) e
-// actualiza os três cartões (rclone, Seestar USB, Seestar WiFi) e o cartão
-// do pipeline (contagens, espaço em disco, última sessão) com DOM seguro —
-// apenas textContent, nunca innerHTML. As chamadas t() seguem o padrão de
-// seestar_remote.js: i18n.js é carregado com defer antes deste script.
+// actualiza os quatro cartões (rclone, Seestar USB, Seestar WiFi, base de
+// dados) e o cartão do pipeline (contagens, espaço em disco, última sessão)
+// com DOM seguro — apenas textContent, nunca innerHTML. As chamadas t()
+// seguem o padrão de seestar_remote.js: i18n.js é carregado com defer antes
+// deste script.
 (function () {
     "use strict";
 
@@ -110,6 +111,14 @@
             "backup_seestar_stopped",
             "A transferir...",
             "Inativo"
+        );
+        renderJob(
+            "backup-db",
+            data.database,
+            "backup_db_running",
+            "backup_db_stopped",
+            "A copiar...",
+            "Inactivo"
         );
 
         const counts = data.counts || {};

@@ -127,6 +127,22 @@
         </p>
     </article>
 
+    <article id="backup-db-card">
+        <h2 data-i18n="backup_db_title">Cópia da Base de Dados</h2>
+        <p data-i18n="backup_db_desc">Cria um snapshot da base de dados (diário, utilizadores, configurações), envia-o para a pasta backups do destino remoto e confirma no remoto; o snapshot local é removido após a verificação.</p>
+        <p>
+            <strong><span data-i18n="backup_status_label">Estado</span>:</strong>
+            <span id="backup-db-status" data-i18n="{{ 'backup_db_running' if database_status.running else 'backup_db_stopped' }}">{{ 'A copiar...' if database_status.running else 'Inactivo' }}</span><br>
+            <strong><span data-i18n="backup_last_result">Último resultado</span>:</strong> <span id="backup-db-result">{{ database_status.last_result }}</span><br>
+            <strong><span data-i18n="backup_last_run">Última execução</span>:</strong>
+            <span id="backup-db-lastrun">{% if database_status.last_run %}{{ database_status.last_run }}{% else %}<span data-i18n="backup_never">Nunca</span>{% endif %}</span>
+        </p>
+        <form method="post" action="{{ url_for('backup.run_database_backup_route') }}">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" id="backup-db-btn" {% if database_status.running %}disabled{% endif %} data-confirm-i18n="backup_db_confirm" data-confirm="Copiar a base de dados agora?" data-i18n="backup_db_btn">Copiar Base de Dados</button>
+        </form>
+    </article>
+
     <article>
         <h2 data-i18n="backup_config">Configuração</h2>
         <p data-i18n="backup_config_hint">Configure os caminhos do rclone em Configurações (administrador).</p>
