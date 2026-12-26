@@ -38,6 +38,28 @@ times; a quota mínima recomendada é a de um plano pago (a galeria cresceu para
 e usar o caminho montado como `RCLONE_REMOTE` — o rclone trata caminhos locais
 e remotes de forma transparente.
 
+### Drafts órfãos no Proton Drive (erro 422 / Code=2500)
+
+Uploads interrompidas (timeout, queda de rede, abortos) deixam *drafts* no
+Proton Drive que fazem o servidor responder **422 (Code=2500, "A file or folder
+with that name already exists")** mesmo quando o ficheiro não aparece no
+listing do rclone — o `rclone copy` fica então preso em reintentos até falhar
+(ver [rclone/rclone#9132](https://github.com/rclone/rclone/issues/9132)).
+
+O AstroTools resolve isto automaticamente: quando `RCLONE_REMOTE` começa por
+`proton`, a Fase B acrescenta `--protondrive-replace-existing-draft=true` ao
+comando `rclone copy`, o que substitui o draft órfão antes do upload. O flag é
+específico do backend `protondrive` e **não** é adicionado para outros remotes
+(o rclone rejeita flags desconhecidos noutros backends, por exemplo CIFS).
+
+Se ainda assim aparecer o erro 422 num ficheiro concreto, pode forçar a
+substituição manualmente:
+
+```bash
+rclone copy /caminho/para/galeria proton:AstroTools/gallery \
+  --protondrive-replace-existing-draft=true
+```
+
 ## 3. Integração com AstroTools
 No seu ficheiro `.env` na raiz do projeto, adicione:
 ```env
