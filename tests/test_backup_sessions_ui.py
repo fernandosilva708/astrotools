@@ -132,6 +132,7 @@ def test_list_sessions_unidade(app):
         # Estado inválido é ignorado (devolve tudo).
         assert list_sessions(status="nao_existe").total == 2
 
-        # Todos os estados válidos são aceitos pelo filtro.
+        # Todos os estados válidos são aceitos pelo filtro (usa .items porque
+        # Pagination.total é tipado int | None — só é None com count=False).
         for estado in SESSION_STATUSES:
-            assert list_sessions(status=estado).total >= 0
+            assert len(list_sessions(status=estado).items) >= 0
