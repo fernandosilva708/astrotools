@@ -355,6 +355,70 @@ def get_iss() -> Any:
 
 MPCORB_FILENAME = "MPCORB.DAT.gz"
 
+# Janela máxima (s) que um pedido espera pelo download de um catálogo MPC antes
+# de desistir e devolver "não suportado". O download continua em background: o
+# pedido seguinte apanha o ficheiro já instalado.
+MPC_REFRESH_WAIT_SECONDS = 15
+
+# Downloads MPC em curso (uma thread daemon por tipo de catálogo). O dicionário
+# é protegido por _MPC_DOWNLOAD_LOCK; o Event avisa quem espera que o thread
+# terminou (com ou sem ficheiro), para não esperar a janela toda em vazio.
+_MPC_DOWNLOAD_LOCK = threading.Lock()
+_MPC_DOWNLOADS: dict[str, tuple[threading.Thread, threading.Event]] = {}
+
+
+def _run_mpc_download(worker: Callable[[], bool], kind: str, done: threading.Event) -> None:
+    """Corre o download num thread daemon e assinala o fim a quem espera."""
+    try:
+        worker()
+    except Exception as e:  # defensivo: o pedido à espera não pode herdar o erro
+        logger.warning("Erro no download do catálogo MPC (%s): %s", kind, e)
+    finally:
+        with _MPC_DOWNLOAD_LOCK:
+            _MPC_DOWNLOADS.pop(kind, None)
+        done.set()
+
+
+def _ensure_mpc_file(path: Path, worker: Callable[[], bool], kind: str) -> bool:
+    """Garante o ficheiro de catálogo MPC sem bloquear o worker por minutos.
+
+    O ``MPCORB.DAT.gz`` (~91 MB) demora minutos em ligações lentas; um download
+    síncrono dentro do pedido excedia o timeout do gunicorn e o worker era
+    abortado (``SystemExit`` via ``handle_abort``), devolvendo 500 a todos os
+    clientes. Agora o download corre num thread daemon: o pedido espera no
+    máximo ``MPC_REFRESH_WAIT_SECONDS`` (ou até o thread terminar) e devolve
+    ``False`` se o catálogo ainda não estiver pronto — degradação graciosa para
+    "objeto não suportado" em vez de abortar o worker.
+    """
+    if _is_file_fresh(path, MPC_CACHE_TTL_SECONDS):
+        return True
+    with _MPC_DOWNLOAD_LOCK:
+        entry = _MPC_DOWNLOADS.get(kind)
+        if entry is None:
+            done = threading.Event()
+            thread = threading.Thread(
+                target=_run_mpc_download,
+                args=(worker, kind, done),
+                daemon=True,
+                name=f"mpc-{kind}",
+            )
+            _MPC_DOWNLOADS[kind] = (thread, done)
+            start = True
+        else:
+            thread, done = entry
+            start = False
+    if start:
+        thread.start()
+    # Espera limitada: numa rede rápida o download conclui dentro da janela;
+    # senão devolve False e o thread termina em background.
+    deadline = time.monotonic() + MPC_REFRESH_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if _is_file_fresh(path, MPC_CACHE_TTL_SECONDS):
+            return True
+        if done.wait(0.25):
+            break
+    return _is_file_fresh(path, MPC_CACHE_TTL_SECONDS)
+
 
 def update_mpc_data() -> bool:
     """Descarrega os elementos orbitais de cometas do Minor Planet Center (MPC)."""
@@ -405,10 +469,8 @@ def get_mpc_body(target_name: str) -> tuple[Any, str] | tuple[None, None]:
     from app.ephemeris.mpc_parser import comet_to_orbit, find_comet
 
     mpc_file = get_ephemeris_data_dir() / "comets_bright.txt"
-    if not _is_file_fresh(mpc_file, MPC_CACHE_TTL_SECONDS):
-        update_mpc_data()
-        if not mpc_file.is_file():
-            return None, None
+    if not _ensure_mpc_file(mpc_file, update_mpc_data, "comets"):
+        return None, None
 
     try:
         comet = find_comet(mpc_file, target_name)
@@ -433,10 +495,8 @@ def get_mpc_minor_planet(target_name: str) -> tuple[Any, str] | tuple[None, None
     from app.ephemeris.mpc_parser import find_minor_planet, minor_planet_to_orbit
 
     mpcorb_file = get_ephemeris_data_dir() / MPCORB_FILENAME
-    if not _is_file_fresh(mpcorb_file, MPC_CACHE_TTL_SECONDS):
-        update_mpcorb_data()
-        if not mpcorb_file.is_file():
-            return None, None
+    if not _ensure_mpc_file(mpcorb_file, update_mpcorb_data, "mpcorb"):
+        return None, None
 
     try:
         planet = find_minor_planet(mpcorb_file, target_name)
@@ -454,6 +514,10 @@ def get_mpc_minor_planet(target_name: str) -> tuple[Any, str] | tuple[None, None
 def get_body_object(target_name: str) -> tuple[Any, str] | tuple[None, None]:
     """Fábrica que devolve o objeto astronómico Skyfield e a sua categoria."""
     target_clean = target_name.strip().lower()
+    # Forma sem espaços internos: "M 31" e "m42" têm de chegar ao mesmo alvo —
+    # sem isto, "m 31" escorregava para o catálogo MPC (download de 91 MB) e
+    # falhava com 500 em ligações lentas.
+    target_collapsed = target_clean.replace(" ", "")
 
     # Mapeamento estrito para chaves existentes no kernel DE440
     if target_clean in PLANET_KEYS:
@@ -461,8 +525,10 @@ def get_body_object(target_name: str) -> tuple[Any, str] | tuple[None, None]:
     if target_clean == "iss":
         return get_iss(), "satellite"
 
-    # Consulta à base de dados de objetos celestes
+    # Consulta à base de dados de objetos celestes (nome exato e forma colapsada)
     db_obj = CelestialObject.query.filter(CelestialObject.name.ilike(target_clean)).first()
+    if db_obj is None and target_collapsed != target_clean:
+        db_obj = CelestialObject.query.filter(CelestialObject.name.ilike(target_collapsed)).first()
     if db_obj:
         return Star(ra_hours=db_obj.ra, dec_degrees=db_obj.dec), "star"
 
@@ -472,8 +538,8 @@ def get_body_object(target_name: str) -> tuple[Any, str] | tuple[None, None]:
         "m42": {"ra": 5.583, "dec": -5.391},
         "m45": {"ra": 3.784, "dec": 24.116},
     }
-    if target_clean in static_catalog:
-        coords = static_catalog[target_clean]
+    coords = static_catalog.get(target_clean) or static_catalog.get(target_collapsed)
+    if coords:
         return Star(ra_hours=coords["ra"], dec_degrees=coords["dec"]), "star"
 
     # Tentativa de correspondência com asteroide no catálogo MPC (MPCORB)

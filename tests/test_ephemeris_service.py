@@ -5,6 +5,8 @@ Cobre os ramos que dependem de I/O real (kernel DE440, downloads MPC/TLE)
 com mocks e directórios temporários, sem tocar na rede.
 """
 
+import threading
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -492,3 +494,83 @@ def test_get_body_object_inexistente(app):
             patch.object(service, "get_mpc_body", return_value=(None, None)),
         ):
             assert service.get_body_object("nao_existe_em lado_nenhum") == (None, None)
+
+
+def test_get_body_object_normaliza_espacos_internos(app):
+    """ "M 31" e "m31" têm de resolver o mesmo alvo sem tocar no catálogo MPC.
+
+    Regressão (26/12/2026): com o espaço, o alvo escorregava para o download
+    lazy do MPCORB.DAT.gz e, em ligações lentas, abortava o worker (500).
+    """
+    with app.app_context():
+        with patch.object(
+            service, "get_mpc_minor_planet", side_effect=AssertionError("não deve ir ao MPC")
+        ):
+            body, kind = service.get_body_object("M 31")
+        assert kind == "star"
+        assert body is not None
+
+
+def test_get_body_object_db_com_forma_colapsada(app):
+    """O nome da BD sem espaço ("M31") também é apanhado por "M 31"."""
+    with app.app_context():
+        obj = CelestialObject(name="M31", ra=0.712, dec=41.269)
+        db.session.add(obj)
+        db.session.commit()
+        body, kind = service.get_body_object("M 31")
+        assert kind == "star"
+        assert body is not None
+        assert body.ra.hours == obj.ra
+
+
+# -- _ensure_mpc_file (download não bloqueante) ----------------------------------
+
+
+def test_ensure_mpc_file_download_lento_devolve_false_sem_bloquear(data_dir, monkeypatch):
+    """Um download lento não segura o pedido além de alguns segundos."""
+
+    def slow_worker():
+        time.sleep(2)
+        return False
+
+    monkeypatch.setattr(service, "MPC_REFRESH_WAIT_SECONDS", 30)
+    with patch.object(service, "update_mpcorb_data", side_effect=slow_worker):
+        start = time.monotonic()
+        assert (
+            service._ensure_mpc_file(data_dir / "x.dat", service.update_mpcorb_data, "t1") is False
+        )
+        elapsed = time.monotonic() - start
+    # O worker termina em ~2 s e assinala done: o pedido não espera a janela de 30 s.
+    assert elapsed < 10
+
+
+def test_ensure_mpc_file_download_rapido_instala_ficheiro(data_dir):
+    """Se o thread instala o ficheiro dentro da janela, o pedido usa-o."""
+    path = data_dir / "rapido.dat"
+
+    def fast_worker():
+        path.write_bytes(b"conteudo")
+        return True
+
+    with patch.object(service, "update_mpcorb_data", side_effect=fast_worker):
+        assert service._ensure_mpc_file(path, fast_worker, "t2") is True
+
+
+def test_ensure_mpc_file_excecao_no_worker_nao_contamina(data_dir):
+    """Um worker que rebenta não propaga o erro ao pedido à espera."""
+    with patch.object(service, "update_mpcorb_data", side_effect=ValueError("rede em baixo")):
+        assert (
+            service._ensure_mpc_file(data_dir / "z.dat", service.update_mpcorb_data, "t4") is False
+        )
+
+
+def test_ensure_mpc_file_reutiliza_download_em_curso(data_dir, monkeypatch):
+    """Com um download já em curso, o pedido espera o evento existente (não cria thread)."""
+    done = threading.Event()
+    done.set()
+    thread = MagicMock()
+    monkeypatch.setitem(service._MPC_DOWNLOADS, "t3", (thread, done))
+    with patch.object(service.threading, "Thread") as thread_cls:
+        assert service._ensure_mpc_file(data_dir / "y.dat", lambda: True, "t3") is False
+    thread_cls.assert_not_called()
+    thread.start.assert_not_called()
