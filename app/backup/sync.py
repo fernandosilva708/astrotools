@@ -365,3 +365,21 @@ def pipeline_status() -> dict[str, Any]:
             else None
         ),
     }
+
+
+# Estados válidos do histórico de sessões (filtro da página /backup).
+SESSION_STATUSES = ("running", "completed", "partial", "failed", "timeout")
+
+
+def list_sessions(page: int = 1, per_page: int = 10, status: str | None = None):
+    """Lista paginada de sessões de backup para o histórico em ``/backup``.
+
+    Mais recentes primeiro (desempate por id para ordem estável). ``status``
+    filtra por estado semântico quando faz parte de ``SESSION_STATUSES``;
+    qualquer outro valor é ignorado (defensivo contra parâmetros malformados).
+    Devolve um objeto de paginação do SQLAlchemy (``items``/``pages``/...).
+    """
+    query = BackupSession.query.order_by(BackupSession.started_at.desc(), BackupSession.id.desc())
+    if status in SESSION_STATUSES:
+        query = query.filter(BackupSession.status == status)
+    return query.paginate(page=page, per_page=per_page, error_out=False)

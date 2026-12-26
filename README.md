@@ -293,7 +293,8 @@ sqlite3 instance/astrotools.db ".backup 'instance/astrotools_backup_$(date +%Y%m
 Em alternativa, através do utilitário `rclone` (configurado na interface web em `/backup`):
 - Os backups são copiados para o armazenamento remoto configurado (Proton Drive, S3, Nextcloud, uma partilha CIFS/SMB local, etc.) com `rclone copy`, sem apagar ficheiros existentes no destino.
 - Pipeline completo em duas fases (Seestar → Raspberry Pi → Cloud): a Fase A importa do Seestar com escrita atómica e verificação SHA-256; a Fase B copia com `rclone copy` e só marca como enviadas as imagens confirmadas no remoto via `rclone lsjson`; a Fase C elimina localmente apenas ficheiros já verificados.
-- Acionamento exclusivamente manual: cada fase tem o seu botão na página `/backup` ("Transferir do Seestar" para a Fase A e "Backup para a Cloud" para a Fase B/C), partilhando o mesmo lock atómico. Guia completo em [`docs/BACKUP_GUIDE.md`](docs/BACKUP_GUIDE.md).
+- Acionamento exclusivamente manual: cada fase tem o seu botão na página `/backup` ("Transferir do Seestar" para a Fase A e "Backup para a Cloud" para a Fase B/C), partilhando o mesmo lock atómico.
+- A página `/backup` inclui o **histórico de sessões** paginado com filtro por estado (em curso, concluída, parcial, falhou, timeout): cada linha regista data/hora local, origem (interface, CLI ou timer), ficheiros copiados, verificados e o total da execução. Guia completo em [`docs/BACKUP_GUIDE.md`](docs/BACKUP_GUIDE.md).
 
 ### 2. Registar Ficheiros Já Presentes na Pasta da Galeria
 
@@ -315,6 +316,13 @@ venv/bin/python scripts/register-gallery.py --solve
 
 A subpasta `thumbs/` (miniaturas derivadas) e os ficheiros auxiliares
 (`.ini`, `.wcs`, `*.part`) são ignorados automaticamente.
+
+Pela interface web (administrador), a página **Consistência da Galeria**
+(`/gallery/consistency`, ligada a partir da Galeria) faz a mesma verificação
+em tempo de execução: lista os ficheiros no disco sem registo na base de
+dados — com botão para os registar — e os registos cujo ficheiro já não
+existe no disco (apenas relatório, por segurança: uma montagem remota
+desmontada podia fazê-los parecer em falta).
 
 ### 3. Restaurar Base de Dados a partir de um Backup
 ```bash

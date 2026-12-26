@@ -21,11 +21,13 @@ from werkzeug.utils import secure_filename
 
 from app import db, get_runtime_config
 from app.astrometry.solver import schedule_auto_solve
+from app.decorators import admin_required
 from app.gallery.ingest import (
     extract_image_metadata,
     ingest_seestar_folder,
     unique_destination_path,
 )
+from app.gallery.register import check_gallery_consistency, register_existing_images
 from app.gallery.thumbs import ensure_thumbnail, thumbnail_path_for
 from app.jobs import BackgroundJobService
 from app.models import GalleryImage, Observation, PlateSolveAttempt
@@ -413,6 +415,54 @@ def index():
         observations=observations,
         ingest_status=get_ingest_status(),
     )
+
+
+@gallery_bp.route("/consistency")
+@login_required
+@admin_required
+def consistency():
+    """Relatório de consistência disco↔BD da pasta da galeria (só administração).
+
+    Deteta ficheiros de imagem no disco sem registo na BD (invisíveis na
+    galeria e fora do pipeline de backup) e registos cujo ficheiro já não
+    existe. O relatório é apenas informativo: a acção de registo é um POST
+    explícito (``consistency_register``).
+    """
+    try:
+        report = check_gallery_consistency()
+    except FileNotFoundError as exc:
+        flash_i18n(
+            "gallery_consistency_folder_missing",
+            "Pasta da galeria não encontrada: {path}",
+            "danger",
+            path=exc,
+        )
+        return redirect(url_for("gallery.index"))
+    return render_template("gallery/consistency.html", report=report)
+
+
+@gallery_bp.route("/consistency/register", methods=["POST"])
+@login_required
+@admin_required
+def consistency_register():
+    """Regista na galeria os ficheiros de imagem ainda não indexados (POST explícito)."""
+    try:
+        summary = register_existing_images(user_id=current_user.id)
+    except (FileNotFoundError, ValueError) as exc:
+        flash_i18n(
+            "gallery_consistency_register_failed",
+            "Não foi possível registar os ficheiros: {error}",
+            "danger",
+            error=exc,
+        )
+        return redirect(url_for("gallery.consistency"))
+    flash_i18n(
+        "gallery_consistency_registered",
+        "{count} imagem(ns) registada(s) na galeria.",
+        "success",
+        count=summary["registered"],
+    )
+    return redirect(url_for("gallery.consistency"))
 
 
 @gallery_bp.route("/image/<int:image_id>")

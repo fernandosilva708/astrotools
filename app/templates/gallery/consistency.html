@@ -1,0 +1,98 @@
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+{% extends 'base.html' %}
+{% block title_key %}page_title_gallery_consistency{% endblock %}
+{% block title %}Consistência da Galeria — AstroTools{% endblock %}
+
+{% block content %}
+<h1 data-i18n="gallery_consistency_title">Consistência da Galeria</h1>
+<p data-i18n="gallery_consistency_desc">Compara os ficheiros de imagem guardados no disco com os registos da base de dados, para detetar ficheiros invisíveis na galeria e registos sem ficheiro.</p>
+
+<div class="grid">
+    <article>
+        <h2 data-i18n="gallery_consistency_summary">Resumo</h2>
+        <ul>
+            <li><span data-i18n="gallery_consistency_files_on_disk">Ficheiros de imagem no disco</span>: <strong>{{ report.files_on_disk }}</strong></li>
+            <li><span data-i18n="gallery_consistency_db_records">Registos na base de dados</span>: <strong>{{ report.db_total }}</strong></li>
+            <li><span data-i18n="gallery_consistency_unregistered">Ficheiros não registados</span>: <strong>{{ report.unregistered_total }}</strong></li>
+            <li><span data-i18n="gallery_consistency_missing">Registos sem ficheiro</span>: <strong>{{ report.missing_total }}</strong></li>
+        </ul>
+        <p><small><span data-i18n="gallery_consistency_dir">Pasta analisada</span>: <code>{{ report.gallery_dir }}</code></small></p>
+    </article>
+</div>
+
+{% if report.unregistered_total %}
+<article>
+    <h2 data-i18n="gallery_consistency_unregistered_title">Ficheiros no disco não registados</h2>
+    <p data-i18n="gallery_consistency_unregistered_note">Estes ficheiros existem na pasta da galeria mas não estão indexados na base de dados — não aparecem na galeria nem entram no pipeline de backup. O registo usa deduplicação por conteúdo (sha256).</p>
+    <form method="post" action="{{ url_for('gallery.consistency_register') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" data-confirm-i18n="gallery_consistency_confirm" data-confirm="Registar todos os ficheiros não indexados?" data-i18n="gallery_consistency_register_btn">Registar ficheiros não registados</button>
+    </form>
+    {% if report.unregistered %}
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col" data-i18n="gallery_consistency_col_file">Ficheiro</th>
+                    <th scope="col" data-i18n="gallery_consistency_col_path">Caminho</th>
+                    <th scope="col" data-i18n="gallery_consistency_col_size">Tamanho (MB)</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in report.unregistered %}
+                <tr>
+                    <td>{{ item.filename }}</td>
+                    <td><small><code>{{ item.filepath }}</code></small></td>
+                    <td>{{ item.size_mb }}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if report.unregistered_total > report.list_limit %}
+    <p><small><span data-i18n="gallery_consistency_showing">A mostrar apenas uma amostra:</span> {{ report.unregistered|length }} / {{ report.unregistered_total }}</small></p>
+    {% endif %}
+    {% endif %}
+</article>
+{% else %}
+<article>
+    <p data-i18n="gallery_consistency_no_unregistered">Todos os ficheiros de imagem no disco estão registados na base de dados.</p>
+</article>
+{% endif %}
+
+{% if report.missing_total %}
+<article>
+    <h2 data-i18n="gallery_consistency_missing_title">Registos sem ficheiro no disco</h2>
+    <p data-i18n="gallery_consistency_missing_note">Estes registos apontam para ficheiros que já não existem no disco. Nenhuma acção automática é tomada: uma montagem remota desmontada (ex.: CIFS) pode fazer os ficheiros parecerem em falta. Verifique manualmente antes de eliminar os registos.</p>
+    <div class="table-responsive">
+        <table>
+            <thead>
+                <tr>
+                    <th scope="col" data-i18n="gallery_consistency_col_id">#</th>
+                    <th scope="col" data-i18n="gallery_consistency_col_file">Ficheiro</th>
+                    <th scope="col" data-i18n="gallery_consistency_col_path">Caminho</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in report.missing %}
+                <tr>
+                    <td>{{ item.id }}</td>
+                    <td>{{ item.filename }}</td>
+                    <td><small><code>{{ item.filepath }}</code></small></td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% if report.missing_total > report.list_limit %}
+    <p><small><span data-i18n="gallery_consistency_showing">A mostrar apenas uma amostra:</span> {{ report.missing|length }} / {{ report.missing_total }}</small></p>
+    {% endif %}
+</article>
+{% else %}
+<article>
+    <p data-i18n="gallery_consistency_no_missing">Todos os registos da base de dados têm ficheiro no disco.</p>
+</article>
+{% endif %}
+
+<p><a href="{{ url_for('gallery.index') }}" data-i18n="gallery_consistency_back">Voltar à Galeria</a></p>
+{% endblock %}

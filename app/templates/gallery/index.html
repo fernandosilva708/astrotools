@@ -8,6 +8,9 @@
     <div class="grid">
         <h1 data-i18n="gallery_title_page">Galeria</h1>
         <div class="text-right">
+            {% if current_user.is_admin %}
+            <a href="{{ url_for('gallery.consistency') }}" role="button" class="secondary outline" data-i18n="gallery_consistency_link">Consistência</a>
+            {% endif %}
             <form method="post" action="{{ url_for('gallery.ingest') }}" class="inline-form">
                 <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
                 <button type="submit" class="secondary" data-i18n="gallery_import_seestar">Importar</button>

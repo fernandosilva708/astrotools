@@ -157,3 +157,80 @@ def register_existing_images(
         "scanned": scanned,
         "ids": ids,
     }
+
+
+# Limite de itens listados no relatório de consistência (os totais são sempre
+# completos; apenas as listas são truncadas para a página remain leve no Pi).
+CONSISTENCY_LIST_LIMIT = 200
+
+
+def check_gallery_consistency(
+    folder: str | Path | None = None,
+    list_limit: int = CONSISTENCY_LIST_LIMIT,
+) -> dict[str, Any]:
+    """Compara os ficheiros de imagem no disco com os registos da base de dados.
+
+    Relatório de duas direções, apenas por caminho (sem sha256 — rápido o
+    suficiente para milhares de ficheiros num Raspberry Pi):
+
+    - ``unregistered``: ficheiros de imagem no disco sem registo na BD (os
+      candidatos naturais de ``register_existing_images``);
+    - ``missing``: registos na BD cujo ficheiro já não existe no disco.
+      Relatório apenas — nenhuma acção automática é tomada, porque uma
+      montagem remota desmontada (ex.: CIFS ``/mnt/disco``) podia fazer os
+      ficheiros parecerem em falta.
+
+    Devolve ``{gallery_dir, files_on_disk, db_total, unregistered,
+    unregistered_total, missing, missing_total, list_limit}``; as listas têm
+    no máximo ``list_limit`` itens e os ``*_total`` são sempre completos.
+    """
+    gallery_dir = Path(folder) if folder is not None else get_gallery_upload_dir()
+    if not gallery_dir.is_dir():
+        raise FileNotFoundError(f"Pasta da galeria não encontrada: {gallery_dir}")
+
+    # Caminhos registados (todos os utilizadores): o relatório é de manutenção
+    # ao nível da instalação, não por utilizador.
+    registered_paths = {row[0] for row in db.session.query(GalleryImage.filepath).all()}
+
+    files_on_disk = 0
+    unregistered_total = 0
+    unregistered: list[dict[str, Any]] = []
+    for path in sorted(gallery_dir.rglob("*")):
+        if not _is_candidate(path, gallery_dir):
+            continue
+        files_on_disk += 1
+        if str(path) in registered_paths:
+            continue
+        unregistered_total += 1
+        if len(unregistered) < list_limit:
+            unregistered.append(
+                {
+                    "filename": path.name,
+                    "filepath": str(path),
+                    "size_mb": round(path.stat().st_size / 1e6, 1),
+                }
+            )
+
+    rows = (
+        db.session.query(GalleryImage.id, GalleryImage.filename, GalleryImage.filepath)
+        .order_by(GalleryImage.id)
+        .all()
+    )
+    missing_total = 0
+    missing: list[dict[str, Any]] = []
+    for image_id, filename, filepath in rows:
+        if filepath and not Path(filepath).is_file():
+            missing_total += 1
+            if len(missing) < list_limit:
+                missing.append({"id": image_id, "filename": filename, "filepath": filepath})
+
+    return {
+        "gallery_dir": str(gallery_dir),
+        "files_on_disk": files_on_disk,
+        "db_total": len(rows),
+        "unregistered": unregistered,
+        "unregistered_total": unregistered_total,
+        "missing": missing,
+        "missing_total": missing_total,
+        "list_limit": list_limit,
+    }

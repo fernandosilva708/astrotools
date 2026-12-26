@@ -100,6 +100,8 @@ Diagnóstico e recuperação por CLI (partilham o mesmo lock atómico da UI):
 
 O estado em tempo real (incluindo o número de imagens pendentes, enviadas e a última sessão) está disponível em `/backup/status.json` para utilizadores administradores, e no cartão **Pipeline de cópia** da página `/backup`.
 
+A mesma página inclui o cartão **Histórico de Sessões**: todas as execuções registadas em `backup_sessions` (UI, CLI e timers partilham a mesma tabela), paginadas por 10 e com filtro por estado (em curso, concluída, parcial, falhou, timeout). Cada linha mostra a data/hora no fuso do utilizador, a origem (interface, CLI ou timer) e as contagens de ficheiros copiados, verificados e totais — útil para auditar execuções passadas sem consultar a base de dados diretamente.
+
 ## 4. Montagem USB do Seestar sem `sudo` (`udisks2` + `udev`)
 A importação USB tenta primeiro montar e desmontar através de `udisksctl` (`udisks2`), dispensando permissões `sudo`. Na Raspberry Pi, instale os ficheiros fornecidos em `systemd/`:
 ```bash

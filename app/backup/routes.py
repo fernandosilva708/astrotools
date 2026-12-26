@@ -22,7 +22,7 @@ from flask_login import current_user, login_required
 
 from app import db, get_runtime_config
 from app.astrometry.solver import schedule_auto_solve
-from app.backup.sync import BACKUP_JOB_KEY, pipeline_status, run_phase_b
+from app.backup.sync import BACKUP_JOB_KEY, list_sessions, pipeline_status, run_phase_b
 from app.decorators import admin_required
 from app.gallery.ingest import (
     SEESTAR_EXTENSIONS,
@@ -53,6 +53,22 @@ from app.utils import (
     validate_directory_setting,
     validate_path_text,
 )
+
+# Mapas de estado/origem das sessões de backup para chaves i18n (o histórico em
+# /backup traduz o valor guardado na BD; valores desconhecidos caem no próprio
+# token). Constantes Python: as chaves ficam visíveis à guarda de i18n.
+SESSION_STATUS_KEYS = {
+    "running": "backup_session_running",
+    "completed": "backup_session_completed",
+    "partial": "backup_session_partial",
+    "failed": "backup_session_failed",
+    "timeout": "backup_session_timeout",
+}
+SESSION_SOURCE_KEYS = {
+    "ui": "backup_source_ui",
+    "timer": "backup_source_timer",
+    "cli": "backup_source_cli",
+}
 
 
 def _local_file_exists(filepath: str | None) -> bool:
@@ -635,6 +651,11 @@ def index():
         "RCLONE_REMOTE": get_runtime_config("RCLONE_REMOTE", "") or "",
         "RCLONE_PATH": get_runtime_config("RCLONE_PATH", "") or "",
     }
+    # Histórico de sessões: paginação estável e filtro opcional por estado
+    # (valores fora de SESSION_STATUSES são ignorados por list_sessions).
+    page = request.args.get("page", 1, type=int)
+    status_filter = request.args.get("status", "") or ""
+    sessions_pagination = list_sessions(page=page, status=status_filter or None)
     return render_template(
         "backup/index.html",
         status=get_backup_status(),
@@ -642,6 +663,10 @@ def index():
         seestar_wifi_status=get_seestar_wifi_status(),
         pipeline=pipeline_status(),
         config=runtime_config,
+        sessions_pagination=sessions_pagination,
+        status_filter=status_filter if status_filter in SESSION_STATUS_KEYS else "",
+        status_keys=SESSION_STATUS_KEYS,
+        source_keys=SESSION_SOURCE_KEYS,
     )
 
 
