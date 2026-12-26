@@ -44,6 +44,7 @@
 ### 2. Galeria e Imagens
 - [x] Implementar *background workers* para Plate Solving automático após ingestão/upload (R1-4, 23/12/2026: `schedule_auto_solve()` em `app/astrometry/solver.py`, ligado à ingestão USB e ao upload manual; flag `AUTO_SOLVE_AFTER_INGEST`).
 - [x] Adicionar suporte a edição de metadados em lote (R1-5, 23/12/2026: acção `update` no POST de lote da galeria — título/alvo/descrição apenas aos campos preenchidos).
+- [x] **Registar ficheiros já presentes na pasta da galeria** (26/12/2026: `app/gallery/register.py` + CLI `scripts/register-gallery.py` — percorre a pasta de uploads e cria `GalleryImage` por ficheiro novo com deduplicação sha256 e metadados FITS/EXIF; ignora `thumbs/`, `.ini`, `.wcs` e `*.part`; `--dry-run` e `--solve` para enfileirar plate solving; 9 testes em `tests/test_register_gallery.py`; secção no README).
 
 ### 3. Diário de Observações
 - [x] Automatizar a criação de logs de observação a partir de metadados FITS/EXIF extraídos da Galeria (semi-automático: R1-6, 23/12/2026 — botão "Criar Observação" na página de detalhes; automação total: R4-3, 24/12/2026 — `app/observations/auto.py` cria observações a partir de `target_name`/`captured_at` após o plate solving automático, com dedup por alvo (insensível a maiúsculas) e janela temporal configurável `AUTO_OBSERVATION_DEDUP_HOURS` (predefinição 6 h); desactivável com `AUTO_OBSERVATIONS=0`; CLI `scripts/auto-observations.py --dry-run` para retroactivar o histórico; 17 testes em `tests/test_auto_observations.py`).

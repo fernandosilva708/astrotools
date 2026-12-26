@@ -295,7 +295,28 @@ Em alternativa, através do utilitário `rclone` (configurado na interface web e
 - Pipeline completo em duas fases (Seestar → Raspberry Pi → Cloud): a Fase A importa do Seestar com escrita atómica e verificação SHA-256; a Fase B copia com `rclone copy` e só marca como enviadas as imagens confirmadas no remoto via `rclone lsjson`; a Fase C elimina localmente apenas ficheiros já verificados.
 - Acionamento exclusivamente manual: cada fase tem o seu botão na página `/backup` ("Transferir do Seestar" para a Fase A e "Backup para a Cloud" para a Fase B/C), partilhando o mesmo lock atómico. Guia completo em [`docs/BACKUP_GUIDE.md`](docs/BACKUP_GUIDE.md).
 
-### 2. Restaurar Base de Dados a partir de um Backup
+### 2. Registar Ficheiros Já Presentes na Pasta da Galeria
+
+Se copiar fotografias manualmente para a pasta de uploads da galeria
+(`GALLERY_UPLOAD_FOLDER`) — migração de um disco externo, outra instalação ou
+recuperação de backup — os ficheiros existem no disco mas não estão indexados
+na base de dados (não aparecem na galeria nem entram no pipeline de backup).
+O CLI `scripts/register-gallery.py` percorre a pasta e cria um registo por
+ficheiro novo, com deduplicação por conteúdo (sha256) e extração de
+metadados FITS/EXIF:
+
+```bash
+# Simular sem escrever na base de dados
+venv/bin/python scripts/register-gallery.py --dry-run
+
+# Registar e enfileirar plate solving automático
+venv/bin/python scripts/register-gallery.py --solve
+```
+
+A subpasta `thumbs/` (miniaturas derivadas) e os ficheiros auxiliares
+(`.ini`, `.wcs`, `*.part`) são ignorados automaticamente.
+
+### 3. Restaurar Base de Dados a partir de um Backup
 ```bash
 # 1. Parar o serviço para evitar escritas concorrentes
 sudo systemctl stop astrotools.service
