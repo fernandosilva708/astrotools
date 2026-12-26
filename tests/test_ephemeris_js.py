@@ -341,7 +341,7 @@ def test_sucesso_constroi_tabela_completa(node, tmp_path):
 
 
 def test_sucesso_sem_alvo_nem_distancia_usa_travessao(node, tmp_path):
-    """Valores null na resposta aparecem como '—' na tabela."""
+    """Valores null na resposta: alvo aparece como '—' e a linha de distância é omitida."""
     result = _run_ephemeris_js(
         node,
         {
@@ -353,13 +353,14 @@ def test_sucesso_sem_alvo_nem_distancia_usa_travessao(node, tmp_path):
                 const rows = __serialize(__nodes["results"].children[0]).children[0].children;
                 return {
                     targetCell: rows[0].children[1].text,
-                    distanceCell: rows[5].children[1].text,
+                    rowCount: rows.length,
                 };
             })()""",
         },
         tmp_path,
     )
-    assert result == {"targetCell": "—", "distanceCell": "—"}
+    # Sem distância física (campo null) a linha fica de fora da tabela.
+    assert result == {"targetCell": "—", "rowCount": 5}
 
 
 def test_resposta_nao_sucesso_mostra_alerta_sem_efemerides(node, tmp_path):
@@ -567,4 +568,4 @@ def test_sem_botao_bsp_formulario_funciona(node, tmp_path):
         },
         tmp_path,
     )
-    assert result == {"fetchCalls": 1, "rows": 6}
+    assert result == {"fetchCalls": 1, "rows": 5}

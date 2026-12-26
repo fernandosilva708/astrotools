@@ -151,6 +151,9 @@ def test_ephemeris_calculate_catalog(mock_get_body, mock_ts, mock_earth, auth_cl
     assert "m31" in data["target"]
     assert "ra" in data
     assert "dec" in data
+    # Estrelas fixas/DSOs não têm distância física: o campo é omitsso
+    # (o Skyfield devolveria um valor sem sentido para objetos sem efemérides).
+    assert "distance" not in data
 
 
 @patch("app.ephemeris.routes.get_body_object", return_value=(None, None))

@@ -145,19 +145,24 @@ def calculate():
             alt, az, distance = apparent.altaz()
             ra, dec, _ = apparent.radec()
 
-        return jsonify(
-            {
-                "status": "success",
-                "target": target_name,
-                "ra": f"{ra.hours:.4f}h",
-                "dec": f"{dec.degrees:.4f}°",
-                "alt": f"{alt.degrees:.4f}°",
-                "az": f"{az.degrees:.4f}°",
-                "distance": (
-                    f"{distance.km:.2f} km" if body_type == "satellite" else f"{distance.au:.4f} AU"
-                ),
-            }
-        )
+        payload = {
+            "status": "success",
+            "target": target_name,
+            "ra": f"{ra.hours:.4f}h",
+            "dec": f"{dec.degrees:.4f}°",
+            "alt": f"{alt.degrees:.4f}°",
+            "az": f"{az.degrees:.4f}°",
+        }
+        # A distância só tem significado físico para corpos do Sistema Solar
+        # (planetas, satélites, cometas/asteroides MPC). Para estrelas fixas e
+        # objetos de céu profundo o Skyfield não tem distância real e devolve
+        # um valor sem sentido (ordens de magnitude absurdas) — omite-se o
+        # campo e o cliente não mostra a linha.
+        if body_type == "satellite":
+            payload["distance"] = f"{distance.km:.2f} km"
+        elif body_type != "star":
+            payload["distance"] = f"{distance.au:.4f} AU"
+        return jsonify(payload)
     except EphemerisDataUnavailable as exc:
         # Mensagem dinâmica do kernel (mantida em PT por desenho); o cliente
         # mostra o aviso genérico "sem efemérides" quando não há error_key.

@@ -100,7 +100,11 @@
                 appendRow(tbody, t("obs_dec"), data.dec);
                 appendRow(tbody, t("eph_elevation"), data.alt);
                 appendRow(tbody, t("eph_azimuth"), data.az);
-                appendRow(tbody, t("eph_distance"), data.distance);
+                // Estrelas fixas/DSOs não têm distância física: o servidor omite
+                // o campo e a linha fica de fora da tabela.
+                if (data.distance) {
+                    appendRow(tbody, t("eph_distance"), data.distance);
+                }
                 table.appendChild(tbody);
                 resultsDiv.replaceChildren(table);
             } else if (data.error_key && typeof t === "function") {
