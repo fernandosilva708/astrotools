@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Fase B e C do pipeline de cópia em duas fases (Seestar -> Raspberry Pi -> OneDrive).
+"""Fase B e C do pipeline de cópia em duas fases (Seestar -> Raspberry Pi -> Cloud).
 
 Fase B: ``run_phase_b`` copia a pasta da galeria para o remoto com ``rclone copy``
 (nunca ``rclone sync`` e nunca ``--fast-list``) sob o mesmo lock atómico
@@ -64,7 +64,7 @@ def build_rclone_copy_command(source: str, dest: str) -> list[str]:
 
     Regras do plano: nunca ``rclone sync`` (só ``copy``), nunca ``--fast-list``
     (consome RAM desproporcional no Pi), ``--exclude *.part`` para que parciais
-    nunca viajem para o OneDrive (I2), retentions limitadas e estatísticas
+    nunca viajem para o remoto (I2), retentions limitadas e estatísticas
     legíveis. Devolve a lista de argv pronta para ``subprocess.run``.
     """
     return [

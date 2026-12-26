@@ -291,8 +291,8 @@ sqlite3 instance/astrotools.db ".backup 'instance/astrotools_backup_$(date +%Y%m
 ```
 
 Em alternativa, através do utilitário `rclone` (configurado na interface web em `/backup`):
-- Os backups são copiados para o armazenamento remoto configurado (Google Drive, S3, Nextcloud, etc.) com `rclone copy`, sem apagar ficheiros existentes no destino.
-- Pipeline completo em duas fases (Seestar → Raspberry Pi → OneDrive): a Fase A importa do Seestar com escrita atómica e verificação SHA-256; a Fase B copia com `rclone copy` e só marca como enviadas as imagens confirmadas no remoto via `rclone lsjson`; a Fase C elimina localmente apenas ficheiros já verificados.
+- Os backups são copiados para o armazenamento remoto configurado (Proton Drive, S3, Nextcloud, uma partilha CIFS/SMB local, etc.) com `rclone copy`, sem apagar ficheiros existentes no destino.
+- Pipeline completo em duas fases (Seestar → Raspberry Pi → Cloud): a Fase A importa do Seestar com escrita atómica e verificação SHA-256; a Fase B copia com `rclone copy` e só marca como enviadas as imagens confirmadas no remoto via `rclone lsjson`; a Fase C elimina localmente apenas ficheiros já verificados.
 - Acionamento exclusivamente manual: cada fase tem o seu botão na página `/backup` ("Transferir do Seestar" para a Fase A e "Backup para a Cloud" para a Fase B/C), partilhando o mesmo lock atómico. Guia completo em [`docs/BACKUP_GUIDE.md`](docs/BACKUP_GUIDE.md).
 
 ### 2. Restaurar Base de Dados a partir de um Backup

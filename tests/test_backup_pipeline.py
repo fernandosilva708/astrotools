@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Testes do pipeline de cópia em duas fases (Seestar -> Pi -> OneDrive).
+"""Testes do pipeline de cópia em duas fases (Seestar -> Pi -> Cloud).
 
 Cobre E1 (integridade da Fase A), E2 (modelo), E3 (Fase B verificada via
 lsjson), E5 (retenção local) e o endpoint ``/backup/status.json``. O rclone

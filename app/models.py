@@ -223,7 +223,7 @@ class GalleryImage(db.Model):
     # Estado de sincronização com o serviço externo rclone
     backup_status = db.Column(db.Boolean, default=False, index=True)
 
-    # Pipeline de cópia em duas fases (Seestar -> Pi -> OneDrive).
+    # Pipeline de cópia em duas fases (Seestar -> Pi -> Cloud).
     # ``upload_status`` é a fonte de verdade: pending -> uploaded -> purged.
     # ``backup_status`` continua a ser escrito em simultâneo por compatibilidade
     # com os filtros existentes (galeria/dashboard), mas é derivado destes estados.

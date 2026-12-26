@@ -18,6 +18,26 @@ sudo apt install rclone
 4. Selecione o serviço (ex: `drive` para Google Drive, `onedrive`, etc.).
 5. Siga as instruções no navegador para autenticar.
 
+### Proton Drive (sem browser)
+
+O backend `protondrive` exige `rclone` ≥ 1.64 (instale via `curl https://rclone.org/install.sh | sudo bash`
+se o gestor de pacotes da distro for antigo). A conta precisa já das chaves de
+encriptação geradas num login normal pelo browser; a configuração faz-se em
+linha de comandos, obscurecendo a password:
+
+```bash
+rclone config create proton protondrive \
+  username "a@proton.me" \
+  password "$(rclone obscure 'A-PASSWORD')"
+rclone lsd proton:   # verificação
+```
+
+Notas: o backend é Tier 4 (beta) e não suporta atualização de modification
+times; a quota mínima recomendada é a de um plano pago (a galeria cresceu para
+~10 GB). Alternativa local sem quota: montar um partilha CIFS/SMB (`/mnt/disco`)
+e usar o caminho montado como `RCLONE_REMOTE` — o rclone trata caminhos locais
+e remotes de forma transparente.
+
 ## 3. Integração com AstroTools
 No seu ficheiro `.env` na raiz do projeto, adicione:
 ```env

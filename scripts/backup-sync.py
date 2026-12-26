@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-2.0-only
-"""CLI da Fase B/C do pipeline de cópia (Seestar -> Raspberry Pi -> OneDrive).
+"""CLI da Fase B/C do pipeline de cópia (Seestar -> Raspberry Pi -> Cloud).
 
 CLI manual de diagnóstico/recuperação: os backups são acionados pelos botões
 da página ``/backup``. Partilha o MESMO lock atómico (``background_jobs``)
