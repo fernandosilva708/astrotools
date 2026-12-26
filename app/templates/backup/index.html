@@ -141,6 +141,11 @@
             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
             <button type="submit" id="backup-db-btn" {% if database_status.running %}disabled{% endif %} data-confirm-i18n="backup_db_confirm" data-confirm="Copiar a base de dados agora?" data-i18n="backup_db_btn">Copiar Base de Dados</button>
         </form>
+        {% if current_user.is_admin %}
+        <button type="button" id="backup-db-snapshots-btn" class="outline secondary" data-snapshots-url="{{ url_for('backup.database_snapshots_json') }}" data-i18n="backup_db_snapshots_btn">Ver Snapshots Remotos</button>
+        <p id="backup-db-snapshots-status" role="status" aria-live="polite"></p>
+        <ul id="backup-db-snapshots-list"></ul>
+        {% endif %}
     </article>
 
     <article>
@@ -234,6 +239,7 @@
 {% block scripts %}
 {% if current_user.is_admin %}
 <script src="{{ url_for('static', filename='js/backup_status.js') }}"></script>
+<script src="{{ url_for('static', filename='js/backup_db_snapshots.js') }}"></script>
 <script src="{{ url_for('static', filename='js/seestar_remote.js') }}"></script>
 {% endif %}
 {% endblock %}

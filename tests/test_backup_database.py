@@ -563,3 +563,172 @@ def test_run_database_backup_sem_poda_quando_retencao_desligada(file_app, monkey
 
     assert captured["deleted"] == []
     assert len(files) == 2  # o antigo + o snapshot novo
+
+
+# --- Listagem dos snapshots remotos (cartão /backup) -----------------------
+
+
+def _fake_lsjson(monkeypatch, entries: list[dict], *, returncode: int = 0):
+    """rclone simulado que só responde ao lsjson com ``entries``."""
+
+    def fake_run(cmd, **kwargs):
+        assert cmd[1] == "lsjson", f"comando inesperado: {cmd}"
+
+        class Result:
+            def __init__(self):
+                self.returncode = returncode
+                self.stdout = json.dumps(entries) if returncode == 0 else ""
+                self.stderr = ""
+
+        return Result()
+
+    monkeypatch.setattr(database_mod.subprocess, "run", fake_run)
+
+
+def test_list_remote_snapshots_ordena_filtra_e_inclui_detalhes(monkeypatch):
+    """Só os ficheiros com padrão de snapshot entram, do mais recente ao mais antigo."""
+    _fake_lsjson(
+        monkeypatch,
+        [
+            {
+                "Name": "astrotools-20260101-120000.db",
+                "Size": 100,
+                "ModTime": "2026-01-01T12:00:00.000000000Z",
+            },
+            {
+                "Name": "astrotools-20260103-120000.db",
+                "Size": 102,
+                "ModTime": "2026-01-03T12:00:00Z",
+            },
+            {
+                "Name": "astrotools-20260102-120000.db",
+                "Size": 101,
+                "ModTime": "2026-01-02T12:00:00Z",
+            },
+            {"Name": "notas.txt", "Size": 50, "ModTime": "2026-01-04T12:00:00Z"},
+        ],
+    )
+
+    snapshots = database_mod.list_remote_snapshots("proton:AstroTools/gallery")
+
+    assert [item["name"] for item in snapshots] == [
+        "astrotools-20260103-120000.db",
+        "astrotools-20260102-120000.db",
+        "astrotools-20260101-120000.db",
+    ]
+    assert snapshots[0]["size"] == 102
+    assert snapshots[0]["modified"] == "2026-01-03 12:00:00"
+
+
+def test_list_remote_snapshots_sem_entradas(monkeypatch):
+    """Pasta vazia devolve lista vazia (sem exceção)."""
+    _fake_lsjson(monkeypatch, [])
+    assert database_mod.list_remote_snapshots("proton:AstroTools/gallery") == []
+
+
+def test_list_remote_snapshots_lsjson_falha_levanta_erro(monkeypatch):
+    """lsjson com código de saída != 0 levanta SnapshotListError."""
+    _fake_lsjson(monkeypatch, [], returncode=8)
+    with pytest.raises(database_mod.SnapshotListError):
+        database_mod.list_remote_snapshots("proton:AstroTools/gallery")
+
+
+def test_rota_snapshots_anonimo_redireciona(client):
+    assert client.get("/backup/database/snapshots.json").status_code == 302
+
+
+def test_rota_snapshots_nao_admin_proibido(file_app):
+    client = file_app.test_client()
+    _create_user("snap_plain")
+    _login(client, "snap_plain")
+    resp = client.get("/backup/database/snapshots.json")
+    assert resp.status_code == 403
+
+
+def test_rota_snapshots_admin_sem_remote(file_app, monkeypatch):
+    client = file_app.test_client()
+    _create_user("snap_admin", is_admin=True)
+    _login(client, "snap_admin")
+    monkeypatch.setattr(backup_routes, "get_runtime_config", lambda key, default="": "")
+
+    resp = client.get("/backup/database/snapshots.json")
+    assert resp.status_code == 400
+    payload = resp.get_json()
+    assert payload["error_key"] == "backup_db_not_configured"
+
+
+def test_rota_snapshots_admin_lista_e_reporta_retencao(file_app, monkeypatch):
+    client = file_app.test_client()
+    _create_user("snap_admin2", is_admin=True)
+    _login(client, "snap_admin2")
+    monkeypatch.setattr(
+        backup_routes, "get_runtime_config", lambda key, default="": "proton:AstroTools/gallery"
+    )
+    _set_keep_setting(monkeypatch, "5")
+    _fake_lsjson(
+        monkeypatch,
+        [
+            {
+                "Name": "astrotools-20260101-120000.db",
+                "Size": 100,
+                "ModTime": "2026-01-01T12:00:00Z",
+            },
+            {
+                "Name": "astrotools-20260102-120000.db",
+                "Size": 101,
+                "ModTime": "2026-01-02T12:00:00Z",
+            },
+        ],
+    )
+
+    resp = client.get("/backup/database/snapshots.json")
+    assert resp.status_code == 200
+    payload = resp.get_json()
+    assert payload["keep"] == 5
+    assert [item["name"] for item in payload["snapshots"]] == [
+        "astrotools-20260102-120000.db",
+        "astrotools-20260101-120000.db",
+    ]
+
+
+def test_rota_snapshots_admin_lsjson_falha_devolve_erro_traduzivel(file_app, monkeypatch):
+    client = file_app.test_client()
+    _create_user("snap_admin3", is_admin=True)
+    _login(client, "snap_admin3")
+    monkeypatch.setattr(
+        backup_routes, "get_runtime_config", lambda key, default="": "proton:AstroTools/gallery"
+    )
+    _fake_lsjson(monkeypatch, [], returncode=8)
+
+    resp = client.get("/backup/database/snapshots.json")
+    assert resp.status_code == 502
+    assert resp.get_json()["error_key"] == "backup_db_snapshots_error"
+
+
+def test_pagina_backup_botao_snapshots_so_para_admin(file_app):
+    """O botão de listagem só aparece no cartão para administradores."""
+    admin = file_app.test_client()
+    _create_user("snap_view_admin", is_admin=True)
+    _login(admin, "snap_view_admin")
+    html = admin.get("/backup/").get_data(as_text=True)
+    assert "backup-db-snapshots-btn" in html
+    assert "backup_db_snapshots_btn" in html
+
+    # O Flask-Login guarda o utilizador autenticado em ``g._login_user`` e o
+    # ``g`` vive no contexto de aplicação — que a fixture mantém aberto entre
+    # pedidos. Sem limpar o estado em fuga, o cliente seguinte herdaria o
+    # administrador (``current_user.is_authenticated`` ficava True mesmo com a
+    # sessão vazia). Em produção cada pedido cria um contexto novo, pelo que
+    # o problema só existe nos testes com dois clientes na mesma app.
+    from flask import g
+
+    g.pop("_login_user", None)
+
+    plain = file_app.test_client()
+    _create_user("snap_view_plain")
+    _login(plain, "snap_view_plain")
+    html = plain.get("/backup/").get_data(as_text=True)
+    assert "backup-db-snapshots-btn" not in html
+    # Confirma que o pedido seguinte autenticou mesmo o utilizador simples
+    # (e não um redirect para o login, que passaria a asserção acima por engano).
+    assert "Terminar Sessão" in html

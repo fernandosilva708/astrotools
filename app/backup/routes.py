@@ -22,7 +22,13 @@ from flask_login import current_user, login_required
 
 from app import db, get_runtime_config
 from app.astrometry.solver import schedule_auto_solve
-from app.backup.database import DATABASE_BACKUP_JOB_KEY, run_database_backup
+from app.backup.database import (
+    DATABASE_BACKUP_JOB_KEY,
+    SnapshotListError,
+    _get_keep_count,
+    list_remote_snapshots,
+    run_database_backup,
+)
 from app.backup.sync import BACKUP_JOB_KEY, list_sessions, pipeline_status, run_phase_b
 from app.decorators import admin_required
 from app.gallery.ingest import (
@@ -783,6 +789,38 @@ def run_database_backup_route():
 
     flash_i18n("backup_db_started", "Cópia da base de dados iniciada em segundo plano.", "info")
     return redirect(url_for("backup.index"))
+
+
+@backup_bp.route("/database/snapshots.json")
+@login_required
+@admin_required
+def database_snapshots_json():
+    """Lista os snapshots da base de dados guardados no remoto (só administração).
+
+    Devolve ``{snapshots: [{name, size, modified}], keep}`` ordenados do mais
+    recente para o mais antigo; ``keep`` é o número configurado de snapshots a
+    manter (0 = poda desligada). Falhas do rclone são traduzíveis via
+    ``error_key`` para o cliente.
+    """
+    remote = get_runtime_config("RCLONE_REMOTE", "") or ""
+    if not remote:
+        return jsonify(
+            {
+                "error": "RCLONE_REMOTE deve estar definido nas configurações.",
+                "error_key": "backup_db_not_configured",
+            }
+        ), 400
+    try:
+        snapshots = list_remote_snapshots(remote)
+    except SnapshotListError:
+        logger.warning("Falha ao listar snapshots remotos da base de dados.")
+        return jsonify(
+            {
+                "error": "Falha ao listar os snapshots remotos.",
+                "error_key": "backup_db_snapshots_error",
+            }
+        ), 502
+    return jsonify({"snapshots": snapshots, "keep": _get_keep_count()})
 
 
 @backup_bp.route("/seestar-usb/run", methods=["POST"])

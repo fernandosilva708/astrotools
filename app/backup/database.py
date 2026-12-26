@@ -62,6 +62,59 @@ DB_BACKUP_KEEP_DEFAULT = 30
 _SNAPSHOT_NAME_RE = re.compile(r"^astrotools-\d{8}-\d{6}\.db$")
 
 
+class SnapshotListError(RuntimeError):
+    """A listagem dos snapshots remotos falhou (lsjson indisponível/erro)."""
+
+
+def list_remote_snapshots(remote: str) -> list[dict[str, Any]]:
+    """Lista os snapshots da base de dados guardados no remoto.
+
+    Devolve uma lista ``[{name, size, modified}]`` ordenada do mais recente
+    para o mais antigo. Só inclui ficheiros com o padrão de nome de snapshot
+    deste módulo; falhas de lsjson levantam ``SnapshotListError`` (a rota
+    traduz o erro para o cliente em vez de rebentar).
+    """
+    dest = database_backup_dest(remote)
+    cmd = ["rclone", "lsjson", dest, "--max-depth", "1", "--retries", "3"]
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=RCLONE_SUBPROCESS_TIMEOUT_S
+        )
+    except subprocess.TimeoutExpired as exc:
+        raise SnapshotListError("lsjson excedeu o tempo limite.") from exc
+    if result.returncode != 0:
+        raise SnapshotListError(f"lsjson falhou (código {result.returncode}).")
+    try:
+        entries = json.loads(result.stdout or "[]")
+    except ValueError as exc:
+        raise SnapshotListError("lsjson devolveu JSON inválido.") from exc
+
+    snapshots: list[tuple[str, datetime]] = _parse_snapshot_entries(entries)
+    # Reunir com o tamanho e a data de modificação reportados pelo rclone.
+    by_name = {
+        e.get("Name"): e for e in entries if isinstance(e, dict) and isinstance(e.get("Name"), str)
+    }
+    detailed: list[dict[str, Any]] = []
+    for name, stamp in snapshots:
+        raw = by_name.get(name) or {}
+        modified = str(raw.get("ModTime") or "")
+        detailed.append(
+            {
+                "name": name,
+                "size": raw.get("Size"),
+                # ModTime é ISO-8601; apresentar até aos segundos (sem Z/ns).
+                "modified": modified[:19].replace("T", " "),
+                "stamp": stamp,
+            }
+        )
+    # Ordenar do mais recente para o mais antigo pelo timestamp do nome
+    # (fonte de verdade da cronologia; ModTime pode faltar em backends velhos).
+    detailed.sort(key=lambda item: item["stamp"], reverse=True)
+    for item in detailed:
+        del item["stamp"]
+    return detailed
+
+
 def _get_keep_count() -> int:
     """Número de snapshots remotos a manter após a poda (1 ou mais).
 

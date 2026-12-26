@@ -401,11 +401,12 @@ def test_flash_i18n_dict_renders_translatable_span(app, client):
 
 
 # Guarda contra chaves de tradução mortas: uma chave definida no locale pt mas
-# nunca referida por um template (data-i18n*/title_key), por um JS (t("chave"))
-# nem por Python (constante string, p.ex. flash_i18n/error_key/i18n_reason) é
-# peso morto em todos os 5 locales. Foi o que aconteceu com 20 chaves de
-# designs antigos (weather_clear, obs_target, dash_upload_image, ...) removidas
-# a 25/12/2026; este teste impede que voltem a acumular-se.
+# nunca referida por um template (data-i18n*/title_key), por um JS (t("chave")
+# ou translate("chave", ...)) nem por Python (constante string, p.ex.
+# flash_i18n/error_key/i18n_reason) é peso morto em todos os 5 locales. Foi o
+# que aconteceu com 20 chaves de designs antigos (weather_clear, obs_target,
+# dash_upload_image, ...) removidas a 25/12/2026; este teste impede que voltem
+# a acumular-se.
 _USED_KEY_MIN_LEN = 3  # tokens mais curtos em atributos são ruído (ex.: "a", "x")
 
 
@@ -428,12 +429,17 @@ def _collect_used_translation_keys() -> set[str]:
             used.update(re.findall(rf"[A-Za-z0-9_]{{{_USED_KEY_MIN_LEN},}}", attr.group(1)))
         used.update(re.findall(r"{%\s*block\s+title_key\s*%}\s*([A-Za-z0-9_]+)\s*{% endblock", src))
 
-    # JS: chamadas t("chave")/t('chave') com chave literal.
+    # JS: chamadas t("chave")/t('chave') com chave literal, e do wrapper
+    # defensivo translate("chave", ...) usado por backup_db_snapshots.js
+    # (que recorre a um fallback PT quando a chave falta no locale ativo).
     for js in js_dir.glob("*.js"):
         if js.name == "translations.js":
             continue
         used.update(
-            re.findall(r"""\bt\(\s*["']([A-Za-z0-9_]+)["']""", js.read_text(encoding="utf-8"))
+            re.findall(
+                r"""\b(?:t|translate)\(\s*["']([A-Za-z0-9_]+)["']""",
+                js.read_text(encoding="utf-8"),
+            )
         )
 
     # Python: qualquer constante string que seja uma chave definida (cobre

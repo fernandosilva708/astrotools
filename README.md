@@ -294,7 +294,7 @@ Em alternativa, através do utilitário `rclone` (configurado na interface web e
 - Os backups são copiados para o armazenamento remoto configurado (Proton Drive, S3, Nextcloud, uma partilha CIFS/SMB local, etc.) com `rclone copy`, sem apagar ficheiros existentes no destino.
 - Pipeline completo em duas fases (Seestar → Raspberry Pi → Cloud): a Fase A importa do Seestar com escrita atómica e verificação SHA-256; a Fase B copia com `rclone copy` e só marca como enviadas as imagens confirmadas no remoto via `rclone lsjson`; a Fase C elimina localmente apenas ficheiros já verificados.
 - Acionamento exclusivamente manual: cada fase tem o seu botão na página `/backup` ("Transferir do Seestar" para a Fase A e "Backup para a Cloud" para a Fase B/C), partilhando o mesmo lock atómico.
-- **Cópia da Base de Dados:** o cartão homónimo em `/backup` cria um snapshot coerente da base (API `backup` do `sqlite3`, seguro com a aplicação em execução), envia-o para a pasta `backups` do destino remoto (irmã do remoto da galeria: `proton:AstroTools/gallery` → `proton:AstroTools/backups`) e confirma no remoto via `lsjson` antes de o dar como concluído; o snapshot local é removido após a verificação. Corre sob lock próprio, em paralelo com a cópia da galeria, e também fica registado no histórico de sessões. Após a cópia verificada aplica-se a **política de retenção** (`DB_BACKUP_KEEP` em `/config`, predefinição 30; `0` desliga a poda): os snapshots antigos são removidos mantendo apenas os mais recentes, e só os ficheiros com o padrão `astrotools-AAAAMMDD-HHMMSS.db`. CLI: `scripts/backup-sync.py database` e `scripts/backup-sync.py prune`.
+- **Cópia da Base de Dados:** o cartão homónimo em `/backup` cria um snapshot coerente da base (API `backup` do `sqlite3`, seguro com a aplicação em execução), envia-o para a pasta `backups` do destino remoto (irmã do remoto da galeria: `proton:AstroTools/gallery` → `proton:AstroTools/backups`) e confirma no remoto via `lsjson` antes de o dar como concluído; o snapshot local é removido após a verificação. Corre sob lock próprio, em paralelo com a cópia da galeria, e também fica registado no histórico de sessões. Após a cópia verificada aplica-se a **política de retenção** (`DB_BACKUP_KEEP` em `/config`, predefinição 30; `0` desliga a poda): os snapshots antigos são removidos mantendo apenas os mais recentes, e só os ficheiros com o padrão `astrotools-AAAAMMDD-HHMMSS.db`. O botão **"Ver Snapshots Remotos"** (só para administradores) lista os snapshots existentes no remoto com tamanho e data de modificação, mais o resumo da retenção activa. CLI: `scripts/backup-sync.py database` e `scripts/backup-sync.py prune`.
 - A página `/backup` inclui o **histórico de sessões** paginado com filtro por estado (em curso, concluída, parcial, falhou, timeout): cada linha regista data/hora local, origem (interface, CLI ou timer), ficheiros copiados, verificados e o total da execução. Guia completo em [`docs/BACKUP_GUIDE.md`](docs/BACKUP_GUIDE.md).
 
 ### 2. Registar Ficheiros Já Presentes na Pasta da Galeria
@@ -339,7 +339,10 @@ sudo systemctl start astrotools.service
 
 Os snapshots criados pelo cartão "Cópia da Base de Dados" ficam no remoto
 (`rclone lsf <remoto-da-galeria-pai>/backups`, um ficheiro `astrotools-AAAAMMDD-HHMMSS.db`
-por execução). Para restaurar a partir deles:
+por execução); os administradores podem consultá-los na interface, no botão
+**"Ver Snapshots Remotos"** do cartão em `/backup` (nome, tamanho e data de
+modificação de cada snapshot, com o resumo da retenção activa). Para restaurar
+a partir deles:
 
 ```bash
 # Transferir o snapshot pretendido do remoto para uma pasta local
