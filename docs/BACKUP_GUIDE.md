@@ -87,7 +87,7 @@ Os backups são despachados pelo utilizador através da página `/backup`:
 
 - **"Transferir do Seestar"** (Fase A): deteta o telescópio USB, transfere as fotos para o Raspberry Pi com verificação SHA-256 e desmonta o dispositivo.
 - **"Backup para a Cloud"** (Fase B): copia com `rclone copy` verificado via `lsjson` e marca as imagens como enviadas.
-- **"Copiar Base de Dados"**: cria um snapshot coerente da base de dados (diário de observações, utilizadores, configurações, histórico de plate solving) com a API `backup` do `sqlite3` — seguro com a aplicação em execução — e envia-o para a pasta `backups` do destino remoto (irmã do remoto da galeria: `proton:AstroTools/gallery` → `proton:AstroTools/backups`). O snapshot é confirmado no remoto via `lsjson` (nome e tamanho) antes de a execução ser dada como concluída e o ficheiro local é removido após a verificação. Corre sob lock próprio (`backup_database`), em paralelo com a cópia da galeria, e cada execução fica registada no histórico de sessões.
+- **"Copiar Base de Dados"**: cria um snapshot coerente da base de dados (diário de observações, utilizadores, configurações, histórico de plate solving) com a API `backup` do `sqlite3` — seguro com a aplicação em execução — e envia-o para a pasta `backups` do destino remoto (irmã do remoto da galeria: `proton:AstroTools/gallery` → `proton:AstroTools/backups`). O snapshot é confirmado no remoto via `lsjson` (nome e tamanho) antes de a execução ser dada como concluída e o ficheiro local é removido após a verificação. Corre sob lock próprio (`backup_database`), em paralelo com a cópia da galeria, e cada execução fica registada no histórico de sessões. Após a cópia verificada é aplicada a **política de retenção**: os snapshots antigos são podados, mantendo apenas os mais recentes (`DB_BACKUP_KEEP` em **Configurações**, predefinição 30; `0` desliga a poda). Só ficheiros com o padrão de nome `astrotools-AAAAMMDD-HHMMSS.db` são removidos — qualquer outro ficheiro da pasta é intocado.
 - A **Fase C** (retenção local) só elimina ficheiros já verificados no remoto; é acionada pelo CLI manual abaixo.
 
 Diagnóstico e recuperação por CLI (partilham o mesmo lock atómico da UI):
@@ -98,6 +98,7 @@ Diagnóstico e recuperação por CLI (partilham o mesmo lock atómico da UI):
 .venv/bin/python scripts/backup-sync.py retry-failed # nova Fase B para falhas
 .venv/bin/python scripts/backup-sync.py purge        # Fase C (retenção local)
 .venv/bin/python scripts/backup-sync.py database    # cópia da base de dados
+.venv/bin/python scripts/backup-sync.py prune       # poda manual dos snapshots antigos
 ```
 
 O estado em tempo real (incluindo o número de imagens pendentes, enviadas e a última sessão) está disponível em `/backup/status.json` para utilizadores administradores, e no cartão **Pipeline de cópia** da página `/backup`.

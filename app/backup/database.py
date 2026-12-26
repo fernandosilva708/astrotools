@@ -14,14 +14,22 @@ pipeline) e corre sob um lock próprio — pode acontecer em paralelo com a cóp
 da galeria sem competir pelo mesmo recurso. O snapshot local é um artefacto de
 transferência: é removido depois de cada execução (o remoto guarda os snapshots
 com timestamp UTC, um ponto de recuperação por execução).
+
+Após cada cópia verificada é aplicada a **política de retenção**: os snapshots
+antigos do remoto são podados, mantendo apenas os mais recentes (``DB_BACKUP_KEEP``,
+configurável em ``/config``, predefinição 30; ``0`` desliga a poda). Só são
+removidos ficheiros com o padrão de nome deste módulo — qualquer outro ficheiro
+da pasta ``backups`` é intocado.
 """
 
 from __future__ import annotations
 
 import json
 import logging
+import re
 import sqlite3
 import subprocess
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
@@ -45,6 +53,116 @@ DATABASE_BACKUP_JOB_KEY = "backup_database"
 
 # Pasta (relativa ao destino remoto) onde os snapshots da base são guardados.
 DATABASE_BACKUP_FOLDER = "backups"
+
+# Chave de configuração de retenção (quantos snapshots manter no remoto).
+DB_BACKUP_KEEP_SETTING = "DB_BACKUP_KEEP"
+# Predefinição: 30 snapshots (~30 dias de cópias diárias) antes da poda.
+DB_BACKUP_KEEP_DEFAULT = 30
+# Nomes que contam para a retenção: astrotools-AAAAMMDD-HHMMSS.db.
+_SNAPSHOT_NAME_RE = re.compile(r"^astrotools-\d{8}-\d{6}\.db$")
+
+
+def _get_keep_count() -> int:
+    """Número de snapshots remotos a manter após a poda (1 ou mais).
+
+    Valor inválido/ausente recorre à predefinição; um valor 0 ou negativo é
+    interpretado como "manter todos" (retenção desativada) para nunca apagar
+    por engano o único ponto de recuperação.
+    """
+    raw = get_runtime_config(DB_BACKUP_KEEP_SETTING, DB_BACKUP_KEEP_DEFAULT)
+    try:
+        keep = int(str(raw).strip())
+    except (TypeError, ValueError):
+        return DB_BACKUP_KEEP_DEFAULT
+    return keep if keep >= 1 else 0
+
+
+def _parse_snapshot_entries(entries: list[Any]) -> list[tuple[str, datetime]]:
+    """Extrai ``(nome, timestamp)`` dos snapshots válidos listados pelo lsjson.
+
+    Ignora entradas que não sejam ficheiros com o padrão de nome
+    ``astrotools-AAAAMMDD-HHMMSS.db`` — o remoto pode conter outros ficheiros
+    na mesma pasta e estes nunca são tocados pela poda.
+    """
+    snapshots: list[tuple[str, datetime]] = []
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("IsDir"):
+            continue
+        name = entry.get("Name")
+        if not isinstance(name, str) or not _SNAPSHOT_NAME_RE.match(name):
+            continue
+        try:
+            stamp = datetime.strptime(name[len("astrotools-") : -len(".db")], "%Y%m%d-%H%M%S")
+        except ValueError:
+            continue
+        snapshots.append((name, stamp))
+    return snapshots
+
+
+def _delete_remote_snapshot(dest: str, name: str) -> bool:
+    """Elimina um snapshot concreto do remoto (``rclone deletefile``)."""
+    cmd = ["rclone", "deletefile", f"{dest}/{name}", "--retries", "3"]
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=RCLONE_SUBPROCESS_TIMEOUT_S
+        )
+    except subprocess.TimeoutExpired:
+        logger_sync.error("deletefile de %s excedeu o tempo limite.", name)
+        return False
+    if result.returncode != 0:
+        logger_sync.error(
+            "deletefile de %s falhou (código %s): %s",
+            name,
+            result.returncode,
+            result.stderr[:300],
+        )
+        return False
+    return True
+
+
+def prune_old_snapshots(remote: str, keep: int | None = None) -> tuple[int, int]:
+    """Poda os snapshots antigos do remoto, mantendo apenas os mais recentes.
+
+    Devolve ``(mantidos, removidos)``. Só remove ficheiros cujo nome segue o
+    padrão de snapshot deste módulo; qualquer outro ficheiro da pasta é
+    intocado. Falhas de listagem ou de eliminação são registadas no log e a
+    poda continua com os restantes — nunca interrompe a cópia que a antecedeu.
+    """
+    if keep is None:
+        keep = _get_keep_count()
+    if keep == 0:
+        # Retenção desativada (0 ou negativo na configuração): não apagar nada.
+        return 0, 0
+    dest = database_backup_dest(remote)
+    cmd = ["rclone", "lsjson", dest, "--max-depth", "1", "--retries", "3"]
+    try:
+        result = subprocess.run(
+            cmd, capture_output=True, text=True, timeout=RCLONE_SUBPROCESS_TIMEOUT_S
+        )
+    except subprocess.TimeoutExpired:
+        logger_sync.error("lsjson da poda de snapshots excedeu o tempo limite.")
+        return 0, 0
+    if result.returncode != 0:
+        logger_sync.error(
+            "lsjson da poda falhou (código %s): %s", result.returncode, result.stderr[:300]
+        )
+        return 0, 0
+    try:
+        entries = json.loads(result.stdout or "[]")
+    except ValueError:
+        logger_sync.error("lsjson da poda devolveu JSON inválido.")
+        return 0, 0
+
+    snapshots = sorted(_parse_snapshot_entries(entries), key=lambda item: item[1])
+    if len(snapshots) <= keep:
+        return len(snapshots), 0
+
+    removed = 0
+    for name, _stamp in snapshots[: len(snapshots) - keep]:
+        if _delete_remote_snapshot(dest, name):
+            removed += 1
+            logger_sync.info("Snapshot antigo removido do remoto: %s", name)
+    return keep, removed
 
 
 def database_file_path() -> Path:
@@ -216,6 +334,15 @@ def run_database_backup(*, triggered_by: str = "ui", user_id: int | None = None)
                     f"Sucesso: snapshot da base de dados verificado no "
                     f"remoto ({dest}/{snapshot.name})."
                 )
+                # Retenção: após confirmar o snapshot novo, poda os antigos
+                # mantendo apenas os mais recentes (nunca apaga o que acabou
+                # de ser verificado).
+                kept, removed = prune_old_snapshots(remote)
+                if removed:
+                    summary += (
+                        f" Retenção: {removed} snapshot(s) antigo(s) removido(s)"
+                        f" ({kept} mantido(s) no remoto)."
+                    )
             else:
                 # Cópia sem erro mas snapshot não confirmado: estado parcial.
                 session.status = "partial"

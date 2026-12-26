@@ -338,3 +338,228 @@ def test_pagina_backup_mostra_cartao_base_de_dados(file_app):
     assert "backup-db-card" in html
     assert "backup_db_title" in html
     assert "Copiar Base de Dados" in html
+
+
+# --- Retenção de snapshots no remoto --------------------------------------
+
+
+def _fake_rclone_remote(monkeypatch, initial_files: dict[str, int] | None = None):
+    """rclone simulado com uma "lista remota" (lsjson/deletefile/copy).
+
+    ``initial_files`` pré-carrega a pasta remota ``backups`` (nome → tamanho).
+    Devolve ``(captured, files)``: ``captured["deleted"]`` regista os nomes
+    removidos e ``files`` é o estado remoto actualizado (o ``copy`` acrescenta
+    o snapshot novo à lista).
+    """
+    files: dict[str, int] = dict(initial_files or {})
+    captured: dict[str, list] = {"deleted": [], "copies": []}
+
+    def fake_run(cmd, **kwargs):
+        if cmd[1] == "copy":
+            source = Path(str(cmd[2]))
+            files[source.name] = source.stat().st_size
+            captured["copies"].append((source.name, str(cmd[3])))
+
+            class Result:
+                returncode = 0
+                stdout = ""
+                stderr = ""
+
+            return Result()
+        if cmd[1] == "lsjson":
+            entries = [{"Name": name, "Size": size} for name, size in files.items()]
+
+            class Result:  # noqa: F811
+                returncode = 0
+                stdout = json.dumps(entries)
+                stderr = ""
+
+            return Result()
+        if cmd[1] == "deletefile":
+            # cmd[2] é "<dest>/<nome>"; o nome é o último segmento do caminho.
+            name = str(cmd[2]).rsplit("/", 1)[-1]
+            if name in files:
+                del files[name]
+                captured["deleted"].append(name)
+
+            class Result:  # noqa: F811
+                returncode = 0
+                stdout = ""
+                stderr = ""
+
+            return Result()
+        raise AssertionError(f"comando inesperado: {cmd}")
+
+    monkeypatch.setattr(database_mod.subprocess, "run", fake_run)
+    return captured, files
+
+
+def _set_keep_setting(monkeypatch, keep: str, remote: str = "proton:AstroTools/gallery"):
+    """Substitui ``get_runtime_config`` por um mapa de configurações de teste."""
+    settings = {"RCLONE_REMOTE": remote, "DB_BACKUP_KEEP": keep}
+    monkeypatch.setattr(
+        database_mod, "get_runtime_config", lambda key, default=None: settings.get(key, default)
+    )
+
+
+def test_prune_mantem_apenas_os_snapshots_recentes(file_app, monkeypatch):
+    """Com 5 snapshots no remoto e retenção 2, os 3 mais antigos são removidos."""
+    captured, files = _fake_rclone_remote(
+        monkeypatch,
+        initial_files={
+            "astrotools-20260101-120000.db": 100,
+            "astrotools-20260102-120000.db": 101,
+            "astrotools-20260103-120000.db": 102,
+            "astrotools-20260104-120000.db": 103,
+            "astrotools-20260105-120000.db": 104,
+        },
+    )
+    _set_keep_setting(monkeypatch, "2")
+
+    with file_app.app_context():
+        kept, removed = database_mod.prune_old_snapshots("proton:AstroTools/gallery")
+
+    assert removed == 3
+    assert kept == 2
+    assert sorted(captured["deleted"]) == [
+        "astrotools-20260101-120000.db",
+        "astrotools-20260102-120000.db",
+        "astrotools-20260103-120000.db",
+    ]
+    assert sorted(files) == [
+        "astrotools-20260104-120000.db",
+        "astrotools-20260105-120000.db",
+    ]
+
+
+def test_prune_ignora_ficheiros_que_nao_sao_snapshots(file_app, monkeypatch):
+    """Outros ficheiros da pasta backups (e directorias) nunca são tocados."""
+    captured, files = _fake_rclone_remote(
+        monkeypatch,
+        initial_files={
+            "astrotools-20260101-120000.db": 100,
+            "astrotools-20260102-120000.db": 101,
+            "astrotools-20260103-120000.db": 102,
+            "notas.txt": 50,
+            "astrotools-20260104-120000.db.tmp": 60,
+            "astrotools-invalido.db": 70,
+        },
+    )
+    _set_keep_setting(monkeypatch, "1")
+
+    with file_app.app_context():
+        database_mod.prune_old_snapshots("proton:AstroTools/gallery")
+
+    # Só os snapshots antigos seguem o padrão são removidos; o mais recente
+    # fica e os ficheiros fora do padrão são intocados.
+    assert captured["deleted"] == [
+        "astrotools-20260101-120000.db",
+        "astrotools-20260102-120000.db",
+    ]
+    assert "notas.txt" in files
+    assert "astrotools-20260104-120000.db.tmp" in files
+    assert "astrotools-invalido.db" in files
+    assert "astrotools-20260103-120000.db" in files
+
+
+def test_prune_desligada_com_zero(file_app, monkeypatch):
+    """DB_BACKUP_KEEP=0 desliga a poda: nada é listado nem removido."""
+    captured, files = _fake_rclone_remote(
+        monkeypatch,
+        initial_files={"astrotools-20260101-120000.db": 100},
+    )
+    _set_keep_setting(monkeypatch, "0")
+
+    with file_app.app_context():
+        kept, removed = database_mod.prune_old_snapshots("proton:AstroTools/gallery")
+
+    assert (kept, removed) == (0, 0)
+    assert captured["deleted"] == []
+    assert captured["copies"] == []
+    assert files == {"astrotools-20260101-120000.db": 100}
+
+
+def test_prune_valor_invalido_recorre_a_predefinicao(file_app, monkeypatch):
+    """Um valor não numérico usa a predefinição (30): com poucos ficheiros nada sai."""
+    captured, _files = _fake_rclone_remote(
+        monkeypatch,
+        initial_files={
+            "astrotools-20260101-120000.db": 100,
+            "astrotools-20260102-120000.db": 101,
+        },
+    )
+    _set_keep_setting(monkeypatch, "abc")
+
+    with file_app.app_context():
+        kept, removed = database_mod.prune_old_snapshots("proton:AstroTools/gallery")
+
+    assert (kept, removed) == (2, 0)
+    assert captured["deleted"] == []
+
+
+def test_prune_lsjson_com_falha_nao_remove_nada(file_app, monkeypatch):
+    """Se o lsjson da poda falhar, a poda aborta em segurança sem apagar nada."""
+
+    def fake_run(cmd, **kwargs):
+        if cmd[1] == "lsjson":
+
+            class Result:
+                returncode = 8
+                stdout = ""
+                stderr = "erro de rede simulado"
+
+            return Result()
+        raise AssertionError(f"comando inesperado: {cmd}")
+
+    monkeypatch.setattr(database_mod.subprocess, "run", fake_run)
+    _set_keep_setting(monkeypatch, "1")
+
+    with file_app.app_context():
+        kept, removed = database_mod.prune_old_snapshots("proton:AstroTools/gallery")
+
+    assert (kept, removed) == (0, 0)
+
+
+def test_run_database_backup_poda_apos_sucesso(file_app, monkeypatch):
+    """Após a cópia verificada, a retenção poda os antigos e o resumo reporta."""
+    captured, files = _fake_rclone_remote(
+        monkeypatch,
+        initial_files={
+            "astrotools-20260101-120000.db": 100,
+            "astrotools-20260102-120000.db": 101,
+            "astrotools-20260103-120000.db": 102,
+        },
+    )
+    _set_keep_setting(monkeypatch, "2")
+
+    with file_app.app_context():
+        result = run_database_backup()
+        assert result["ok"] is True
+        assert "Retenção" in result["result"]
+        assert "2 mantido(s)" in result["result"]
+
+    # O snapshot novo fica no remoto junto com o mais antigo dos 3 iniciais
+    # (retenção 2); os dois primeiros são removidos.
+    new_name = captured["copies"][0][0]
+    assert captured["deleted"] == [
+        "astrotools-20260101-120000.db",
+        "astrotools-20260102-120000.db",
+    ]
+    assert sorted(files) == sorted(["astrotools-20260103-120000.db", new_name])
+
+
+def test_run_database_backup_sem_poda_quando_retencao_desligada(file_app, monkeypatch):
+    """Com DB_BACKUP_KEEP=0 a cópia conclui sem tocar nos snapshots existentes."""
+    captured, files = _fake_rclone_remote(
+        monkeypatch,
+        initial_files={"astrotools-20260101-120000.db": 100},
+    )
+    _set_keep_setting(monkeypatch, "0")
+
+    with file_app.app_context():
+        result = run_database_backup()
+        assert result["ok"] is True
+        assert "Retenção" not in result["result"]
+
+    assert captured["deleted"] == []
+    assert len(files) == 2  # o antigo + o snapshot novo

@@ -101,6 +101,11 @@
             <span data-i18n="config_rclone_path">Rclone Path</span>
             <input type="text" name="rclone_path" value="{{ configs.get('RCLONE_PATH', '') }}">
         </label>
+        <label>
+            <span data-i18n="config_db_backup_keep">Cópias da Base de Dados a Manter</span>
+            <input type="number" name="db_backup_keep" min="0" max="1000" value="{{ configs.get('DB_BACKUP_KEEP', '') }}" placeholder="30">
+            <small data-i18n="config_db_backup_keep_hint">Quantos snapshots remoto manter após cada cópia (predefinição 30; 0 desliga a poda).</small>
+        </label>
         <p>
             <a href="{{ url_for('config.catalog') }}" role="button" class="outline secondary" data-i18n="config_catalog_link">Gerir Catálogo Celeste</a>
         </p>

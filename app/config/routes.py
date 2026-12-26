@@ -45,6 +45,7 @@ GLOBAL_CONFIG_FIELDS = {
     "gallery_upload_path": "GALLERY_UPLOAD_FOLDER",
     "rclone_remote": "RCLONE_REMOTE",
     "rclone_path": "RCLONE_PATH",
+    "db_backup_keep": "DB_BACKUP_KEEP",
 }
 
 UPLOAD_PATH_FIELD_ALIASES = (
@@ -98,6 +99,7 @@ _VALIDATION_MESSAGE_PT: dict[str, str] = {
     "config_catalog_size_negative": "O tamanho angular não pode ser negativo.",
     "config_catalog_category_max": "A categoria deve ter no máximo 64 caracteres.",
     "config_catalog_description_max": "A descrição deve ter no máximo 2000 caracteres.",
+    "config_db_backup_keep_invalid": "Número de cópias inválido: introduza um inteiro entre 0 e 1000 (0 mantém todas as cópias).",
 }
 
 
@@ -179,6 +181,21 @@ def _validate_global_config_form() -> tuple[
             )
         except ValueError as exc:
             errors.append(str(exc))
+
+    # Retenção dos snapshots da base de dados: quantos manter no remoto após
+    # cada cópia. Vazio volta à predefinição (30); 0 desliga a poda.
+    if "db_backup_keep" in request.form:
+        raw = (request.form.get("db_backup_keep") or "").strip()
+        keep: int | None = None
+        if raw:
+            try:
+                keep = int(raw)
+            except ValueError:
+                keep = None
+        if raw and (keep is None or not 0 <= keep <= 1000):
+            errors.append(("config_db_backup_keep_invalid", {"max": 1000}))
+        else:
+            updates["DB_BACKUP_KEEP"] = str(keep) if keep is not None else ""
 
     return updates, errors
 

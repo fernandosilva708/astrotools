@@ -15,6 +15,8 @@ Modos:
   database      cópia da base de dados: snapshot coerente (API ``backup`` do
                 ``sqlite3``) enviado para a pasta ``backups`` do destino
                 remoto e verificado via lsjson (``app.backup.database``).
+  prune         poda manual dos snapshots antigos da base de dados no remoto
+                (aplica ``DB_BACKUP_KEEP`` sem criar um snapshot novo).
   status        imprime o resumo do pipeline em JSON e sai sem efeitos.
 
 Nunca corre ``rclone sync`` nem ``--fast-list``; ver ``app.backup.sync``.
@@ -38,7 +40,7 @@ def main() -> int:
         "mode",
         nargs="?",
         default="sync",
-        choices=["sync", "purge", "retry-failed", "database", "status"],
+        choices=["sync", "purge", "retry-failed", "database", "prune", "status"],
         help="Modo de execução (predefinição: sync).",
     )
     args = parser.parse_args()
@@ -62,6 +64,18 @@ def main() -> int:
             result = run_database_backup(triggered_by="cli")
             print(f"database: [{result['status']}] {result['result']}")
             return 0 if result["ok"] else 1
+
+        if args.mode == "prune":
+            from app import get_runtime_config
+            from app.backup.database import prune_old_snapshots
+
+            remote = (get_runtime_config("RCLONE_REMOTE", "") or "").strip()
+            if not remote:
+                print("prune: RCLONE_REMOTE não está definido nas configurações.")
+                return 1
+            kept, removed = prune_old_snapshots(remote)
+            print(f"prune: {removed} snapshot(s) antigo(s) removido(s) ({kept} mantido(s)).")
+            return 0
 
         # sync / retry-failed
         result = run_phase_b(triggered_by="cli")

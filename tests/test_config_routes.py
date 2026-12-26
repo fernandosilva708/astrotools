@@ -144,6 +144,33 @@ def test_global_upload_and_rclone_validation(app, client, tmp_path):
     assert "não existe" in bad_path.get_data(as_text=True)
 
 
+def test_global_db_backup_keep_validation(app, client):
+    """A retenção de snapshots da base aceita inteiros 0-1000; rejeita inválidos."""
+    _create_user("cfg_keep_admin", is_admin=True)
+    _login(client, "cfg_keep_admin")
+
+    ok = client.post("/config/", data={"db_backup_keep": "7"}, follow_redirects=True)
+    assert ok.status_code == 200
+    assert SystemSetting.query.filter_by(key="DB_BACKUP_KEEP").one().value == "7"
+
+    zero = client.post("/config/", data={"db_backup_keep": "0"}, follow_redirects=True)
+    assert zero.status_code == 200
+    assert SystemSetting.query.filter_by(key="DB_BACKUP_KEEP").one().value == "0"
+
+    invalid = client.post("/config/", data={"db_backup_keep": "abc"}, follow_redirects=True)
+    assert invalid.status_code == 200
+    assert "Número de cópias inválido" in invalid.get_data(as_text=True)
+    # O valor anterior é preservado quando a validação falha.
+    assert SystemSetting.query.filter_by(key="DB_BACKUP_KEEP").one().value == "0"
+
+    negative = client.post("/config/", data={"db_backup_keep": "-1"}, follow_redirects=True)
+    assert "Número de cópias inválido" in negative.get_data(as_text=True)
+
+    cleared = client.post("/config/", data={"db_backup_keep": ""}, follow_redirects=True)
+    assert cleared.status_code == 200
+    assert SystemSetting.query.filter_by(key="DB_BACKUP_KEEP").one().value == ""
+
+
 # ---------------------------------------------------------------------------
 # Acções de localização e validação de coordenadas
 # ---------------------------------------------------------------------------
