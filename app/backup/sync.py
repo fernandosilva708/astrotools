@@ -67,7 +67,7 @@ def build_rclone_copy_command(source: str, dest: str) -> list[str]:
     nunca viajem para o remoto (I2), retentions limitadas e estatísticas
     legíveis. Devolve a lista de argv pronta para ``subprocess.run``.
     """
-    return [
+    cmd = [
         "rclone",
         "copy",
         source,
@@ -92,6 +92,16 @@ def build_rclone_copy_command(source: str, dest: str) -> list[str]:
         "--exclude",
         f"*{'.part'}",
     ]
+    # Proton Drive: uploads interrompidos deixam "drafts" órfãos que fazem o
+    # servidor responder 422 (Code=2500 "already exists") mesmo quando o
+    # ficheiro não aparece no listing do rclone (rclone/rclone#9132). Este
+    # flag substitui o draft antes do upload. É específico do backend
+    # protondrive e só é adicionado quando o nome do remoto o indica — o
+    # rclone rejeita flags desconhecidas noutros backends (ex.: CIFS).
+    remote_name = dest.split(":", 1)[0].strip().lower()
+    if remote_name.startswith("proton"):
+        cmd.append("--protondrive-replace-existing-draft=true")
+    return cmd
 
 
 def _resolve_image_path(image: GalleryImage) -> Path | None:

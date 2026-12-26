@@ -176,6 +176,18 @@ def test_rclone_command_never_syncs_or_fastlists():
     assert "--exclude" in cmd and "*.part" in cmd
 
 
+def test_rclone_command_adds_draft_flag_only_for_proton():
+    # Proton Drive: drafts órfãos de uploads interrompidos causam 422
+    # (Code=2500); o flag só é válido no backend protondrive (rclone/rclone#9132).
+    cmd = build_rclone_copy_command("/src", "proton:AstroTools/gallery")
+    assert "--protondrive-replace-existing-draft=true" in cmd
+    # Remoto não-Proton (ex.: CIFS montado) não pode receber o flag.
+    cmd_cifs = build_rclone_copy_command("/src", "/mnt/disco/AstroTools/gallery")
+    assert "--protondrive-replace-existing-draft=true" not in cmd_cifs
+    cmd_other = build_rclone_copy_command("/src", "gd-drive:astrotools")
+    assert "--protondrive-replace-existing-draft=true" not in cmd_other
+
+
 def _setup_phase_b(tmp_path, monkeypatch, lsjson_entries, copy_rc=0):
     from app import create_app
 
