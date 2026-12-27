@@ -99,6 +99,22 @@ def test_find_transit_instante_simulado_devolve_nones():
     assert max_alt is None
 
 
+def test_find_transit_passos_parametrizaveis_planeador():
+    """Passos 30/5 min (orçamento do planeador) encontram pico entre amostras.
+
+    Curva triangular com pico no minuto 315: a varredura grosseira de 30
+    minutos amostra 300 e 330 (ambas a 62,5° — empate e fica 300); a
+    refinação de 5 minutos na janela [270, 330] encontra o pico exacto.
+    """
+    t0 = datetime(2026, 6, 28, 0, 0, tzinfo=UTC)
+    observer = _FakeObserver(t0, peak_minute=315.0, peak_alt=70.0)
+    transit_time, max_alt = find_transit(
+        observer, object(), t0, coarse_step_minutes=30, fine_step_minutes=5
+    )
+    assert transit_time == t0 + timedelta(minutes=315)
+    assert max_alt == pytest.approx(70.0)
+
+
 class _FlatObserver:
     """Altitude constante (corpo circumpolar sempre acima do horizonte)."""
 

@@ -10,6 +10,7 @@ from app.catalog import CATALOG
 from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set, next_moon_phases
 from app.ephemeris.service import EphemerisDataUnavailable, earth, planets, ts
 from app.ephemeris.sun import solar_dark_window
+from app.ephemeris.visibility import find_transit
 from app.models import CelestialObject
 from app.timezone_utils import format_hm_local, format_phase_when, get_zoneinfo, to_local_time
 from app.utils import LocationService
@@ -102,20 +103,30 @@ def index():
             star = Star(ra_hours=obj["ra"], dec_degrees=obj["dec"])
             alt, az, _ = observer.at(moment).observe(star).apparent().altaz()
 
-            visible_objects.append(
-                {
-                    "name": obj["name"],
-                    "altitude": f"{alt.degrees:.1f}°",
-                    "azimuth": f"{az.degrees:.1f}°",
-                    "visible": alt.degrees > 10,
-                    "alt_deg": alt.degrees,
-                    # Coordenadas para o botão "Registar" pré-preencher o diário.
-                    # O catálogo guarda RA em horas; o diário usa graus decimais.
-                    # ``float`` satisfaz o verificador (o dict é heterogéneo).
-                    "ra_deg": float(obj["ra"]) * 15.0,
-                    "dec": obj["dec"],
-                }
-            )
+            entry = {
+                "name": obj["name"],
+                "altitude": f"{alt.degrees:.1f}°",
+                "azimuth": f"{az.degrees:.1f}°",
+                "visible": alt.degrees > 10,
+                "alt_deg": alt.degrees,
+                # Coordenadas para o botão "Registar" pré-preencher o diário.
+                # O catálogo guarda RA em horas; o diário usa graus decimais.
+                # ``float`` satisfaz o verificador (o dict é heterogéneo).
+                "ra_deg": float(obj["ra"]) * 15.0,
+                "dec": obj["dec"],
+            }
+            # Culminação nas 24 h seguintes para objetos visíveis: o melhor
+            # instante da sessão. Amostragem mais grosseira (30/5 min) — o
+            # planeador calcula vários objetos e só precisa de granularidade
+            # ao quarto de hora; em falha ou com instantes simulados o campo
+            # é omitido (degradação graciosa).
+            if entry["visible"]:
+                transit_time, _transit_alt = find_transit(
+                    observer, star, moment, coarse_step_minutes=30, fine_step_minutes=5
+                )
+                if transit_time is not None:
+                    entry["transit"] = _fmt_hm(transit_time, local_tz)
+            visible_objects.append(entry)
     except EphemerisDataUnavailable:
         visible_objects = []
 

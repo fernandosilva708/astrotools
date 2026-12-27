@@ -36,7 +36,14 @@ def _altitude_at(observer, body, moment) -> float:
     return float(observer.at(moment).observe(body).apparent().altaz()[0].degrees)
 
 
-def find_transit(observer, body, t_start, hours: int = 24) -> tuple[datetime | None, float | None]:
+def find_transit(
+    observer,
+    body,
+    t_start,
+    hours: int = 24,
+    coarse_step_minutes: int = _COARSE_STEP_MINUTES,
+    fine_step_minutes: int = _FINE_STEP_MINUTES,
+) -> tuple[datetime | None, float | None]:
     """Instantâneo UTC e altitude máxima de culminação na janela ``[t_start, +hours]``.
 
     ``observer`` e ``body`` seguem a interface do Skyfield (o chamador fornece
@@ -47,6 +54,12 @@ def find_transit(observer, body, t_start, hours: int = 24) -> tuple[datetime | N
     ``datetime`` com fuso UTC; ``(None, None)`` em falha de cálculo ou quando
     o instante não é um datetime real (observadores simulados nos testes),
     para o chamador degradar graciosamente (omitir as linhas de culminação).
+
+    Os passos são parametrizáveis para chamadores com orçamento de tempo
+    apertado (ex.: o planeador, que calcula a culminação de vários objetos e
+    só precisa de granularidade ao quarto de hora): ``coarse_step_minutes``
+    define o passo de varredura e ``fine_step_minutes`` o passo da refinação
+    à volta do pico grosseiro.
     """
     try:
         total_minutes = hours * 60
@@ -58,19 +71,19 @@ def find_transit(observer, body, t_start, hours: int = 24) -> tuple[datetime | N
             if best_alt is None or alt > best_alt:
                 best_alt = alt
                 best_minute = minute
-            minute += _COARSE_STEP_MINUTES
+            minute += coarse_step_minutes
         if best_alt is None:
             return None, None
         # Refinação fina dentro da janela, à volta do pico grosseiro.
-        lo = max(0, best_minute - _COARSE_STEP_MINUTES)
-        hi = min(total_minutes, best_minute + _COARSE_STEP_MINUTES)
+        lo = max(0, best_minute - coarse_step_minutes)
+        hi = min(total_minutes, best_minute + coarse_step_minutes)
         minute = lo
         while minute <= hi:
             alt = _altitude_at(observer, body, t_start + timedelta(minutes=minute))
             if alt > best_alt:
                 best_alt = alt
                 best_minute = minute
-            minute += _FINE_STEP_MINUTES
+            minute += fine_step_minutes
         moment = t_start + timedelta(minutes=best_minute)
         if hasattr(moment, "utc_datetime"):
             moment = moment.utc_datetime()

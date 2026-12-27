@@ -454,3 +454,85 @@ def test_planner_chart_serie_da_lua_omitida_em_falha(
     data = response.get_json()
     assert len(data["altitudes"]) == 13
     assert "moon_altitudes" not in data
+
+
+@patch("app.planner.routes.find_transit")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+@patch("app.utils.LocationService.get_current_location")
+def test_planner_index_inclui_culminacao_dos_visiveis(
+    mock_location, mock_ts, mock_earth, mock_find_transit, auth_client
+):
+    """Objetos visíveis ganham a linha de culminação (melhor instante)."""
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_loc.timezone = "Europe/Lisbon"
+    mock_location.return_value = mock_loc
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 45.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    # 2026-12-27 23:47 UTC → Lisboa (UTC+0 no inverno) → "23:47".
+    mock_find_transit.return_value = (datetime(2026, 12, 27, 23, 47, tzinfo=UTC), 45.9)
+
+    response = auth_client.get("/planner/")
+    assert response.status_code == 200
+    body = response.data.decode()
+    assert "Culminação" in body
+    assert "23:47" in body
+    # Amostragem grosseira para caber no orçamento do Raspberry Pi.
+    assert mock_find_transit.call_args.kwargs["coarse_step_minutes"] == 30
+    assert mock_find_transit.call_args.kwargs["fine_step_minutes"] == 5
+
+
+@patch("app.planner.routes.find_transit", return_value=(None, None))
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+@patch("app.utils.LocationService.get_current_location")
+def test_planner_index_sem_culminacao_omite_campo(
+    mock_location, mock_ts, mock_earth, mock_find_transit, auth_client
+):
+    """Em falha de cálculo (None, None) a linha de culminação é omitida."""
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_location.return_value = mock_loc
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 45.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    response = auth_client.get("/planner/")
+    assert response.status_code == 200
+    body = response.data.decode()
+    assert "Culminação" not in body
+
+
+@patch("app.planner.routes.find_transit")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+@patch("app.utils.LocationService.get_current_location")
+def test_planner_index_objeto_nao_visivel_nao_calcula_culminacao(
+    mock_location, mock_ts, mock_earth, mock_find_transit, auth_client
+):
+    """Objetos abaixo do horizonte não gastam cálculo de culminação."""
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_location.return_value = mock_loc
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = -5.0  # abaixo do horizonte → invisível
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    response = auth_client.get("/planner/")
+    assert response.status_code == 200
+    mock_find_transit.assert_not_called()

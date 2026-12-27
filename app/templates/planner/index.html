@@ -135,6 +135,12 @@
                     <small data-i18n="eph_azimuth">Azimute</small><br>
                     <strong>{{ obj.azimuth }}</strong>
                 </div>
+                {% if obj.transit %}
+                <div>
+                    <small data-i18n="planner_transit">Culminação</small><br>
+                    <strong>{{ obj.transit }}</strong>
+                </div>
+                {% endif %}
             </div>
             <div class="chart-wrap">
                 {% if obj.visible %}
