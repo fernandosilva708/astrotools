@@ -1,4 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import csv
+import io
 import logging
 import threading
 from datetime import UTC, datetime
@@ -6,6 +8,7 @@ from pathlib import Path
 
 from flask import (
     Blueprint,
+    Response,
     abort,
     current_app,
     flash,
@@ -34,7 +37,7 @@ from app.gallery.stats import collect_gallery_stats
 from app.gallery.thumbs import ensure_thumbnail, thumbnail_path_for
 from app.jobs import BackgroundJobService
 from app.models import GalleryImage, Observation, PlateSolveAttempt
-from app.timezone_utils import get_user_timezone
+from app.timezone_utils import get_user_timezone, to_local_time
 from app.utils import (
     flash_i18n,
     format_exposure,
@@ -424,6 +427,80 @@ def index():
         observations=observations,
         ingest_status=get_ingest_status(),
     )
+
+
+@gallery_bp.route("/export.csv")
+@login_required
+def export_csv():
+    """Exporta a galeria do utilizador em formato CSV.
+
+    Respeita os mesmos filtros activos do índice (pesquisa, resolvidas,
+    backup, alvo, observação e ordenação), para que "Exportar CSV" exporte
+    o que o utilizador vê e não a galeria completa. As datas são convertidas
+    para o fuso horário local do utilizador; RA/Dec em graus decimais.
+    """
+    user_tz = get_user_timezone(current_user)
+    filters = _parse_gallery_filters(request.args)
+    base_query = _apply_gallery_filters(
+        GalleryImage.query.filter_by(user_id=current_user.id), filters
+    ).order_by(_gallery_order_key(filters).desc(), GalleryImage.id.desc())
+    images = base_query.all()
+
+    # Alvo das observações associadas, numa única consulta (evita o N+1 de
+    # ``img.observation.target`` por linha).
+    obs_ids = {img.observation_id for img in images if img.observation_id}
+    obs_targets: dict[int, str] = {}
+    if obs_ids:
+        rows = (
+            Observation.query.filter(Observation.id.in_(obs_ids))
+            .with_entities(Observation.id, Observation.target)
+            .all()
+        )
+        obs_targets = dict(rows)
+
+    buffer = io.StringIO()
+    writer = csv.writer(buffer)
+    writer.writerow(
+        [
+            "Data",
+            "Ficheiro",
+            "Título",
+            "Alvo",
+            "RA",
+            "Dec",
+            "Exposição (s)",
+            "Ganho",
+            "Resolvida",
+            "Cópia de Segurança",
+            "Observação",
+        ]
+    )
+    for img in images:
+        # Data preferencial: captura (DATE-OBS do FITS) com recorreção à de
+        # upload — coerente com a ordenação "captured" da galeria.
+        moment = img.captured_at or img.created_at
+        local_dt = to_local_time(moment, user_tz) if moment else None
+        writer.writerow(
+            [
+                local_dt.strftime("%Y-%m-%d %H:%M") if local_dt else "",
+                img.filename,
+                img.title or "",
+                img.target_name or "",
+                img.ra if img.ra is not None else "",
+                img.dec if img.dec is not None else "",
+                img.exposure_time if img.exposure_time is not None else "",
+                img.gain if img.gain is not None else "",
+                "Sim" if img.plate_solved else "Não",
+                "Sim" if img.backup_status else "Não",
+                obs_targets.get(img.observation_id, "") if img.observation_id else "",
+            ]
+        )
+
+    response = Response(buffer.getvalue(), mimetype="text/csv; charset=utf-8")
+    response.headers["Content-Disposition"] = (
+        f"attachment; filename=galeria_{datetime.now(UTC).strftime('%Y%m%d')}.csv"
+    )
+    return response
 
 
 @gallery_bp.route("/stats")

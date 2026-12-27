@@ -1382,3 +1382,85 @@ def test_gallery_details_link_ver_no_diario_aponta_para_detalhes(client, app):
     body = resp.data.decode()
     # O resumo da observação liga à sua página de detalhes (não à lista geral).
     assert f"/observations/details/{obs_id}" in body
+
+
+# -- exportação CSV da galeria ---------------------------------------------------
+
+
+def test_gallery_export_csv(client, app):
+    """A exportação CSV devolve apenas as imagens do utilizador autenticado."""
+    u1_id = create_user(app, "galeria_csv", "galeria_csv@example.com")
+    u2_id = create_user(app, "galeria_csv_outro", "galeria_csv_outro@example.com")
+
+    with app.app_context():
+        img = GalleryImage(
+            filename="m31.tif",
+            title="M31",
+            filepath="/fake/m31.tif",
+            user_id=u1_id,
+            target_name="M31",
+            ra=10.684,
+            dec=41.269,
+            exposure_time=120.0,
+            gain=100,
+            plate_solved=True,
+            backup_status=True,
+        )
+        db.session.add(img)
+        img_other = GalleryImage(
+            filename="m42.tif",
+            title="M42",
+            filepath="/fake/m42.tif",
+            user_id=u2_id,
+            target_name="M42",
+        )
+        db.session.add(img_other)
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "galeria_csv", "password": "password123"})
+    resp = client.get("/gallery/export.csv")
+    assert resp.status_code == 200
+    assert resp.mimetype == "text/csv"
+    assert "attachment" in resp.headers.get("Content-Disposition", "")
+    assert "galeria_" in resp.headers.get("Content-Disposition", "")
+
+    content = resp.data.decode("utf-8")
+    assert "m31.tif" in content
+    assert "M31" in content
+    assert "10.684" in content
+    assert "120.0" in content
+    # Imagem de outro utilizador não aparece no CSV.
+    assert "m42.tif" not in content
+
+
+def test_gallery_export_csv_respeita_filtros(client, app):
+    """O CSV respeita os filtros activos (mesmo padrão do índice)."""
+    u_id = create_user(app, "galeria_filt", "galeria_filt@example.com")
+    with app.app_context():
+        resolvida = GalleryImage(
+            filename="resolvida.tif",
+            filepath="/fake/resolvida.tif",
+            user_id=u_id,
+            plate_solved=True,
+        )
+        por_resolver = GalleryImage(
+            filename="pendente.tif",
+            filepath="/fake/pendente.tif",
+            user_id=u_id,
+            plate_solved=False,
+        )
+        db.session.add_all([resolvida, por_resolver])
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "galeria_filt", "password": "password123"})
+    resp = client.get("/gallery/export.csv?solved=yes")
+    assert resp.status_code == 200
+    content = resp.data.decode("utf-8")
+    assert "resolvida.tif" in content
+    assert "pendente.tif" not in content
+
+
+def test_gallery_export_csv_requires_login(client, app):
+    """Sem sessão, a exportação redirecciona para o início de sessão."""
+    resp = client.get("/gallery/export.csv", follow_redirects=False)
+    assert resp.status_code in (302, 401)
