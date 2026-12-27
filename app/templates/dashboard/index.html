@@ -81,6 +81,17 @@
                         · <em data-i18n="dash_moon_up_dark">acima do horizonte durante a noite</em>
                     {% endif %}
                 </small>
+                {# Calendário lunar: próximas fases principais (campo opcional —
+                   caches antigos podem não o ter, e o bloco fica omitido).
+                   Nomes das fases traduzíveis com fallback PT, como acima. #}
+                {% if tonight.moon.next_phases %}
+                    <br><small>
+                        <strong data-i18n="dash_moon_calendar">Calendário lunar:</strong>
+                        {% for phase in tonight.moon.next_phases %}
+                            · <span data-i18n="{{ phase.phase_key }}">{{ phase.phase_name }}</span> {{ phase.when }}
+                        {% endfor %}
+                    </small>
+                {% endif %}
             </div>
 
             {# Meteorologia #}

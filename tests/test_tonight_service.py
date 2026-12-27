@@ -936,3 +936,48 @@ def test_build_targets_corpo_com_falha_e_saltado(app):
                                 _FakeObserver(raise_on_observe=True), None, None, UTC
                             )
     assert targets == []
+
+
+# -- calendário lunar no painel "Esta Noite" -------------------------------------
+
+
+def test_build_tonight_inclui_calendario_lunar(monkeypatch):
+    """O payload inclui as 4 próximas fases principais com data/hora local."""
+    import re
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    stack = _patch_tonight_deps(monkeypatch)
+    with patch.object(tonight.ExternalCacheService, "set"):
+        result = tonight.build_tonight(38.7, -9.1, "Lisboa")
+    for p in stack:
+        p.stop()
+
+    phases = result["moon"]["next_phases"]
+    assert len(phases) == 4
+    assert {p["phase_key"] for p in phases} == {
+        "moon_phase_new",
+        "moon_phase_first_quarter",
+        "moon_phase_full",
+        "moon_phase_last_quarter",
+    }
+    for p in phases:
+        assert p["phase_name"]  # fallback PT visível
+        # Data/hora local no formato DD/MM HH:MM (ano incluído se diferente).
+        assert re.fullmatch(r"\d{2}/\d{2}(/\d{4})? \d{2}:\d{2}", p["when"])
+
+
+def test_build_tonight_calendario_lunar_em_falha_nao_e_fatal(monkeypatch):
+    """Falha no calendário lunar não rebenta o painel: campo fica ``None``."""
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+
+    with patch.object(tonight, "next_moon_phases", side_effect=RuntimeError("boom")):
+        stack = _patch_tonight_deps(monkeypatch)
+        with patch.object(tonight.ExternalCacheService, "set"):
+            result = tonight.build_tonight(38.7, -9.1, "Lisboa")
+        for p in stack:
+            p.stop()
+    assert result["moon"]["next_phases"] is None

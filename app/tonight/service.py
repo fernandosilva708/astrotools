@@ -23,6 +23,7 @@ from app.ephemeris.moon import (
     SYNODIC_MONTH_DAYS,
     moon_phase_key,
     moon_phase_name,
+    next_moon_phases,
 )
 from app.ephemeris.service import (
     EphemerisDataUnavailable,
@@ -112,6 +113,21 @@ def _fmt_hm(time_obj, local_tz) -> str:
         return _to_local(time_obj, local_tz).strftime("%H:%M")
     except (ValueError, OverflowError):
         return "—"
+
+
+def _fmt_phase_when(moment, local_tz) -> str:
+    """Formata o instante de uma fase lunar como ``DD/MM HH:MM`` no fuso local.
+
+    Inclui o ano quando a fase cai num ano diferente do corrente (o calendário
+    lunar cobre ~29,5 dias e atravessa facilmente a fronteira de ano novo).
+    """
+    try:
+        aware = _to_local(moment, local_tz)
+    except (ValueError, OverflowError):
+        return "—"
+    if aware.year != datetime.now(local_tz).year:
+        return aware.strftime("%d/%m/%Y %H:%M")
+    return aware.strftime("%d/%m %H:%M")
 
 
 def _observer(lat: float, lon: float, elev_m: float = 0.0):
@@ -682,6 +698,22 @@ def build_tonight(
         weather = _fetch_weather(lat, lon)
         weather_summary = _build_weather_summary(weather, tz)
         moon = _moon_info(observer, window_start, window_end, tz)
+
+        # Calendário lunar: próximas fases principais (módulo partilhado
+        # app.ephemeris.moon, sem kernel DE440). Campo opcional no payload —
+        # caches antigos podem não o ter e o template degrada graciosamente.
+        try:
+            moon["next_phases"] = [
+                {
+                    "phase_name": p["phase_name"],
+                    "phase_key": p["phase_key"],
+                    "when": _fmt_phase_when(p["moment"], tz),
+                }
+                for p in next_moon_phases(now_utc.replace(tzinfo=None))
+            ]
+        except Exception:
+            logger.warning("Falha ao calcular o calendário lunar.", exc_info=True)
+
         targets = _build_targets(observer, window_start, window_end, tz)
 
         # Cruzamento com a galeria: marcar alvos já fotografados.
@@ -718,6 +750,7 @@ def build_tonight(
                 "rise": _fmt_hm(moon["rise"], tz) if moon["rise"] is not None else "—",
                 "set": _fmt_hm(moon["set"], tz) if moon["set"] is not None else "—",
                 "up_during_dark": moon["up_during_dark"],
+                "next_phases": moon.get("next_phases"),
             },
             "verdict": _verdict(dark, weather_summary, moon),
             "weather": weather_summary,

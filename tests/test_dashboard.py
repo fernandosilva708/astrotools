@@ -303,3 +303,46 @@ def test_dashboard_admin_health_falha_nao_quebra(client, app):
     body = resp.data.decode()
     # O cartão de saúde simplesmente não é apresentado.
     assert "Noite propícia" in body
+
+
+def test_dashboard_moon_calendar_renders(client, app):
+    """O cartão da Lua mostra o calendário lunar quando o payload o traz."""
+    _make_user_with_location(app)
+    client.post("/auth/login", data={"username": "dash_user", "password": "pass123"})
+
+    payload = _fake_tonight()
+    payload["moon"]["next_phases"] = [
+        {"phase_name": "Lua Cheia", "phase_key": "moon_phase_full", "when": "03/01 06:03"},
+        {
+            "phase_name": "Quarto Minguante",
+            "phase_key": "moon_phase_last_quarter",
+            "when": "10/01 12:44",
+        },
+    ]
+
+    with patch("app.tonight.service.build_tonight", return_value=payload):
+        resp = client.get("/")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'data-i18n="dash_moon_calendar"' in html
+    assert "Calendário lunar:" in html
+    # Nomes das fases traduzíveis no cliente, com fallback PT visível.
+    assert 'data-i18n="moon_phase_full"' in html
+    assert "Lua Cheia" in html
+    assert "03/01 06:03" in html
+    assert "10/01 12:44" in html
+
+
+def test_dashboard_moon_calendar_omitido_sem_campo(client, app):
+    """Cache antigo sem ``next_phases``: o bloco é omitido sem rebentar."""
+    _make_user_with_location(app)
+    client.post("/auth/login", data={"username": "dash_user", "password": "pass123"})
+
+    payload = _fake_tonight()
+    payload["moon"].pop("next_phases", None)
+
+    with patch("app.tonight.service.build_tonight", return_value=payload):
+        resp = client.get("/")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'data-i18n="dash_moon_calendar"' not in html

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Testes do módulo lunar partilhado e da fase da Lua nos detalhes do diário."""
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from app import db
 from app.ephemeris.moon import (
@@ -12,6 +12,7 @@ from app.ephemeris.moon import (
     moon_phase_at,
     moon_phase_key,
     moon_phase_name,
+    next_moon_phases,
 )
 from app.ephemeris.service import get_ts
 from app.models import Observation, User
@@ -125,3 +126,61 @@ def test_details_page_with_recent_observation(client, app):
     resp = client.get(f"/observations/details/{obs_id}")
     assert resp.status_code == 200
     assert b"obs_detail_moon_title" in resp.data
+
+
+# -- calendário lunar (próximas fases principais) --------------------------------
+
+
+def test_next_moon_phases_at_new_moon_epoch():
+    """No epoch de lua nova a fase corrente (delta ≈ 0) vem primeiro."""
+    moment = _jd_to_naive_utc(NEW_MOON_EPOCH_JD)
+    phases = next_moon_phases(moment)
+    assert [p["phase_key"] for p in phases] == [
+        "moon_phase_new",
+        "moon_phase_first_quarter",
+        "moon_phase_full",
+        "moon_phase_last_quarter",
+    ]
+    deltas = [p["days_ahead"] for p in phases]
+    assert deltas == sorted(deltas)
+    # A lua nova está a acontecer agora; os quartos seguem a ordem sinódica.
+    assert deltas[0] < 0.1
+    # Quartos exactos do mês sinódico: ~7.4, ~14.8 e ~22.2 dias.
+    assert 7.0 < deltas[1] < 7.8
+    assert 14.4 < deltas[2] < 15.1
+    assert 21.8 < deltas[3] < 22.5
+
+
+def test_next_moon_phases_at_full_moon():
+    """10 dias depois da lua nova: cheia é a próxima fase (~4.8 dias)."""
+    moment = _jd_to_naive_utc(NEW_MOON_EPOCH_JD) + timedelta(days=10)
+    phases = next_moon_phases(moment)
+    assert [p["phase_key"] for p in phases] == [
+        "moon_phase_full",
+        "moon_phase_last_quarter",
+        "moon_phase_new",
+        "moon_phase_first_quarter",
+    ]
+    assert 4.4 < phases[0]["days_ahead"] < 5.2
+    assert 11.8 < phases[1]["days_ahead"] < 12.6
+
+
+def test_next_moon_phases_moments_naive_utc_e_coerentes():
+    """Cada fase tem instante UTC naive coerente com ``days_ahead``."""
+    moment = utc_now_naive()
+    phases = next_moon_phases(moment)
+    assert len(phases) == 4
+    for p in phases:
+        assert p["moment"].tzinfo is None
+        assert 0.0 <= p["days_ahead"] <= SYNODIC_MONTH_DAYS
+        assert p["phase_name"] and p["phase_key"]
+        # O instante é o instantâneo dado deslocado em ``days_ahead`` dias
+        # (tolerância do arredondamento a uma casa decimal: ±0.05 dias).
+        expected = moment + timedelta(days=p["days_ahead"])
+        assert abs((p["moment"] - expected).total_seconds()) < 0.06 * 86400
+
+
+def test_next_moon_phases_limit():
+    """``limit`` encurta a lista devolvida."""
+    moment = utc_now_naive()
+    assert len(next_moon_phases(moment, limit=2)) == 2

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import logging
 import math
-from datetime import datetime
+from datetime import datetime, timedelta
 
 logger = logging.getLogger(__name__)
 
@@ -81,6 +81,44 @@ def moon_illumination(age_days: float) -> float:
     """
     elongation = 2 * math.pi * (age_days % SYNODIC_MONTH_DAYS) / SYNODIC_MONTH_DAYS
     return (1 - math.cos(elongation)) / 2
+
+
+# Fases principais do ciclo lunar: pontos exactos dos quartos do mês
+# sinódico (lua nova, quarto crescente, lua cheia, quarto minguante). São
+# as datas que o astrónomo consulta para planear sessões de céu profundo
+# longe da Lua cheia — distintas dos limites de nomeação de ``MOON_PHASES``.
+MOON_PRINCIPAL_PHASES: tuple[tuple[float, str, str], ...] = (
+    (0.0, "Lua Nova", "moon_phase_new"),
+    (SYNODIC_MONTH_DAYS / 4, "Quarto Crescente", "moon_phase_first_quarter"),
+    (SYNODIC_MONTH_DAYS / 2, "Lua Cheia", "moon_phase_full"),
+    (3 * SYNODIC_MONTH_DAYS / 4, "Quarto Minguante", "moon_phase_last_quarter"),
+)
+
+
+def next_moon_phases(moment: datetime, limit: int = 4) -> list[dict]:
+    """Próximas fases principais da Lua a partir de um instantâneo UTC naive.
+
+    As fases situam-se nos quartos exactos do mês sinódico; a data de cada
+    uma deriva da idade lunar corrente, sem exigir o kernel DE440. Devolve
+    até ``limit`` dicts ordenados por proximidade, com ``phase_name`` (PT,
+    fallback visível), ``phase_key`` (chave i18n traduzível no cliente),
+    ``moment`` (UTC naive) e ``days_ahead`` (dias até à fase, arredondado
+    a uma casa decimal).
+    """
+    age = moon_age_days(moment)
+    phases = []
+    for target_age, name, key in MOON_PRINCIPAL_PHASES:
+        delta_days = (target_age - age) % SYNODIC_MONTH_DAYS
+        phases.append(
+            {
+                "phase_name": name,
+                "phase_key": key,
+                "moment": moment + timedelta(days=delta_days),
+                "days_ahead": round(delta_days, 1),
+            }
+        )
+    phases.sort(key=lambda p: p["days_ahead"])
+    return phases[:limit]
 
 
 def moon_phase_at(moment: datetime) -> dict:
