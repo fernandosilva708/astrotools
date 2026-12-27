@@ -557,3 +557,72 @@ def test_ephemeris_index_prefill_target(auth_client):
     # Autoescapagem: aspas não escapam do atributo value.
     response3 = auth_client.get('/ephemeris/?target=a"b')
     assert 'value="a&#34;b"' in response3.data.decode()
+
+
+# -- posição da Lua nos resultados do /calculate ---------------------------------
+
+
+@patch("app.ephemeris.routes.moon_altaz", return_value=(35.5, 210.25))
+@patch("app.ephemeris.routes.planets")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_inclui_posicao_da_lua(
+    mock_earth, mock_ts, mock_get_body, mock_planets, mock_moon_altaz, auth_client
+):
+    """Quando há kernel e cálculo possível, o payload inclui moon_alt/moon_az."""
+    mock_get_body.return_value = (MagicMock(), "star")
+    mock_ts.utc.return_value = MagicMock()
+    mock_planets.__getitem__.return_value = MagicMock()  # planets["moon"]
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 45.0
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=1.5))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "m42"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["moon_alt"] == "35.50°"
+    assert data["moon_az"] == "210.25°"
+    mock_moon_altaz.assert_called_once()
+
+
+@patch("app.ephemeris.routes.planets")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_sem_kernel_omite_posicao_da_lua(
+    mock_earth, mock_ts, mock_get_body, mock_planets, auth_client
+):
+    """Sem kernel DE440 (ou em falha), os campos da Lua são omitidos sem erro."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_get_body.return_value = (MagicMock(), "star")
+    mock_ts.utc.return_value = MagicMock()
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("kernel em falta")
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 45.0
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=1.5))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "m42"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert "moon_alt" not in data
+    assert "moon_az" not in data

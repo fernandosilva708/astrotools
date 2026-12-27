@@ -29,6 +29,8 @@ globalThis.t = (key) => {
         eph_elevation: "Altitude (m)",
         eph_azimuth: "Azimute (°)",
         eph_distance: "Distância",
+        eph_moon_altitude: "Altitude da Lua",
+        eph_moon_azimuth: "Azimute da Lua",
         eph_no_ephemeris: "Não há efemérides",
         eph_update_error: "Erro ao atualizar efemérides.",
         eph_invalid_date: "Formato de data inválido. Use AAAA-MM-DD.",
@@ -361,6 +363,40 @@ def test_sucesso_sem_alvo_nem_distancia_usa_travessao(node, tmp_path):
     )
     # Sem distância física (campo null) a linha fica de fora da tabela.
     assert result == {"targetCell": "—", "rowCount": 5}
+
+
+def test_sucesso_com_posicao_da_lua_adiciona_duas_linhas(node, tmp_path):
+    """Quando o servidor devolve moon_alt/moon_az, a tabela ganha as linhas da Lua."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "m31",
+                    ra: "00h42m",
+                    dec: "41°16'",
+                    alt: "60.0000°",
+                    az: "120.0000°",
+                    moon_alt: "35.50°",
+                    moon_az: "210.25°",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return __serialize(__nodes["results"].children[0]);
+            })()""",
+        },
+        tmp_path,
+    )
+    rows = result["children"][0]["children"]
+    assert len(rows) == 7
+    # As duas últimas linhas são a altitude e o azimute da Lua.
+    moon_alt_row, moon_az_row = rows[-2], rows[-1]
+    assert moon_alt_row["children"][0]["children"][0]["text"] == "Altitude da Lua"
+    assert moon_alt_row["children"][1]["text"] == "35.50°"
+    assert moon_az_row["children"][0]["children"][0]["text"] == "Azimute da Lua"
+    assert moon_az_row["children"][1]["text"] == "210.25°"
 
 
 def test_resposta_nao_sucesso_mostra_alerta_sem_efemerides(node, tmp_path):

@@ -105,6 +105,12 @@
                 if (data.distance) {
                     appendRow(tbody, t("eph_distance"), data.distance);
                 }
+                // Posição da Lua no mesmo instantâneo (contaminação do céu):
+                // omitida quando não há kernel DE440 ou o cálculo falhou.
+                if (data.moon_alt) {
+                    appendRow(tbody, t("eph_moon_altitude"), data.moon_alt);
+                    appendRow(tbody, t("eph_moon_azimuth"), data.moon_az);
+                }
                 table.appendChild(tbody);
                 resultsDiv.replaceChildren(table);
             } else if (data.error_key && typeof t === "function") {
