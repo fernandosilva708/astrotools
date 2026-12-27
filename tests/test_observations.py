@@ -788,3 +788,74 @@ def test_observation_export_button_passa_filtro(client, app):
     client.post("/auth/login", data={"username": "autor_btn", "password": "pass123"})
     body = client.get("/observations/?q=M31").data.decode()
     assert "export.csv?q=M31" in body
+
+
+def test_observation_add_sugere_alvos_anteriores(client, app):
+    """O formulário de registo sugere os alvos já observados (datalist)."""
+    from datetime import timedelta
+
+    u_id = create_user(app, "sugestoes", "sugestoes@example.com")
+    with app.app_context():
+        agora = utc_now_naive()
+        db.session.add_all(
+            [
+                Observation(target="M31", observed_at=agora - timedelta(days=2), user_id=u_id),
+                Observation(target="M42", observed_at=agora - timedelta(days=1), user_id=u_id),
+                # Duplicado: aparece uma única vez na lista de sugestões.
+                Observation(target="M31", observed_at=agora, user_id=u_id),
+                # Alvo vazio: nunca é sugerido.
+                Observation(target="   ", observed_at=agora, user_id=u_id),
+            ]
+        )
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "sugestoes", "password": "pass123"})
+    body = client.get("/observations/add").data.decode("utf-8")
+    assert 'list="obs-target-suggestions"' in body
+    assert 'id="obs-target-suggestions"' in body
+    # Os alvos distintos aparecem como opções do datalist.
+    assert '<option value="M31"></option>' in body
+    assert '<option value="M42"></option>' in body
+    # O alvo vazio não é sugerido.
+    assert '<option value="   "></option>' not in body
+
+
+def test_observation_add_sugestoes_limitadas_e_por_utilizador(client, app):
+    """As sugestões limitam-se ao utilizador actual e respeitam o limite."""
+    u_id = create_user(app, "sug_limite", "sug_limite@example.com")
+    outro_id = create_user(app, "sug_outro", "sug_outro@example.com")
+    with app.app_context():
+        agora = utc_now_naive()
+        # 25 alvos distintos para o utilizador actual + 1 para outro.
+        db.session.add_all(
+            [Observation(target=f"Alvo{i:02d}", observed_at=agora, user_id=u_id) for i in range(25)]
+        )
+        db.session.add(Observation(target="AlvoDeOutro", observed_at=agora, user_id=outro_id))
+        db.session.commit()
+
+    client.post("/auth/login", data={"username": "sug_limite", "password": "pass123"})
+    body = client.get("/observations/add").data.decode("utf-8")
+    # Limite de 20 sugestões: os 5 alvos mais recentes não chegam a aparecer
+    # (ordenados por data mais recente; todos têm a mesma data, logo o
+    # desempate é alfabético ascendente — os primeiros 20 são Alvo00..Alvo19).
+    assert body.count('<option value="Alvo') == 20
+    assert '<option value="Alvo20"></option>' not in body
+    # As observações de outro utilizador nunca são sugeridas.
+    assert "AlvoDeOutro" not in body
+
+
+def test_observation_edit_sugere_alvos_anteriores(client, app):
+    """O formulário de edição também sugere os alvos já observados."""
+    u_id = create_user(app, "sug_edit", "sug_edit@example.com")
+    with app.app_context():
+        obs = Observation(target="M45", user_id=u_id)
+        db.session.add(obs)
+        db.session.add(Observation(target="M13", user_id=u_id))
+        db.session.commit()
+        obs_id = obs.id
+
+    client.post("/auth/login", data={"username": "sug_edit", "password": "pass123"})
+    body = client.get(f"/observations/edit/{obs_id}").data.decode("utf-8")
+    assert 'list="obs-target-suggestions"' in body
+    assert '<option value="M13"></option>' in body
+    assert '<option value="M45"></option>' in body

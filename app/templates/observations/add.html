@@ -18,7 +18,14 @@
         
         <label>
             <span data-i18n="eph_target">Alvo</span>
-            <input type="text" name="target" value="{{ prefill_target }}" placeholder="M31, Jupiter, etc." data-i18n="obs_target_placeholder" required>
+            <input type="text" name="target" value="{{ prefill_target }}" placeholder="M31, Jupiter, etc." data-i18n="obs_target_placeholder" list="obs-target-suggestions" required>
+            {# Sugestões com os alvos já observados pelo utilizador (datalist
+               nativo do browser, sem JavaScript). #}
+            <datalist id="obs-target-suggestions">
+                {% for t in target_suggestions %}
+                <option value="{{ t }}"></option>
+                {% endfor %}
+            </datalist>
         </label>
         
         <div class="grid">

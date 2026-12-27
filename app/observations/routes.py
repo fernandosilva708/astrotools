@@ -6,6 +6,7 @@ from datetime import UTC, datetime
 
 from flask import Blueprint, Response, abort, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
+from sqlalchemy import func
 
 from app import db
 from app.ephemeris.moon import moon_altaz_at, moon_phase_at, moon_rise_set_at
@@ -33,6 +34,29 @@ def safe_float(val):
         return float(val)
     except (ValueError, TypeError):
         return None
+
+
+def _target_suggestions(user_id: int, limit: int = 20) -> list[str]:
+    """Alvos distintos das observações anteriores do utilizador (mais recentes).
+
+    Alimenta o ``<datalist>`` do campo alvo nos formulários de registo/edição
+    do diário: sugere os alvos já observados (útil para objectos favoritos e
+    para corrigir a grafia). Consulta agregada única (``GROUP BY`` com a data
+    mais recente de cada alvo), sem N+1, com o limite aplicado na própria BD.
+    """
+    rows = (
+        db.session.query(Observation.target, func.max(Observation.observed_at).label("latest"))
+        .filter(
+            Observation.user_id == user_id,
+            Observation.target.isnot(None),
+            Observation.target != "",
+        )
+        .group_by(Observation.target)
+        .order_by(func.max(Observation.observed_at).desc(), Observation.target.asc())
+        .limit(limit)
+        .all()
+    )
+    return [(target or "").strip() for (target, _latest) in rows if (target or "").strip()]
 
 
 def _prefill_coord(raw):
@@ -265,6 +289,7 @@ def add():
         "observations/add.html",
         now=now_str,
         available_images=available_images,
+        target_suggestions=_target_suggestions(current_user.id),
         prefill_target=prefill_target,
         prefill_ra=prefill_ra,
         prefill_dec=prefill_dec,
@@ -327,6 +352,7 @@ def edit(obs_id):
         "observations/edit.html",
         obs=obs,
         observed_value=observed_value,
+        target_suggestions=_target_suggestions(current_user.id),
         prefill_ra=f"{obs.ra:.4f}" if obs.ra is not None else "",
         prefill_dec=f"{obs.dec:.4f}" if obs.dec is not None else "",
     )
