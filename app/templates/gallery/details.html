@@ -208,11 +208,11 @@
                             <td><kbd>{{ att.method }}</kbd></td>
                             <td>
                                 {% if att.status == 'SUCESSO' %}
-                                    <mark class="badge-ok font-2xs">{{ att.status }}</mark>
+                                    <mark class="badge-ok font-2xs" data-i18n="{{ att.status | solve_status_key }}">{{ att.status }}</mark>
                                 {% elif att.status in ['SEM_INTERNET', 'ASTAP_INDISPONIVEL', 'API_NAO_CONFIGURADA'] %}
-                                    <mark class="badge-warn font-2xs">{{ att.status }}</mark>
+                                    <mark class="badge-warn font-2xs" data-i18n="{{ att.status | solve_status_key }}">{{ att.status }}</mark>
                                 {% else %}
-                                    <mark class="badge-err font-2xs">{{ att.status }}</mark>
+                                    <mark class="badge-err font-2xs" data-i18n="{{ att.status | solve_status_key }}">{{ att.status }}</mark>
                                 {% endif %}
                             </td>
                             <td class="font-xs">{{ att.duration_ms ~ ' ms' if att.duration_ms is not none else '—' }}</td>

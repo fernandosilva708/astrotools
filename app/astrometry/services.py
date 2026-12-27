@@ -80,6 +80,37 @@ def utc_now() -> datetime:
     return datetime.now(UTC)
 
 
+# Mapeamento estado semântico de plate solving → chave i18n (5 locales).
+# Os templates traduzem a chave mantendo o rótulo PT (``att.status``) como
+# fallback visível, o mesmo padrão da fase da Lua. A lista cobre todos os
+# estados documentados no modelo ``PlateSolveAttempt`` (ver ``models.py``).
+PLATE_SOLVE_STATUS_KEYS: dict[str, str] = {
+    "INICIADA": "solve_status_iniciada",
+    "SUCESSO": "solve_status_sucesso",
+    "FALHOU": "solve_status_falhou",
+    "TIMEOUT": "solve_status_timeout",
+    "ASTAP_INDISPONIVEL": "solve_status_astap_indisponivel",
+    "SEM_INTERNET": "solve_status_sem_internet",
+    "API_NAO_CONFIGURADA": "solve_status_api_nao_configurada",
+    "FALHA_AUTENTICACAO": "solve_status_falha_autenticacao",
+    "FALHA_SUBMISSAO": "solve_status_falha_submissao",
+    "FALHA_PROCESSAMENTO_REMOTO": "solve_status_falha_processamento_remoto",
+    "SOLUCAO_INVALIDA": "solve_status_solucao_invalida",
+    "CANCELADA": "solve_status_cancelada",
+}
+
+
+def plate_solve_status_key(status: str | None) -> str:
+    """Chave i18n do estado de plate solving (chave genérica quando desconhecido).
+
+    Usada pelos templates (via filtro Jinja ``solve_status_key``) para traduzir
+    o estado semântico registado em ``plate_solve_attempts``. Estados fora do
+    mapeamento (registos antigos ou futuros) recebem a chave genérica
+    ``solve_status_desconhecido``, mantendo o rótulo PT original como fallback.
+    """
+    return PLATE_SOLVE_STATUS_KEYS.get(status or "", "solve_status_desconhecido")
+
+
 @dataclass
 class PlateSolveResult:
     """Objecto de transferência de dados (DTO) normalizado com o resultado do plate solve."""

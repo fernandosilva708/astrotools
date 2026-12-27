@@ -136,13 +136,13 @@
             </select>
             <select name="status" class="btn-inline" aria-label="Estado" data-i18n-aria-label="astrometry_filter_status">
                 <option value="" data-i18n="astrometry_all_statuses">Todos os Estados</option>
-                <option value="SUCESSO" {% if status_filter == 'SUCESSO' %}selected{% endif %}>SUCESSO</option>
-                <option value="FALHOU" {% if status_filter == 'FALHOU' %}selected{% endif %}>FALHOU</option>
-                <option value="ASTAP_INDISPONIVEL" {% if status_filter == 'ASTAP_INDISPONIVEL' %}selected{% endif %}>ASTAP_INDISPONIVEL</option>
-                <option value="SEM_INTERNET" {% if status_filter == 'SEM_INTERNET' %}selected{% endif %}>SEM_INTERNET</option>
-                <option value="API_NAO_CONFIGURADA" {% if status_filter == 'API_NAO_CONFIGURADA' %}selected{% endif %}>API_NAO_CONFIGURADA</option>
-                <option value="TIMEOUT" {% if status_filter == 'TIMEOUT' %}selected{% endif %}>TIMEOUT</option>
-                <option value="FALHA_AUTENTICACAO" {% if status_filter == 'FALHA_AUTENTICACAO' %}selected{% endif %}>FALHA_AUTENTICACAO</option>
+                <option value="SUCESSO" data-i18n="solve_status_sucesso" {% if status_filter == 'SUCESSO' %}selected{% endif %}>SUCESSO</option>
+                <option value="FALHOU" data-i18n="solve_status_falhou" {% if status_filter == 'FALHOU' %}selected{% endif %}>FALHOU</option>
+                <option value="ASTAP_INDISPONIVEL" data-i18n="solve_status_astap_indisponivel" {% if status_filter == 'ASTAP_INDISPONIVEL' %}selected{% endif %}>ASTAP_INDISPONIVEL</option>
+                <option value="SEM_INTERNET" data-i18n="solve_status_sem_internet" {% if status_filter == 'SEM_INTERNET' %}selected{% endif %}>SEM_INTERNET</option>
+                <option value="API_NAO_CONFIGURADA" data-i18n="solve_status_api_nao_configurada" {% if status_filter == 'API_NAO_CONFIGURADA' %}selected{% endif %}>API_NAO_CONFIGURADA</option>
+                <option value="TIMEOUT" data-i18n="solve_status_timeout" {% if status_filter == 'TIMEOUT' %}selected{% endif %}>TIMEOUT</option>
+                <option value="FALHA_AUTENTICACAO" data-i18n="solve_status_falha_autenticacao" {% if status_filter == 'FALHA_AUTENTICACAO' %}selected{% endif %}>FALHA_AUTENTICACAO</option>
             </select>
             <button type="submit" class="outline btn-inline" data-i18n="astrometry_filter">Filtrar</button>
         </form>
@@ -171,11 +171,11 @@
                     </td>
                     <td>
                         {% if att.status == 'SUCESSO' %}
-                            <mark class="badge-ok">{{ att.status }}</mark>
+                            <mark class="badge-ok" data-i18n="{{ att.status | solve_status_key }}">{{ att.status }}</mark>
                         {% elif att.status in ['SEM_INTERNET', 'ASTAP_INDISPONIVEL', 'API_NAO_CONFIGURADA'] %}
-                            <mark class="badge-warn">{{ att.status }}</mark>
+                            <mark class="badge-warn" data-i18n="{{ att.status | solve_status_key }}">{{ att.status }}</mark>
                         {% else %}
-                            <mark class="badge-err">{{ att.status }}</mark>
+                            <mark class="badge-err" data-i18n="{{ att.status | solve_status_key }}">{{ att.status }}</mark>
                         {% endif %}
                     </td>
                     <td class="cell-sm">{{ att.duration_ms ~ ' ms' if att.duration_ms is not none else '—' }}</td>

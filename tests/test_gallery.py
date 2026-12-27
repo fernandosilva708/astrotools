@@ -1467,3 +1467,40 @@ def test_gallery_export_csv_requires_login(client, app):
     """Sem sessão, a exportação redirecciona para o início de sessão."""
     resp = client.get("/gallery/export.csv", follow_redirects=False)
     assert resp.status_code in (302, 401)
+
+
+def test_details_solve_history_badges_have_i18n(client, app):
+    """O histórico de resolução dos detalhes traz ``data-i18n`` por estado."""
+    from app.models import PlateSolveAttempt
+
+    user_id = create_user(app, "hist_i18n", "hist_i18n@example.com")
+    client.post("/auth/login", data={"username": "hist_i18n", "password": "password123"})
+
+    with app.app_context():
+        image = GalleryImage(
+            filename="hist.jpg",
+            title="Hist",
+            filepath="/fake/hist.jpg",
+            user_id=user_id,
+        )
+        db.session.add(image)
+        db.session.commit()
+        image_id = image.id
+        db.session.add(
+            PlateSolveAttempt(
+                image_id=image_id,
+                user_id=user_id,
+                image_path="/fake/hist.jpg",
+                filename="hist.jpg",
+                method="ASTAP",
+                attempt_order=1,
+                status="TIMEOUT",
+            )
+        )
+        db.session.commit()
+
+    resp = client.get(f"/gallery/details/{image_id}")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    # Rótulo PT visível como fallback + chave de tradução no atributo.
+    assert 'data-i18n="solve_status_timeout">TIMEOUT</mark>' in body

@@ -93,6 +93,70 @@ def test_index_status_filter(app, client, owner, tmp_path):
 
 
 # ---------------------------------------------------------------------------
+# Estados de plate solving traduzíveis (ciclo 20)
+# ---------------------------------------------------------------------------
+def test_plate_solve_status_key_maps_all_documented_statuses():
+    """Todos os estados documentados no modelo têm chave i18n própria."""
+    from app.astrometry.services import PLATE_SOLVE_STATUS_KEYS, plate_solve_status_key
+
+    documented = [
+        "INICIADA",
+        "SUCESSO",
+        "FALHOU",
+        "TIMEOUT",
+        "ASTAP_INDISPONIVEL",
+        "SEM_INTERNET",
+        "API_NAO_CONFIGURADA",
+        "FALHA_AUTENTICACAO",
+        "FALHA_SUBMISSAO",
+        "FALHA_PROCESSAMENTO_REMOTO",
+        "SOLUCAO_INVALIDA",
+        "CANCELADA",
+    ]
+    for status in documented:
+        assert status in PLATE_SOLVE_STATUS_KEYS
+        assert plate_solve_status_key(status) == f"solve_status_{status.lower()}"
+    # Estados desconhecidos ou ausentes caem na chave genérica.
+    assert plate_solve_status_key("ESTADO_FUTURO") == "solve_status_desconhecido"
+    assert plate_solve_status_key(None) == "solve_status_desconhecido"
+    assert plate_solve_status_key("") == "solve_status_desconhecido"
+
+
+def test_index_badges_carry_i18n_keys(app, client, owner, tmp_path):
+    """Os badges do histórico trazem ``data-i18n`` com a chave do estado."""
+    img = _image(owner, tmp_path, solved=True)
+    db.session.add(
+        PlateSolveAttempt(
+            image_id=img.id,
+            user_id=owner.id,
+            image_path=img.filepath,
+            filename=img.filename,
+            method="ASTAP",
+            attempt_order=1,
+            status="FALHOU",
+        )
+    )
+    db.session.commit()
+
+    _login(client, "astro_owner")
+    resp = client.get("/astrometry/")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    # Rótulo PT visível como fallback + chave de tradução no atributo.
+    assert 'data-i18n="solve_status_falhou">FALHOU</mark>' in body
+
+
+def test_index_status_filter_options_have_i18n(app, client, owner, tmp_path):
+    """As opções do filtro de estado são traduzíveis nos 5 idiomas."""
+    _login(client, "astro_owner")
+    resp = client.get("/astrometry/")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert 'data-i18n="solve_status_sucesso"' in body
+    assert 'data-i18n="solve_status_astap_indisponivel"' in body
+
+
+# ---------------------------------------------------------------------------
 # POST /astrometry/submit/<id>
 # ---------------------------------------------------------------------------
 def test_submit_other_users_image_is_forbidden(app, client, owner, intruder, tmp_path):

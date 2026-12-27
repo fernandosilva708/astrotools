@@ -75,6 +75,19 @@ def get_runtime_config(key, default=None):
     return get_config(key, fallback)
 
 
+def plate_solve_status_key_filter(status):
+    """Filtro Jinja: chave i18n do estado de plate solving.
+
+    Delegação lazy em ``app.astrometry.services.plate_solve_status_key`` (o
+    módulo de serviços importa ``app.db``, logo não pode ser importado no
+    topo deste ficheiro). Os templates usam a chave em ``data-i18n`` mantendo
+    o rótulo PT original como fallback visível.
+    """
+    from app.astrometry.services import plate_solve_status_key
+
+    return plate_solve_status_key(status)
+
+
 def format_local_datetime_filter(value, fmt="%Y-%m-%d %H:%M"):
     """Filtro Jinja para apresentar datas UTC no fuso da localização do utilizador."""
     from flask import has_request_context
@@ -239,6 +252,7 @@ def create_app(config_name=None):
 
     configure_logging(app)
     app.add_template_filter(format_local_datetime_filter, "localdt")
+    app.add_template_filter(plate_solve_status_key_filter, "solve_status_key")
     db.init_app(app)
 
     # Liga o rate limiter à mesma BD para protecção multi-worker
