@@ -8,10 +8,11 @@ from flask import Blueprint, Response, abort, jsonify, redirect, render_template
 from flask_login import current_user, login_required
 
 from app import db
-from app.ephemeris.moon import moon_altaz_at, moon_phase_at
+from app.ephemeris.moon import moon_altaz_at, moon_phase_at, moon_rise_set_at
 from app.models import GalleryImage, Observation
 from app.observations.stats import collect_observation_stats
 from app.timezone_utils import (
+    format_hm_local,
     get_user_timezone,
     local_input_to_utc_naive,
     to_local_time,
@@ -125,6 +126,17 @@ def details(obs_id):
                 moon_info["altitude"] = f"{pos[0]:.1f}°"
                 moon_info["azimuth"] = f"{pos[1]:.1f}°"
                 moon_info["up"] = pos[0] > 0
+            # Nascer/pôr da Lua nas 24 horas seguintes ao instante da
+            # observação (kernel DE440), no fuso da localização do
+            # utilizador. Degradação graciosa: sem kernel ou sem cruzamento
+            # na janela, os campos ficam de fora e a linha é omitida.
+            rise, moon_set = moon_rise_set_at(
+                obs.observed_at, float(loc.latitude), float(loc.longitude)
+            )
+            if rise is not None or moon_set is not None:
+                local_tz = get_user_timezone(current_user)
+                moon_info["rise"] = format_hm_local(rise, local_tz)
+                moon_info["set"] = format_hm_local(moon_set, local_tz)
         except Exception:
             logger.warning("Falha ao calcular a fase da Lua da observação.", exc_info=True)
     # Condições meteorológicas no instante da observação (dados históricos

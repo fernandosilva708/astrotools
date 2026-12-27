@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Utilitários de fuso horário IANA e conversão entre UTC e hora local."""
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, tzinfo
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 DEFAULT_TIMEZONE = "Europe/Lisbon"
@@ -58,6 +58,25 @@ def format_local_datetime(value: datetime | None, tz: ZoneInfo, fmt: str = "%Y-%
     if local_value is None:
         return "—"
     return local_value.strftime(fmt)
+
+
+def format_hm_local(moment, tz: tzinfo) -> str:
+    """Formata um instante como ``HH:MM`` no fuso local (traço quando ausente).
+
+    Aceita ``Time`` de Skyfield (objecto com ``utc_datetime()``) ou datetime
+    ingénuo/com fuso. Partilhado pelo planeador (nascer/pôr da Lua) e pelos
+    detalhes do diário e da galeria.
+    """
+    if moment is None:
+        return "—"
+    try:
+        if hasattr(moment, "utc_datetime"):
+            moment = moment.utc_datetime()
+        if moment.tzinfo is None:
+            moment = moment.replace(tzinfo=UTC)
+        return moment.astimezone(tz).strftime("%H:%M")
+    except (ValueError, OverflowError):
+        return "—"
 
 
 def format_phase_when(moment: datetime | None, tz: ZoneInfo) -> str:

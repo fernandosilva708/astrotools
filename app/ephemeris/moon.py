@@ -183,6 +183,42 @@ def moon_altaz_at(
         return None
 
 
+def moon_rise_set_at(moment: datetime, latitude: float, longitude: float, hours: int = 24) -> tuple:
+    """Primeiro nascer e pôr da Lua na janela ``[moment, moment + hours]``.
+
+    Recebe um instantâneo UTC naive e uma localização (graus); devolve
+    ``(rise, moon_set)`` com objectos ``Time`` de Skyfield (ou ``None``
+    quando não há cruzamento). Exige o kernel DE440: em indisponibilidade
+    ou falha de cálculo devolve ``(None, None)`` para o chamador degradar
+    graciosamente (o planeador usa o mesmo padrão). O import de
+    ``app.ephemeris.service`` é lazy para este módulo não depender do
+    carregamento do kernel.
+    """
+    try:
+        from datetime import timedelta
+
+        from skyfield.api import wgs84
+
+        from app.ephemeris import service
+
+        observer = service.earth + wgs84.latlon(
+            latitude_degrees=latitude,
+            longitude_degrees=longitude,
+        )
+        t_start = service.ts.utc(
+            moment.year,
+            moment.month,
+            moment.day,
+            moment.hour,
+            moment.minute,
+        )
+        moon = service.planets["moon"]
+        return moon_rise_set(moon, observer, t_start, t_start + timedelta(hours=hours))
+    except Exception:
+        logger.debug("Nascer/pôr da Lua indisponível (sem kernel DE440 ou falha).")
+        return None, None
+
+
 def moon_rise_set(moon, observer, t_start, t_end) -> tuple:
     """Primeiro nascer e pôr da Lua na janela ``[t_start, t_end]`` (``Time``).
 

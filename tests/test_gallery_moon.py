@@ -129,6 +129,45 @@ def test_gallery_details_sem_kernel_omite_posicao_da_lua(mock_altaz_at, client, 
     assert 'data-i18n="eph_moon_altitude"' not in body
 
 
+@patch("app.gallery.routes.moon_rise_set_at")
+@patch("app.gallery.routes.moon_altaz_at", return_value=(35.5, 210.25))
+def test_gallery_details_show_moon_rise_set(mock_altaz_at, mock_rise_set_at, client, app):
+    """Com nascer/pôr disponíveis, os detalhes mostram as horas (fuso local)."""
+    from datetime import datetime
+
+    moment = _jd_to_naive_utc(NEW_MOON_EPOCH_JD)
+    img_id = _make_image(app, "gal_rs", moment)
+    # Instantes conhecidos (UTC): 14:05 e 02:30 — o formador converte para o
+    # fuso da localização do utilizador (Europe/Lisbon por defeito).
+    mock_rise_set_at.return_value = (datetime(2026, 12, 27, 14, 5), datetime(2026, 12, 28, 2, 30))
+    client.post("/auth/login", data={"username": "gal_rs", "password": "pass123"})
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode("utf-8")
+    # Reutiliza as chaves do painel "Esta Noite" (mesmo padrão).
+    assert 'data-i18n="dash_moon_rise"' in body
+    assert 'data-i18n="dash_moon_set"' in body
+    # Dezembro em Lisboa não tem hora de verão → horas UTC exibidas tal qual.
+    assert "14:05" in body
+    assert "02:30" in body
+
+
+@patch("app.gallery.routes.moon_rise_set_at", return_value=(None, None))
+@patch("app.gallery.routes.moon_altaz_at", return_value=(35.5, 210.25))
+def test_gallery_details_sem_rise_set_omite_linha(mock_altaz_at, mock_rise_set_at, client, app):
+    """Sem cruzamento na janela (ou sem kernel), a linha de nascer/pôr some."""
+    moment = _jd_to_naive_utc(NEW_MOON_EPOCH_JD)
+    img_id = _make_image(app, "gal_nors", moment)
+    client.post("/auth/login", data={"username": "gal_nors", "password": "pass123"})
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode("utf-8")
+    # A posição continua visível...
+    assert 'data-i18n="eph_moon_altitude"' in body
+    # ...mas a linha de nascer/pôr fica de fora.
+    assert 'data-i18n="dash_moon_rise"' not in body
+
+
 # -- condições meteorológicas no instante da captura ------------------------------
 
 

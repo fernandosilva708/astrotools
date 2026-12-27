@@ -235,6 +235,39 @@ def test_fmt_hm_overflow_devolve_travessao():
     assert _fmt_hm(BoomTime(), UTC) == "—"
 
 
+def test_format_hm_local_partilhado():
+    """O formador partilhado ``format_hm_local`` cobre os mesmos casos."""
+    from datetime import timedelta, timezone
+
+    from app.timezone_utils import format_hm_local
+
+    tz = timezone(timedelta(hours=2))
+
+    # Sem instante → travessão.
+    assert format_hm_local(None, tz) == "—"
+
+    # Time de Skyfield simulado (objecto com utc_datetime).
+    class FakeTime:
+        def utc_datetime(self):
+            from datetime import UTC, datetime
+
+            return datetime(2026, 12, 25, 22, 0, tzinfo=UTC)
+
+    assert format_hm_local(FakeTime(), tz) == "00:00"
+
+    # Datetime ingénuo → assume UTC e converte.
+    from datetime import datetime
+
+    assert format_hm_local(datetime(2026, 12, 25, 22, 0), tz) == "00:00"
+
+    # Overflow não rebente o formador.
+    class BoomTime:
+        def utc_datetime(self):
+            raise OverflowError("demasiado longe")
+
+    assert format_hm_local(BoomTime(), tz) == "—"
+
+
 # -- _crossings -------------------------------------------------------------------
 
 

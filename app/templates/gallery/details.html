@@ -72,6 +72,19 @@
                                 {% endif %}
                             </small>
                             {% endif %}
+                            {% if moon_info.rise %}
+                            {# Nascer/pôr da Lua nas 24 h seguintes à captura
+                               (kernel DE440, fuso local do utilizador);
+                               omitido graciosamente sem kernel. Mesmas chaves
+                               dos detalhes do diário. #}
+                            <br>
+                            <small>
+                                <span data-i18n="dash_moon_rise">Nascer:</span>
+                                {{ moon_info.rise }} ·
+                                <span data-i18n="dash_moon_set">Pôr:</span>
+                                {{ moon_info.set }}
+                            </small>
+                            {% endif %}
                         </li>
                     {% endif %}
                     {% if weather_info %}

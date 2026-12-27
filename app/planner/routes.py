@@ -11,7 +11,7 @@ from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set, next_mo
 from app.ephemeris.service import EphemerisDataUnavailable, earth, planets, ts
 from app.ephemeris.sun import solar_dark_window
 from app.models import CelestialObject
-from app.timezone_utils import format_phase_when, get_zoneinfo, to_local_time
+from app.timezone_utils import format_hm_local, format_phase_when, get_zoneinfo, to_local_time
 from app.utils import LocationService
 
 planner_bp = Blueprint("planner", __name__)
@@ -20,19 +20,13 @@ logger = logging.getLogger(__name__)
 
 
 def _fmt_hm(time_obj, local_tz) -> str:
-    """Formata um ``Time`` de Skyfield (ou datetime) como ``HH:MM`` local."""
-    if time_obj is None:
-        return "—"
-    try:
-        if hasattr(time_obj, "utc_datetime"):
-            dt = time_obj.utc_datetime()
-        else:
-            dt = time_obj
-        if dt.tzinfo is None:
-            dt = dt.replace(tzinfo=UTC)
-        return dt.astimezone(local_tz).strftime("%H:%M")
-    except (ValueError, OverflowError):
-        return "—"
+    """Formata um ``Time`` de Skyfield (ou datetime) como ``HH:MM`` local.
+
+    Delegação no formatador partilhado ``format_hm_local``
+    (``app.timezone_utils``) — o mesmo é usado pelos detalhes do diário e
+    da galeria (nascer/pôr da Lua).
+    """
+    return format_hm_local(time_obj, local_tz)
 
 
 def _location_timezone(loc):

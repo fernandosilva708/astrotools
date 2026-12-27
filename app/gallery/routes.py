@@ -26,7 +26,7 @@ from werkzeug.utils import secure_filename
 from app import db, get_runtime_config
 from app.astrometry.solver import schedule_auto_solve
 from app.decorators import admin_required
-from app.ephemeris.moon import moon_altaz_at, moon_phase_at
+from app.ephemeris.moon import moon_altaz_at, moon_phase_at, moon_rise_set_at
 from app.gallery.ingest import (
     extract_image_metadata,
     ingest_seestar_folder,
@@ -37,7 +37,7 @@ from app.gallery.stats import collect_gallery_stats
 from app.gallery.thumbs import ensure_thumbnail, thumbnail_path_for
 from app.jobs import BackgroundJobService
 from app.models import GalleryImage, Observation, PlateSolveAttempt
-from app.timezone_utils import get_user_timezone, to_local_time
+from app.timezone_utils import format_hm_local, get_user_timezone, to_local_time
 from app.utils import (
     LocationService,
     flash_i18n,
@@ -788,6 +788,17 @@ def details(image_id):
                 moon_info["altitude"] = f"{pos[0]:.1f}°"
                 moon_info["azimuth"] = f"{pos[1]:.1f}°"
                 moon_info["up"] = pos[0] > 0
+            # Nascer/pôr da Lua nas 24 horas seguintes ao instante da
+            # captura (kernel DE440), no fuso da localização do utilizador.
+            # Degradação graciosa: sem kernel ou sem cruzamento na janela,
+            # os campos ficam de fora e a linha é omitida.
+            rise, moon_set = moon_rise_set_at(
+                image.captured_at, float(loc.latitude), float(loc.longitude)
+            )
+            if rise is not None or moon_set is not None:
+                local_tz = get_user_timezone(current_user)
+                moon_info["rise"] = format_hm_local(rise, local_tz)
+                moon_info["set"] = format_hm_local(moon_set, local_tz)
         except Exception:
             logger.warning("Falha ao calcular a fase da Lua da captura.", exc_info=True)
         # Condições meteorológicas históricas no instante da captura (mesmo

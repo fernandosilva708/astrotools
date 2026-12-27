@@ -16,6 +16,7 @@ from app.ephemeris.moon import (
     moon_phase_at,
     moon_phase_key,
     moon_phase_name,
+    moon_rise_set_at,
     next_moon_phases,
 )
 from app.ephemeris.service import get_ts
@@ -176,6 +177,37 @@ def test_moon_altaz_at_sem_kernel_devolve_none(mock_planets):
     assert moon_altaz_at(datetime(2026, 12, 27, 23, 0), 38.7223, -9.1393) is None
 
 
+@patch("app.ephemeris.moon.moon_rise_set")
+@patch("app.ephemeris.service.planets")
+@patch("app.ephemeris.service.ts")
+@patch("app.ephemeris.service.earth")
+def test_moon_rise_set_at_delega_no_partilhado(mock_earth, mock_ts, mock_planets, mock_rs):
+    """Com recursos simulados, delega em ``moon_rise_set`` na janela pedida."""
+    mock_planets.__getitem__.return_value = MagicMock()  # planets["moon"]
+    mock_ts.utc.return_value = MagicMock()
+    mock_earth.__add__.return_value = MagicMock()
+    rise, moon_set = MagicMock(), MagicMock()
+    mock_rs.return_value = (rise, moon_set)
+
+    got_rise, got_set = moon_rise_set_at(datetime(2026, 12, 27, 23, 0), 38.7223, -9.1393)
+    assert got_rise is rise
+    assert got_set is moon_set
+    # Assinatura: moon_rise_set(moon, observer, t_start, t_end); a janela de
+    # fim é a de início + 24 horas (timedelta aplicado ao Time simulado).
+    args = mock_rs.call_args[0]
+    assert args[2] is mock_ts.utc.return_value
+    assert args[3] == args[2] + timedelta(hours=24)
+
+
+@patch("app.ephemeris.service.planets")
+def test_moon_rise_set_at_sem_kernel_devolve_nones(mock_planets):
+    """Sem kernel DE440 (ou em falha), devolve ``(None, None)`` para degradar."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("kernel em falta")
+    assert moon_rise_set_at(datetime(2026, 12, 27, 23, 0), 38.7223, -9.1393) == (None, None)
+
+
 @patch("app.observations.routes.moon_altaz_at", return_value=(35.5, 210.25))
 def test_details_page_shows_moon_position(mock_altaz_at, client, app):
     """Com posição da Lua disponível, os detalhes mostram altitude/azimute."""
@@ -235,6 +267,56 @@ def test_details_page_sem_kernel_omite_posicao_da_lua(mock_altaz_at, client, app
     assert b"obs_detail_moon_title" in resp.data
     # ...mas a linha de posição da Lua fica de fora.
     assert b"eph_moon_altitude" not in resp.data
+
+
+@patch("app.observations.routes.moon_rise_set_at")
+@patch("app.observations.routes.moon_altaz_at", return_value=(35.5, 210.25))
+def test_details_page_shows_moon_rise_set(mock_altaz_at, mock_rise_set_at, client, app):
+    """Com nascer/pôr disponíveis, os detalhes mostram as horas (fuso local)."""
+    with app.app_context():
+        user = User(username="moon_rs", email="moon_rs@example.com")
+        user.set_password("pass123")
+        db.session.add(user)
+        db.session.flush()
+        obs = Observation(target="M31", observed_at=utc_now_naive(), user_id=user.id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+    # Instantes conhecidos (UTC): 14:05 e 02:30 — o formador converte para o
+    # fuso da localização do utilizador (Europe/Lisbon por defeito).
+    rise = datetime(2026, 12, 27, 14, 5)
+    moon_set = datetime(2026, 12, 28, 2, 30)
+    mock_rise_set_at.return_value = (rise, moon_set)
+    client.post("/auth/login", data={"username": "moon_rs", "password": "pass123"})
+    resp = client.get(f"/observations/details/{obs_id}")
+    assert resp.status_code == 200
+    assert b"dash_moon_rise" in resp.data
+    assert b"dash_moon_set" in resp.data
+    # 14:05 UTC → 14:05 em Lisboa (dezembro, sem hora de verão).
+    assert b"14:05" in resp.data
+    assert b"02:30" in resp.data
+
+
+@patch("app.observations.routes.moon_rise_set_at", return_value=(None, None))
+@patch("app.observations.routes.moon_altaz_at", return_value=(35.5, 210.25))
+def test_details_page_sem_rise_set_omite_linha(mock_altaz_at, mock_rise_set_at, client, app):
+    """Sem cruzamento na janela (ou sem kernel), a linha de nascer/pôr some."""
+    with app.app_context():
+        user = User(username="moon_nors", email="moon_nors@example.com")
+        user.set_password("pass123")
+        db.session.add(user)
+        db.session.flush()
+        obs = Observation(target="M45", observed_at=utc_now_naive(), user_id=user.id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+    client.post("/auth/login", data={"username": "moon_nors", "password": "pass123"})
+    resp = client.get(f"/observations/details/{obs_id}")
+    assert resp.status_code == 200
+    # A posição continua visível...
+    assert b"eph_moon_altitude" in resp.data
+    # ...mas a linha de nascer/pôr fica de fora.
+    assert b"dash_moon_rise" not in resp.data
 
 
 # -- calendário lunar (próximas fases principais) --------------------------------
