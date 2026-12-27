@@ -108,6 +108,24 @@
 </section>
 {% endif %}
 
+<!-- Melhor janela sem Lua: a intersecção da escuridão astronómica com os
+     instantes em que a Lua está abaixo do horizonte — a pergunta prática do
+     astrónomo de céu profundo ("quando observo sem a Lua contaminar?").
+     Espelha o cartão da janela escura; reutiliza dash_dark_hours. -->
+{% if moonless_window %}
+<section>
+    <article>
+        <small><strong data-i18n="planner_moonless_title">🌙 Melhor Janela Sem Lua (céu escuro, Lua abaixo do horizonte)</strong></small><br>
+        {% if moonless_window.hours > 0 %}
+            <strong>{{ moonless_window.start }} – {{ moonless_window.end }}</strong>
+            ({{ moonless_window.hours }} <span data-i18n="dash_dark_hours">horas</span>)
+        {% else %}
+            <span data-i18n="planner_moonless_none">Não há janela escura sem Lua nas próximas 24 horas.</span>
+        {% endif %}
+    </article>
+</section>
+{% endif %}
+
 <!-- Espaço para o Gráfico -->
 <dialog id="chartModal">
   <article class="table-card">

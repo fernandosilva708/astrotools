@@ -12,6 +12,7 @@ from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set, next_mo
 from app.ephemeris.service import EphemerisDataUnavailable, earth, planets, ts
 from app.ephemeris.sun import solar_dark_window
 from app.ephemeris.visibility import find_transit
+from app.ephemeris.window import best_moonless_window
 from app.models import CelestialObject
 from app.timezone_utils import format_hm_local, format_phase_when, get_zoneinfo, to_local_time
 from app.utils import LocationService
@@ -166,6 +167,20 @@ def index():
         except Exception:
             logger.warning("Falha ao calcular a janela escura no planeador.", exc_info=True)
 
+    # Melhor janela sem Lua: intersecção da escuridão astronómica com os
+    # instantes em que a Lua está abaixo do horizonte — o melhor trecho
+    # contínuo para observação de céu profundo sem contaminação lunar.
+    # Degradação graciosa: em falha de cálculo, o cartão é omitido.
+    moonless_window = None
+    if observer is not None:
+        mw = best_moonless_window(observer, when_utc)
+        if mw is not None:
+            moonless_window = {
+                "start": _fmt_hm(mw["start"], local_tz),
+                "end": _fmt_hm(mw["end"], local_tz),
+                "hours": mw["hours"],
+            }
+
     # Calendário lunar: próximas fases principais a partir do instante
     # pesquisado (módulo partilhado app.ephemeris.moon, sem kernel DE440 —
     # aparece mesmo quando o cartão da Lua é omitido). Degradação graciosa.
@@ -190,6 +205,7 @@ def index():
         moon_info=moon_info,
         moon_calendar=moon_calendar,
         dark_window=dark_window,
+        moonless_window=moonless_window,
         now=when_local.strftime("%Y-%m-%d %H:%M") if when_local else "—",
         is_search=search_dt is not None,
         search_date=search_date,
