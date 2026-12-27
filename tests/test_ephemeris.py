@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import math
+from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -352,6 +353,8 @@ def test_ephemeris_calculate_satelite_usa_distancia_km(
     resp = auth_client.post("/ephemeris/calculate", json={"target": "iss"})
     assert resp.status_code == 200
     assert resp.get_json()["distance"] == "420.00 km"
+    # Satélites têm passos irregulares: sem linhas de culminação no payload.
+    assert "transit_time" not in resp.get_json()
 
 
 # -- /calculate_iss e /calculate_satellite: ramos de erro -------------------------
@@ -626,3 +629,77 @@ def test_ephemeris_calculate_sem_kernel_omite_posicao_da_lua(
     data = resp.get_json()
     assert "moon_alt" not in data
     assert "moon_az" not in data
+
+
+# -- culminação (transito) nos resultados do /calculate --------------------------
+
+
+@patch("app.ephemeris.routes.find_transit")
+@patch("app.ephemeris.routes.planets")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_inclui_culminacao(
+    mock_earth, mock_ts, mock_get_body, mock_planets, mock_find_transit, auth_client
+):
+    """Quando o cálculo succeeds, the payload includes transit_time/transit_alt."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_get_body.return_value = (MagicMock(), "star")
+    mock_ts.utc.return_value = MagicMock()
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("kernel em falta")
+    # 2026-01-15 22:30 UTC → Lisboa (UTC+0 no inverno) → "22:30".
+    mock_find_transit.return_value = (datetime(2026, 1, 15, 22, 30, tzinfo=UTC), 62.5)
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 45.0
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=1.5))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "m42"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["transit_time"] == "22:30"
+    assert data["transit_alt"] == "62.50°"
+    mock_find_transit.assert_called_once()
+
+
+@patch("app.ephemeris.routes.find_transit", return_value=(None, None))
+@patch("app.ephemeris.routes.planets")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_sem_culminacao_omite_campos(
+    mock_earth, mock_ts, mock_get_body, mock_planets, mock_find_transit, auth_client
+):
+    """Se o cálculo da culminação falhar, os campos são omitidos sem erro."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_get_body.return_value = (MagicMock(), "star")
+    mock_ts.utc.return_value = MagicMock()
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("kernel em falta")
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 45.0
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=1.5))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "m42"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert "transit_time" not in data
+    assert "transit_alt" not in data

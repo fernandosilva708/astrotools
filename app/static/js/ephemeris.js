@@ -111,6 +111,12 @@
                     appendRow(tbody, t("eph_moon_altitude"), data.moon_alt);
                     appendRow(tbody, t("eph_moon_azimuth"), data.moon_az);
                 }
+                // Culminação (transito): melhor instante nas próximas 24 h.
+                // Omitida para satélites ou quando o cálculo falhou.
+                if (data.transit_time) {
+                    appendRow(tbody, t("eph_transit_time"), data.transit_time);
+                    appendRow(tbody, t("eph_transit_altitude"), data.transit_alt);
+                }
                 table.appendChild(tbody);
                 resultsDiv.replaceChildren(table);
             } else if (data.error_key && typeof t === "function") {

@@ -31,6 +31,8 @@ globalThis.t = (key) => {
         eph_distance: "Distância",
         eph_moon_altitude: "Altitude da Lua",
         eph_moon_azimuth: "Azimute da Lua",
+        eph_transit_time: "Culminação (hora local)",
+        eph_transit_altitude: "Altitude máxima",
         eph_no_ephemeris: "Não há efemérides",
         eph_update_error: "Erro ao atualizar efemérides.",
         eph_invalid_date: "Formato de data inválido. Use AAAA-MM-DD.",
@@ -397,6 +399,40 @@ def test_sucesso_com_posicao_da_lua_adiciona_duas_linhas(node, tmp_path):
     assert moon_alt_row["children"][1]["text"] == "35.50°"
     assert moon_az_row["children"][0]["children"][0]["text"] == "Azimute da Lua"
     assert moon_az_row["children"][1]["text"] == "210.25°"
+
+
+def test_sucesso_com_culminacao_adiciona_duas_linhas(node, tmp_path):
+    """Quando o servidor devolve transit_time/transit_alt, a tabela ganha as linhas."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "m42",
+                    ra: "05h35m",
+                    dec: "-05°23'",
+                    alt: "60.0000°",
+                    az: "180.0000°",
+                    transit_time: "23:14",
+                    transit_alt: "71.30°",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return __serialize(__nodes["results"].children[0]);
+            })()""",
+        },
+        tmp_path,
+    )
+    rows = result["children"][0]["children"]
+    assert len(rows) == 7
+    # As duas últimas linhas são a hora de culminação e a altitude máxima.
+    transit_time_row, transit_alt_row = rows[-2], rows[-1]
+    assert transit_time_row["children"][0]["children"][0]["text"] == "Culminação (hora local)"
+    assert transit_time_row["children"][1]["text"] == "23:14"
+    assert transit_alt_row["children"][0]["children"][0]["text"] == "Altitude máxima"
+    assert transit_alt_row["children"][1]["text"] == "71.30°"
 
 
 def test_resposta_nao_sucesso_mostra_alerta_sem_efemerides(node, tmp_path):

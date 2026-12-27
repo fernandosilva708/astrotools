@@ -4,7 +4,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from flask import Blueprint, jsonify, render_template, request
-from flask_login import login_required
+from flask_login import current_user, login_required
 from skyfield.api import wgs84
 
 from app.decorators import admin_required
@@ -25,6 +25,8 @@ from app.ephemeris.service import (
     update_de440_kernel,
     update_mpc_data,
 )
+from app.ephemeris.transit import find_transit
+from app.timezone_utils import format_hm_local, get_user_timezone
 from app.utils import LocationService
 
 logger = logging.getLogger(__name__)
@@ -135,6 +137,7 @@ def calculate():
         )
         topos = wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev)
 
+        observer = None
         if body_type == "satellite":
             topocentric = (body - topos).at(t).apparent()
             alt, az, distance = topocentric.altaz()
@@ -163,6 +166,21 @@ def calculate():
             payload["distance"] = f"{distance.km:.2f} km"
         elif body_type != "star":
             payload["distance"] = f"{distance.au:.4f} AU"
+
+        # Culminação (transito): instantâneo de altitude máxima nas próximas
+        # 24 horas — o melhor instante para observar o alvo. Só faz sentido
+        # para corpos com movimento próprio ou fixos (planetas, estrelas,
+        # corpos MPC); satélites artificiais têm passos irregulares e já têm
+        # página dedicada de acompanhamento. Degradação graciosa: sem kernel
+        # ou em falha de cálculo, ``find_transit`` devolve ``(None, None)`` e
+        # o cliente omitte as linhas.
+        if observer is not None:
+            transit_time, transit_alt = find_transit(observer, body, t)
+            if transit_time is not None:
+                payload["transit_time"] = format_hm_local(
+                    transit_time, get_user_timezone(current_user)
+                )
+                payload["transit_alt"] = f"{transit_alt:.2f}°"
 
         # Posição da Lua no mesmo instantâneo (avaliação de contaminação do
         # céu): degradação graciosa — sem kernel DE440 ou em falha de cálculo,
