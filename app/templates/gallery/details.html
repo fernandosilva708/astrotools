@@ -57,6 +57,32 @@
                             </small>
                         </li>
                     {% endif %}
+                    {% if weather_info %}
+                        {# Condições históricas no instante da captura (Open-Meteo
+                           Archive, com cache). Mesmo padrão dos detalhes do
+                           diário; rótulos reutilizados da página meteorológica. #}
+                        <li>
+                            <strong data-i18n="gallery_detail_weather_title">Condições no momento da captura:</strong>
+                            <small>
+                                {% if weather_info.temperature is not none %}
+                                <span data-i18n="weather_temp">Temp.</span>:
+                                {{ weather_info.temperature }}°C ·
+                                {% endif %}
+                                {% if weather_info.clouds is not none %}
+                                <span data-i18n="weather_clouds">Nuvens</span>:
+                                {{ weather_info.clouds }}% ·
+                                {% endif %}
+                                {% if weather_info.wind is not none %}
+                                <span data-i18n="weather_wind">Vento</span>:
+                                {{ weather_info.wind }} km/h ·
+                                {% endif %}
+                                {% if weather_info.humidity is not none %}
+                                <span data-i18n="weather_humidity">Humidade</span>:
+                                {{ weather_info.humidity }}%
+                                {% endif %}
+                            </small>
+                        </li>
+                    {% endif %}
                     {% if solve_info %}
                         {% if solve_info.scale_arcsec_per_pixel %}
                             <li><strong data-i18n="gallery_tech_scale">Escala:</strong> {{ '%.2f'|format(solve_info.scale_arcsec_per_pixel) }} "/px</li>

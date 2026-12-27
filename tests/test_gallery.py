@@ -13,10 +13,13 @@ from app.models import GalleryImage, User
 def _sem_meteorologia_externa():
     """Evita pedidos de rede à API Archive nos testes deste módulo.
 
-    A secção meteorológica dos detalhes é testada em
+    A secção meteorológica dos detalhes (diário e galeria) é testada em
     ``tests/test_observation_weather.py`` com a API simulada.
     """
-    with patch("app.observations.routes.fetch_observation_weather", return_value=None):
+    with (
+        patch("app.observations.routes.fetch_observation_weather", return_value=None),
+        patch("app.gallery.routes.fetch_observation_weather", return_value=None),
+    ):
         yield
 
 

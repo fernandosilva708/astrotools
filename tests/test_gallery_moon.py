@@ -9,10 +9,23 @@ instantâneos conhecidos a partir do epoch de lua nova, como em
 
 from unittest.mock import patch
 
+import pytest
+
 from app import db
 from app.ephemeris.moon import NEW_MOON_EPOCH_JD, moon_phase_at
 from app.ephemeris.service import get_ts
 from app.models import GalleryImage, User
+
+
+@pytest.fixture(autouse=True)
+def _sem_meteorologia_externa():
+    """Evita pedidos de rede à API Archive nos testes deste módulo.
+
+    A secção meteorológica dos detalhes é testada em
+    ``tests/test_observation_weather.py`` com a API simulada.
+    """
+    with patch("app.gallery.routes.fetch_observation_weather", return_value=None):
+        yield
 
 
 def _jd_to_naive_utc(jd: float):
@@ -81,3 +94,50 @@ def test_moon_phase_at_accepts_naive_utc():
     assert moment.tzinfo is None
     info = moon_phase_at(moment)
     assert info["phase_key"] == "moon_phase_new"
+
+
+# -- condições meteorológicas no instante da captura ------------------------------
+
+
+def _fake_weather():
+    """Simula a resposta de ``fetch_observation_weather`` (API Archive)."""
+    return {"temperature": 4.8, "clouds": 20, "wind": 10.1, "humidity": 75}
+
+
+def test_gallery_details_shows_observation_weather(client, app):
+    """Com data de captura, os detalhes mostram as condições no momento da captura."""
+    moment = _jd_to_naive_utc(NEW_MOON_EPOCH_JD)
+    img_id = _make_image(app, "gal_weather", moment)
+    client.post("/auth/login", data={"username": "gal_weather", "password": "pass123"})
+    # Sobrepõe a fixture autouse (que simula None) com dados simulados.
+    with patch("app.gallery.routes.fetch_observation_weather", return_value=_fake_weather()):
+        resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode("utf-8")
+    assert 'data-i18n="gallery_detail_weather_title"' in body
+    assert "4.8" in body
+    assert 'data-i18n="weather_clouds"' in body
+    assert 'data-i18n="weather_wind"' in body
+    assert 'data-i18n="weather_humidity"' in body
+
+
+def test_gallery_details_weather_sem_captura(client, app):
+    """Sem data de captura a secção meteorológica é omitida (sem pedido à API)."""
+    img_id = _make_image(app, "gal_weather_sem", None)
+    client.post("/auth/login", data={"username": "gal_weather_sem", "password": "pass123"})
+    with patch("app.gallery.routes.fetch_observation_weather") as mock_fetch:
+        resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    assert "gallery_detail_weather_title" not in resp.data.decode("utf-8")
+    mock_fetch.assert_not_called()
+
+
+def test_gallery_details_weather_em_falha(client, app):
+    """Falha da API não rebenta a página: secção omitida."""
+    moment = _jd_to_naive_utc(NEW_MOON_EPOCH_JD)
+    img_id = _make_image(app, "gal_weather_falha", moment)
+    client.post("/auth/login", data={"username": "gal_weather_falha", "password": "pass123"})
+    with patch("app.gallery.routes.fetch_observation_weather", side_effect=Exception("sem rede")):
+        resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    assert "gallery_detail_weather_title" not in resp.data.decode("utf-8")

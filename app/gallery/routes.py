@@ -39,11 +39,13 @@ from app.jobs import BackgroundJobService
 from app.models import GalleryImage, Observation, PlateSolveAttempt
 from app.timezone_utils import get_user_timezone, to_local_time
 from app.utils import (
+    LocationService,
     flash_i18n,
     format_exposure,
     get_gallery_upload_dir,
     validate_directory_setting,
 )
+from app.weather.history import fetch_observation_weather
 
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".fits", ".fit", ".gif", ".webp"}
 
@@ -767,11 +769,24 @@ def details(image_id):
     # avaliar contaminação céu pela Lua em sessões antigas. Degradação
     # graciosa: sem data de captura ou em falha de cálculo, omite a secção.
     moon_info = None
+    weather_info = None
     if image.captured_at is not None:
         try:
             moon_info = moon_phase_at(image.captured_at)
         except Exception:
             logger.warning("Falha ao calcular a fase da Lua da captura.", exc_info=True)
+        # Condições meteorológicas históricas no instante da captura (mesmo
+        # módulo partilhado dos detalhes do diário, com cache persistente).
+        # Degradação graciosa: sem localização, sem internet ou dados ainda
+        # não publicados, a secção fica omitida sem rebentar a página.
+        try:
+            loc = LocationService.get_current_location()
+            if loc is not None:
+                weather_info = fetch_observation_weather(
+                    image.captured_at, float(loc.latitude), float(loc.longitude)
+                )
+        except Exception:
+            logger.warning("Falha ao obter as condições meteorológicas da captura.", exc_info=True)
     return render_template(
         "gallery/details.html",
         image=image,
@@ -783,6 +798,7 @@ def details(image_id):
         next_image=next_image,
         nav_filters=nav_context,
         moon_info=moon_info,
+        weather_info=weather_info,
     )
 
 
