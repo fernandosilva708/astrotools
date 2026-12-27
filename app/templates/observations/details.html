@@ -28,6 +28,22 @@
                     <strong data-i18n="obs_dec_deg">Dec (deg):</strong>
                     <code>{{ '%.4f'|format(obs.dec) if obs.dec is not none else '—' }}</code>
                 </li>
+                {% if moon_info %}
+                <li>
+                    <strong data-i18n="obs_detail_moon_title">Fase da Lua:</strong>
+                    {# Nome traduzível no cliente (mesmo padrão do painel "Esta Noite");
+                       o nome PT fica visível como fallback sem JavaScript. #}
+                    <span data-i18n="{{ moon_info.phase_key }}">{{ moon_info.phase_name }}</span>
+                    <br>
+                    <small>
+                        <span data-i18n="obs_moon_illum_label">Iluminação:</span>
+                        {{ moon_info.illumination }}% ·
+                        <span data-i18n="obs_moon_age_label">Idade:</span>
+                        {{ moon_info.age_days }}
+                        <span data-i18n="obs_moon_days_unit">dias</span>
+                    </small>
+                </li>
+                {% endif %}
                 <li>
                     <strong data-i18n="obs_notes">Notas:</strong>
                     {{ obs.notes or '—' }}

@@ -8,6 +8,7 @@ from flask import Blueprint, Response, abort, jsonify, redirect, render_template
 from flask_login import current_user, login_required
 
 from app import db
+from app.ephemeris.moon import moon_phase_at
 from app.models import GalleryImage, Observation
 from app.observations.stats import collect_observation_stats
 from app.timezone_utils import (
@@ -101,7 +102,16 @@ def details(obs_id):
         .order_by(GalleryImage.created_at.desc())
         .all()
     )
-    return render_template("observations/details.html", obs=obs, images=images)
+    # Fase da Lua no instante da observação (registo clássico do diário
+    # astronómico). Degradação graciosa: sem data ou sem escala de tempo
+    # disponível, a secção da Lua fica omitida em vez de rebentar a página.
+    moon_info = None
+    if obs.observed_at is not None:
+        try:
+            moon_info = moon_phase_at(obs.observed_at)
+        except Exception:
+            logger.warning("Falha ao calcular a fase da Lua da observação.", exc_info=True)
+    return render_template("observations/details.html", obs=obs, images=images, moon_info=moon_info)
 
 
 @observations_bp.route("/add", methods=["GET", "POST"])

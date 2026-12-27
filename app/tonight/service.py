@@ -19,6 +19,12 @@ from skyfield.api import wgs84
 from skyfield.searchlib import find_discrete
 
 from app.catalog import PLANET_TARGETS, classify_target, messier_entries
+from app.ephemeris.moon import (
+    NEW_MOON_EPOCH_JD,
+    SYNODIC_MONTH_DAYS,
+    moon_phase_key,
+    moon_phase_name,
+)
 from app.ephemeris.service import (
     EphemerisDataUnavailable,
     earth,
@@ -47,9 +53,10 @@ MIN_TARGET_ALTITUDE = 10.0
 # Resolução dos "mini gráficos" de altitude ao longo da janela escura.
 CHART_STEP_MINUTES = 15
 
-# Epoch de lua nova conhecida: 2000-01-06 18:14 UTC (Julian Date).
-_NEW_MOON_EPOCH_JD = 2451550.26
-_SYNODIC_MONTH_DAYS = 29.530588853
+# Aliases privados mantidos por compatibilidade com os testes existentes;
+# o ciclo lunar vive agora em ``app/ephemeris/moon.py`` (fonte única).
+_moon_phase_name = moon_phase_name
+_moon_phase_key = moon_phase_key
 
 
 class _MeteorShower(TypedDict):
@@ -226,8 +233,8 @@ def _moon_info(observer, t_start, t_end, local_tz) -> dict:
         illumination = (1 - math.cos(math.radians(elong))) / 2
         info["illumination"] = round(illumination * 100)
 
-        # Idade lunar a partir de epoch de lua nova conhecida (dias TT desde J2000).
-        age = (float(mid.tt) - (_NEW_MOON_EPOCH_JD - 2451545.0)) % _SYNODIC_MONTH_DAYS
+        # Idade lunar: dias desde o epoch de lua nova conhecida (JD TT).
+        age = (float(mid.tt) - NEW_MOON_EPOCH_JD) % SYNODIC_MONTH_DAYS
         info["age_days"] = round(age, 1)
         info["phase_name"] = _moon_phase_name(age)
         info["phase_key"] = _moon_phase_key(age)
@@ -252,37 +259,6 @@ def _moon_info(observer, t_start, t_end, local_tz) -> dict:
     except Exception:
         logger.warning("Falha ao calcular informações da Lua.", exc_info=True)
     return info
-
-
-# Tabela única das fases lunares: (idade máxima em dias, nome PT, chave i18n).
-# Fonte única para ``_moon_phase_name`` e ``_moon_phase_key`` — evita duplicar
-# os limites do ciclo sinódico em dois sítios.
-_MOON_PHASES: tuple[tuple[float, str, str], ...] = (
-    (1.85, "Lua Nova", "moon_phase_new"),
-    (5.54, "Crescente Côncava", "moon_phase_waxing_concave"),
-    (9.23, "Quarto Crescente", "moon_phase_first_quarter"),
-    (12.92, "Gibosa Crescente", "moon_phase_waxing_gibbous"),
-    (16.61, "Lua Cheia", "moon_phase_full"),
-    (20.30, "Gibosa Minguante", "moon_phase_waning_gibbous"),
-    (23.99, "Quarto Minguante", "moon_phase_last_quarter"),
-    (27.68, "Minguante Côncava", "moon_phase_waning_concave"),
-)
-
-
-def _moon_phase_name(age_days: float) -> str:
-    """Nome da fase lunar a partir da idade em dias (ciclo sinódico)."""
-    for limit, name, _key in _MOON_PHASES:
-        if age_days < limit:
-            return name
-    return _MOON_PHASES[0][1]  # fim do ciclo → recomeça em Lua Nova
-
-
-def _moon_phase_key(age_days: float) -> str:
-    """Chave i18n da fase lunar (mesma tabela que ``_moon_phase_name``)."""
-    for limit, _name, key in _MOON_PHASES:
-        if age_days < limit:
-            return key
-    return _MOON_PHASES[0][2]
 
 
 def _fetch_weather(lat: float, lon: float) -> dict | None:
