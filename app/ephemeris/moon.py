@@ -12,8 +12,11 @@ sem exigir o kernel DE440.
 
 from __future__ import annotations
 
+import logging
 import math
 from datetime import datetime
+
+logger = logging.getLogger(__name__)
 
 # Epoch de lua nova conhecida (JD TT): 2000-01-06 18:14 UTC.
 NEW_MOON_EPOCH_JD = 2451550.26
@@ -94,3 +97,43 @@ def moon_phase_at(moment: datetime) -> dict:
         "illumination": round(moon_illumination(age) * 100),
         "age_days": round(age, 1),
     }
+
+
+def moon_altaz(moon, observer, moment) -> tuple[float, float]:
+    """Altitude e azimute (graus) da Lua para o observador num instantâneo.
+
+    ``moment`` pode ser ``Time`` de Skyfield ou datetime; o corpo ``moon`` é
+    fornecido pelo chamador (ex.: ``planets["moon"]``) para o módulo não
+    depender do carregamento do kernel.
+    """
+    alt, az, _ = observer.at(moment).observe(moon).apparent().altaz()
+    return float(alt.degrees), float(az.degrees)
+
+
+def moon_rise_set(moon, observer, t_start, t_end) -> tuple:
+    """Primeiro nascer e pôr da Lua na janela ``[t_start, t_end]`` (``Time``).
+
+    Usa ``find_discrete`` do Skyfield com uma indicadora vectorizada de
+    altitude > 0°. Devolve ``(rise, set)`` com ``None`` quando não há
+    cruzamento no intervalo (falhas também degradam para ``(None, None)``).
+    """
+    from skyfield.searchlib import find_discrete
+
+    def moon_alt(t):
+        return observer.at(t).observe(moon).apparent().altaz()[0].degrees
+
+    class _Indicator:
+        step_days = 2.0 / 1440.0  # passo de amostragem de 2 minutos
+
+        def __call__(self, t):
+            return moon_alt(t) > 0.0
+
+    try:
+        times, which = find_discrete(t_start, t_end, _Indicator())
+    except Exception:
+        logger.warning("Falha ao procurar nascer/pôr da Lua.", exc_info=True)
+        return None, None
+    pairs = list(zip(list(times), [bool(w) for w in which], strict=True))
+    ups = [t for t, up in pairs if up]
+    downs = [t for t, up in pairs if not up]
+    return (ups[0] if ups else None, downs[0] if downs else None)

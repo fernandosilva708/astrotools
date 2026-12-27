@@ -1,4 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only
+import logging
 from datetime import UTC, datetime, timedelta
 
 from flask import Blueprint, jsonify, render_template, request
@@ -6,12 +7,31 @@ from flask_login import login_required
 from skyfield.api import Star, wgs84
 
 from app.catalog import CATALOG
-from app.ephemeris.service import EphemerisDataUnavailable, earth, ts
+from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set
+from app.ephemeris.service import EphemerisDataUnavailable, earth, planets, ts
 from app.models import CelestialObject
 from app.timezone_utils import get_zoneinfo, to_local_time
 from app.utils import LocationService
 
 planner_bp = Blueprint("planner", __name__)
+
+logger = logging.getLogger(__name__)
+
+
+def _fmt_hm(time_obj, local_tz) -> str:
+    """Formata um ``Time`` de Skyfield (ou datetime) como ``HH:MM`` local."""
+    if time_obj is None:
+        return "—"
+    try:
+        if hasattr(time_obj, "utc_datetime"):
+            dt = time_obj.utc_datetime()
+        else:
+            dt = time_obj
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=UTC)
+        return dt.astimezone(local_tz).strftime("%H:%M")
+    except (ValueError, OverflowError):
+        return "—"
 
 
 def _location_timezone(loc):
@@ -71,6 +91,8 @@ def index():
         db_catalog = [{"name": obj.name, "ra": obj.ra, "dec": obj.dec} for obj in catalog_objs]
 
     visible_objects = []
+    observer = None
+    moment = None
     try:
         observer = earth + wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon)
         moment = ts.utc(
@@ -102,11 +124,32 @@ def index():
     except EphemerisDataUnavailable:
         visible_objects = []
 
+    # Condições da Lua no instante pesquisado: fase/iluminação (ciclo lunar
+    # partilhado) e posição/nascer/pôr (kernel DE440). Degradação graciosa —
+    # sem efemérides ou em falha de cálculo, o cartão da Lua fica omitido.
+    moon_info = None
+    if observer is not None and moment is not None:
+        try:
+            moon = planets["moon"]
+            moon_alt_deg, moon_az_deg = moon_altaz(moon, observer, moment)
+            rise, moon_set = moon_rise_set(moon, observer, moment, moment + timedelta(hours=24))
+            moon_info = {
+                **moon_phase_at(when_utc.replace(tzinfo=None)),
+                "altitude": f"{moon_alt_deg:.1f}°",
+                "azimuth": f"{moon_az_deg:.1f}°",
+                "up": moon_alt_deg > 0,
+                "rise": _fmt_hm(rise, local_tz),
+                "set": _fmt_hm(moon_set, local_tz),
+            }
+        except Exception:
+            logger.warning("Falha ao calcular as condições da Lua no planeador.", exc_info=True)
+
     visible_objects.sort(key=lambda x: x["alt_deg"], reverse=True)
     when_local = to_local_time(when_utc, local_tz)
     return render_template(
         "planner/index.html",
         objects=visible_objects,
+        moon_info=moon_info,
         now=when_local.strftime("%Y-%m-%d %H:%M") if when_local else "—",
         is_search=search_dt is not None,
         search_date=search_date,

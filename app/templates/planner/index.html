@@ -29,6 +29,52 @@
     </form>
 </section>
 
+<!-- Condições da Lua no instante pesquisado: a Lua é o principal factor de
+     contaminação céu em sessões de astrofilia, por isso aparece em destaque.
+     O cartão só é renderizado quando as efemérides estão disponíveis. -->
+{% if moon_info %}
+<section>
+    <article>
+        <h2 data-i18n="planner_moon_title">Condições da Lua</h2>
+        <div class="grid">
+            <div>
+                <small data-i18n="planner_moon_phase_label">Fase:</small><br>
+                {# Nome traduzível no cliente (mesmo padrão do painel "Esta Noite");
+                   o nome PT fica visível como fallback sem JavaScript. #}
+                <strong data-i18n="{{ moon_info.phase_key }}">{{ moon_info.phase_name }}</strong>
+            </div>
+            <div>
+                <small data-i18n="planner_moon_illum_label">Iluminação:</small><br>
+                <strong>{{ moon_info.illumination }}%</strong>
+            </div>
+            <div>
+                <small data-i18n="eph_elevation">Altitude</small><br>
+                <strong>{{ moon_info.altitude }}</strong>
+            </div>
+            <div>
+                <small data-i18n="eph_azimuth">Azimute</small><br>
+                <strong>{{ moon_info.azimuth }}</strong>
+            </div>
+            <div>
+                <small data-i18n="dash_moon_rise">Nascer:</small><br>
+                <strong>{{ moon_info.rise }}</strong>
+            </div>
+            <div>
+                <small data-i18n="dash_moon_set">Pôr:</small><br>
+                <strong>{{ moon_info.set }}</strong>
+            </div>
+            <div>
+                {% if moon_info.up %}
+                    <ins data-i18n="planner_visible">Visível</ins>
+                {% else %}
+                    <del data-i18n="planner_hidden">Abaixo do Horizonte</del>
+                {% endif %}
+            </div>
+        </div>
+    </article>
+</section>
+{% endif %}
+
 <!-- Espaço para o Gráfico -->
 <dialog id="chartModal">
   <article class="table-card">
