@@ -536,3 +536,66 @@ def test_planner_index_objeto_nao_visivel_nao_calcula_culminacao(
     response = auth_client.get("/planner/")
     assert response.status_code == 200
     mock_find_transit.assert_not_called()
+
+
+@patch("app.planner.routes.planets")
+@patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_chart_inclui_serie_masa_de_aire(
+    mock_ts, mock_earth, mock_location, mock_planets, auth_client
+):
+    """O gráfico inclui ``airmasses`` (13 pontos) derivada da altitude."""
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_location.return_value = mock_loc
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 30.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    # Sem kernel: só alvo + masa de aire (sem série da Lua).
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("sem kernel")
+
+    response = auth_client.get("/planner/chart/Polaris")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert len(data["airmasses"]) == 13
+    # Kasten-Young a 30°: ≈ 1.99 (mesma fórmula testada em test_ephemeris_airmass).
+    assert data["airmasses"][0] == pytest.approx(1.99, abs=0.01)
+
+
+@patch("app.planner.routes.planets")
+@patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_chart_masa_de_aire_nula_abaixo_do_horizonte(
+    mock_ts, mock_earth, mock_location, mock_planets, auth_client
+):
+    """Abaxo do horizonte a masa de aire é ``None`` (JSON null), sem valor inventado."""
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_location.return_value = mock_loc
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = -5.0  # abaixo do horizonte
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("sem kernel")
+
+    response = auth_client.get("/planner/chart/Polaris")
+    assert response.status_code == 200
+    data = response.get_json()
+    # A série de altitude mantém o clamp a 0°, mas a masa de aire é null.
+    assert data["altitudes"] == [0.0] * 13
+    assert data["airmasses"] == [None] * 13

@@ -7,6 +7,7 @@ from flask_login import login_required
 from skyfield.api import Star, wgs84
 
 from app.catalog import CATALOG
+from app.ephemeris.airmass import airmass
 from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set, next_moon_phases
 from app.ephemeris.service import EphemerisDataUnavailable, earth, planets, ts
 from app.ephemeris.sun import solar_dark_window
@@ -239,7 +240,7 @@ def get_chart_data(object_name):
         dec_val = obj_data["dec"]
 
     star = Star(ra_hours=ra_val, dec_degrees=dec_val)
-    labels, altitudes = [], []
+    labels, altitudes, airmasses = [], [], []
 
     try:
         observer = earth + wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon)
@@ -266,6 +267,12 @@ def get_chart_data(object_name):
             local_future = to_local_time(future_time, local_tz)
             labels.append(local_future.strftime("%H:%M") if local_future else "—")
             altitudes.append(round(max(0, alt.degrees), 1))
+            # Masa de aire no mesmo instante (função pura da altitude — sem
+            # custo adicional de cálculo): qualidade óptica ao longo da
+            # noite. Abaixo do horizonte é ``None`` (JSON null) — sem
+            # significado físico, o Chart.js desenha um intervalo em falta.
+            air = airmass(alt.degrees)
+            airmasses.append(round(air, 2) if air is not None else None)
 
             if moon is not None and moon_altitudes is not None:
                 try:
@@ -278,6 +285,8 @@ def get_chart_data(object_name):
         return jsonify({"error": str(exc)}), 503
 
     payload = {"labels": labels, "altitudes": altitudes, "object": object_name}
+    if airmasses:
+        payload["airmasses"] = airmasses
     if moon_altitudes is not None:
         payload["moon_altitudes"] = moon_altitudes
     return payload

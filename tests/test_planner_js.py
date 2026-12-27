@@ -105,6 +105,7 @@ globalThis.t = (key) => {{
         planner_altitude_chart: "Gráfico de Altitude",
         planner_chart_error: "Não foi possível carregar o gráfico",
         planner_chart_altitude: "Altitude (°)",
+        planner_chart_airmass: "Masa de aire",
         planner_chart_degrees: "Graus (°)",
         eph_time: "Hora",
     }};
@@ -477,3 +478,66 @@ __nodes.__btnCharts[0].attrs["data-start-date"] = "2026-12-24";
         tmp_path,
     )
     assert result["fetchCalls"] == ["/planner/chart/M42"]
+
+
+def test_serie_masa_de_aire_com_eixo_direito(node, tmp_path):
+    """Com ``airmasses`` o gráfico ganha a segunda série no eixo y1 (direita)."""
+    result = _run_planner_js(
+        node,
+        {
+            "extra_setup": _setup_planner(),
+            "evaluate": """(async () => {
+                __fireDOM();
+                __fetchData = {
+                    labels: ["20:00", "21:00"],
+                    altitudes: [30, 40],
+                    airmasses: [1.99, 1.55],
+                };
+                __clickChart(__nodes.__btnCharts[0]);
+                await __flush();
+                const config = __chartConfigs[0];
+                return {
+                    datasetCount: config.data.datasets.length,
+                    airmassLabel: config.data.datasets[1].label,
+                    airmassData: config.data.datasets[1].data,
+                    airmassAxis: config.data.datasets[1].yAxisID,
+                    y1Position: config.options.scales.y1.position,
+                    y1Title: config.options.scales.y1.title.text,
+                    y1Grid: config.options.scales.y1.grid.drawOnChartArea,
+                };
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == {
+        "datasetCount": 2,
+        "airmassLabel": "Masa de aire",
+        "airmassData": [1.99, 1.55],
+        "airmassAxis": "y1",
+        "y1Position": "right",
+        "y1Title": "Masa de aire",
+        "y1Grid": False,
+    }
+
+
+def test_sem_masa_de_aire_sem_eixo_y1(node, tmp_path):
+    """Sem ``airmasses`` o eixo y1 não é criado (gráfico igual ao anterior)."""
+    result = _run_planner_js(
+        node,
+        {
+            "extra_setup": _setup_planner(),
+            "evaluate": """(async () => {
+                __fireDOM();
+                __fetchData = {labels: ["20:00"], altitudes: [30]};
+                __clickChart(__nodes.__btnCharts[0]);
+                await __flush();
+                const config = __chartConfigs[0];
+                return {
+                    datasetCount: config.data.datasets.length,
+                    hasY1: "y1" in config.options.scales,
+                };
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == {"datasetCount": 1, "hasY1": False}

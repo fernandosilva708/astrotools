@@ -78,6 +78,48 @@
                 tension: 0.4,
             });
         }
+        // Série opcional da masa de aire (eixo à direita, escala própria):
+        // qualidade óptica ao longo da noite — 1,00 na vertical, ~38 no
+        // horizonte. Abaixo do horizonte o servidor devolve null e o
+        // Chart.js desenha um intervalo em falta.
+        const hasAirmass = Array.isArray(data.airmasses);
+        if (hasAirmass) {
+            datasets.push({
+                label: t("planner_chart_airmass"),
+                data: data.airmasses,
+                borderColor: "#20c997",
+                backgroundColor: "rgba(32, 201, 151, 0.1)",
+                fill: false,
+                tension: 0.4,
+                yAxisID: "y1",
+            });
+        }
+
+        const scales = {
+            x: {
+                ticks: { color: textColor },
+                grid: { color: gridColor },
+                title: { display: true, text: t("eph_time"), color: textColor },
+            },
+            y: {
+                beginAtZero: true,
+                max: 90,
+                ticks: { color: textColor },
+                grid: { color: gridColor },
+                title: { display: true, text: t("planner_chart_degrees"), color: textColor },
+            },
+        };
+        if (hasAirmass) {
+            // Eixo da masa de aire à direita, sem grelha própria para não
+            // poluir o gráfico (a grelha principal é a da altitude).
+            scales.y1 = {
+                position: "right",
+                beginAtZero: true,
+                ticks: { color: textColor },
+                grid: { drawOnChartArea: false },
+                title: { display: true, text: t("planner_chart_airmass"), color: textColor },
+            };
+        }
 
         myChart = new Chart(ctx, {
             type: "line",
@@ -86,20 +128,7 @@
                 datasets: datasets,
             },
             options: {
-                scales: {
-                    x: {
-                        ticks: { color: textColor },
-                        grid: { color: gridColor },
-                        title: { display: true, text: t("eph_time"), color: textColor },
-                    },
-                    y: {
-                        beginAtZero: true,
-                        max: 90,
-                        ticks: { color: textColor },
-                        grid: { color: gridColor },
-                        title: { display: true, text: t("planner_chart_degrees"), color: textColor },
-                    },
-                },
+                scales: scales,
             },
         });
     }
