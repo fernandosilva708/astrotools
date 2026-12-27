@@ -8,7 +8,19 @@
 
 <!-- Secção: Imagens a aguardar resolução -->
 <section>
-    <h2 data-i18n="astrometry_pending">A aguardar plate-solve</h2>
+    <div class="flex-between-wrap">
+        <h2 data-i18n="astrometry_pending">A aguardar plate-solve</h2>
+        {% if unsolved_pagination and unsolved_pagination.total %}
+        {# Backlog em lote: espelho da CLI scripts/auto-solve-pending.py, com o
+           mesmo pool de concorrência limitada e lock atómico. O contador vai em
+           data-i18n-vars (marcador {count} no valor da chave) para não pôr
+           Jinja no texto traduzível do botão. #}
+        <form method="post" action="{{ url_for('astrometry.resolve_pending') }}" data-confirm-i18n="astrometry_resolve_pending_confirm">
+            <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+            <button type="submit" class="outline" data-i18n="astrometry_resolve_pending" data-i18n-vars='{"count": {{ unsolved_pagination.total | tojson }}}'>Resolver Pendentes</button>
+        </form>
+        {% endif %}
+    </div>
     {% if unsolved %}
     <figure>
         <table>

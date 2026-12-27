@@ -180,3 +180,60 @@ def test_submit_lock_busy_warning(app, client, owner, tmp_path):
         resp = client.post(f"/astrometry/submit/{img.id}", follow_redirects=True)
     assert resp.status_code == 200
     assert "já tem uma resolução em curso" in resp.get_data(as_text=True)
+
+
+# -- resolução em lote de pendências (resolve_pending) ---------------------------
+
+
+def test_resolve_pending_queues_own_images(app, client, owner, intruder, tmp_path):
+    """O botão enfileira apenas as imagens pendentes do utilizador autenticado."""
+    _image(owner, tmp_path, solved=False)
+    _image(owner, tmp_path, solved=True)  # resolvida: fora do lote
+    _image(intruder, tmp_path, solved=False)  # de outro utilizador
+
+    _login(client, "astro_owner")
+    with patch("app.astrometry.routes.schedule_auto_solve", return_value=1) as mock_sched:
+        resp = client.post("/astrometry/resolve-pending", follow_redirects=True)
+    assert resp.status_code == 200
+    # Apenas a imagem pendente do próprio utilizador é enfileirada.
+    args, _kwargs = mock_sched.call_args
+    ids_arg = args[1]
+    assert len(ids_arg) == 1
+    assert "astrometry_resolve_pending_queued" in resp.data.decode("utf-8")
+
+
+def test_resolve_pending_without_pending_images(app, client, owner, tmp_path):
+    """Sem imagens pendentes a rota informa e não chama o solver."""
+    _image(owner, tmp_path, solved=True)
+    _login(client, "astro_owner")
+    with patch("app.astrometry.routes.schedule_auto_solve") as mock_sched:
+        resp = client.post("/astrometry/resolve-pending", follow_redirects=True)
+    assert resp.status_code == 200
+    mock_sched.assert_not_called()
+    assert "astrometry_resolve_pending_none" in resp.data.decode("utf-8")
+
+
+def test_resolve_pending_all_busy(app, client, owner, tmp_path):
+    """Quando o solver não enfileira nenhuma (todas em curso), aviso 'busy'."""
+    _image(owner, tmp_path, solved=False)
+    _login(client, "astro_owner")
+    with patch("app.astrometry.routes.schedule_auto_solve", return_value=0):
+        resp = client.post("/astrometry/resolve-pending", follow_redirects=True)
+    assert resp.status_code == 200
+    assert "astrometry_resolve_pending_busy" in resp.data.decode("utf-8")
+
+
+def test_resolve_pending_requires_login(client):
+    """Sem sessão, a rota não existe (redirecciona para o início de sessão)."""
+    resp = client.post("/astrometry/resolve-pending", follow_redirects=False)
+    assert resp.status_code in (302, 401)
+
+
+def test_index_shows_resolve_pending_button(app, client, owner, tmp_path):
+    """O índice mostra o botão de lote apenas quando há imagens pendentes."""
+    _image(owner, tmp_path, solved=False)
+    _login(client, "astro_owner")
+    resp = client.get("/astrometry/")
+    body = resp.data.decode("utf-8")
+    assert "astrometry.resolve_pending" in body or "/astrometry/resolve-pending" in body
+    assert 'data-confirm-i18n="astrometry_resolve_pending_confirm"' in body

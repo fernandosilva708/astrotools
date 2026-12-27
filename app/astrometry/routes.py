@@ -16,8 +16,9 @@ from flask import (
 from flask_login import current_user, login_required
 from sqlalchemy import select
 
+from app import db
 from app.astrometry.services import AstrometrySettingsService
-from app.astrometry.solver import start_solving_thread
+from app.astrometry.solver import schedule_auto_solve, start_solving_thread
 from app.models import GalleryImage, PlateSolveAttempt, User
 from app.utils import flash_i18n
 
@@ -148,4 +149,49 @@ def submit(image_id: int):
             "warning",
         )
 
+    return redirect(url_for("astrometry.index"))
+
+
+@astrometry_bp.route("/resolve-pending", methods=["POST"])
+@login_required
+def resolve_pending():
+    """Enfileira plate solving automático para todas as imagens pendentes do utilizador.
+
+    Espelho na UI da CLI ``scripts/auto-solve-pending.py``: usa o mesmo pool
+    de concorrência limitada (``AUTO_SOLVE_MAX_WORKERS``) e o mesmo lock
+    atómico, pelo que imagens já em resolução ou sem ficheiro são
+    silenciosamente ignoradas. Indicada para recuperar backlog após
+    reinícios ou importações grandes do Seestar sem ter de submeter
+    imagem a imagem.
+    """
+    pending_ids = [
+        row[0]
+        for row in db.session.query(GalleryImage.id)
+        .filter(GalleryImage.user_id == current_user.id, GalleryImage.plate_solved.is_(False))
+        .order_by(GalleryImage.id)
+        .all()
+    ]
+    if not pending_ids:
+        flash_i18n(
+            "astrometry_resolve_pending_none",
+            "Não há imagens pendentes de resolução.",
+            "info",
+        )
+        return redirect(url_for("astrometry.index"))
+
+    queued = schedule_auto_solve(current_app, pending_ids)
+    if queued:
+        flash_i18n(
+            "astrometry_resolve_pending_queued",
+            "Resolução enfileirada para {queued} de {total} imagem(ns) pendentes (o resto já está em resolução).",
+            "success",
+            queued=queued,
+            total=len(pending_ids),
+        )
+    else:
+        flash_i18n(
+            "astrometry_resolve_pending_busy",
+            "Nenhuma imagem foi enfileirada: todas as pendentes já estão em resolução.",
+            "warning",
+        )
     return redirect(url_for("astrometry.index"))
