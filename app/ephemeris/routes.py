@@ -8,6 +8,7 @@ from flask_login import current_user, login_required
 from skyfield.api import wgs84
 
 from app.decorators import admin_required
+from app.ephemeris.airmass import airmass
 from app.ephemeris.moon import moon_altaz
 from app.ephemeris.service import (
     ISS_NAME,
@@ -157,6 +158,12 @@ def calculate():
             "alt": f"{alt.degrees:.4f}°",
             "az": f"{az.degrees:.4f}°",
         }
+        # Masa de aire no instante calculado: espessura óptica da atmosfera
+        # ao longo da linha de visão (1,00 na vertical; ~38 no horizonte).
+        # Abaixo do horizonte o campo é omitido (degradação graciosa).
+        current_airmass = airmass(alt.degrees)
+        if current_airmass is not None:
+            payload["airmass"] = f"{current_airmass:.2f}"
         # A distância só tem significado físico para corpos do Sistema Solar
         # (planetas, satélites, cometas/asteroides MPC). Para estrelas fixas e
         # objetos de céu profundo o Skyfield não tem distância real e devolve
@@ -180,6 +187,12 @@ def calculate():
             if transit_time is not None:
                 payload["transit_time"] = format_hm_local(transit_time, user_tz)
                 payload["transit_alt"] = f"{transit_alt:.2f}°"
+                # Masa de aire no melhor instante: mede a qualidade óptica
+                # da culminação (menos atmosfera para atravessar).
+                if transit_alt is not None:
+                    transit_airmass = airmass(transit_alt)
+                    if transit_airmass is not None:
+                        payload["transit_airmass"] = f"{transit_airmass:.2f}"
             # Nascer/pôr do alvo nas 24 h seguintes: a janela em que é
             # observável. Cada extremidade pode faltar (ex.: corpo
             # circumpolar sempre acima do horizonte) e é omitida.

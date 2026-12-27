@@ -112,6 +112,81 @@ def test_ephemeris_calculate_solar_system(mock_get_body, mock_ts, mock_earth, au
 @patch("app.ephemeris.routes.earth")
 @patch("app.ephemeris.routes.ts")
 @patch("app.ephemeris.routes.get_body_object")
+def test_ephemeris_calculate_inclui_masa_de_aire(mock_get_body, mock_ts, mock_earth, auth_client):
+    """Com o alvo acima do horizonte o payload inclui a masa de aire (Kasten-Young)."""
+    mock_body = MagicMock()
+    mock_get_body.return_value = (mock_body, "planet")
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+
+    mock_astrometric = MagicMock()
+    mock_observer.at().observe.return_value = mock_astrometric
+
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 45.0
+    mock_distance = MagicMock()
+    mock_distance.au = 1.5
+    mock_astrometric.apparent().altaz.return_value = (mock_altaz, mock_altaz, mock_distance)
+
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_astrometric.apparent().radec.return_value = (mock_ra, mock_dec, None)
+
+    response = auth_client.post(
+        "/ephemeris/calculate",
+        json={"target": "Mars", "lat": 38.7169, "lon": -9.1395, "date": "2026-06-28"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    # Kasten-Young a 45°: 1 / (sin 45° + 0.50572·51.08⁻¹·⁶³⁶⁴) ≈ 1.41
+    assert data["airmass"] == "1.41"
+
+
+@patch("app.ephemeris.routes.earth")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.get_body_object")
+def test_ephemeris_calculate_abaixo_do_horizonte_omite_masa_de_aire(
+    mock_get_body, mock_ts, mock_earth, auth_client
+):
+    """Com o alvo abaixo do horizonte o campo de masa de aire é omitido."""
+    mock_body = MagicMock()
+    mock_get_body.return_value = (mock_body, "planet")
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+
+    mock_astrometric = MagicMock()
+    mock_observer.at().observe.return_value = mock_astrometric
+
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = -5.0
+    mock_distance = MagicMock()
+    mock_distance.au = 1.5
+    mock_astrometric.apparent().altaz.return_value = (mock_altaz, mock_altaz, mock_distance)
+
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_astrometric.apparent().radec.return_value = (mock_ra, mock_dec, None)
+
+    response = auth_client.post(
+        "/ephemeris/calculate",
+        json={"target": "Mars", "lat": 38.7169, "lon": -9.1395, "date": "2026-06-28"},
+    )
+
+    assert response.status_code == 200
+    data = response.get_json()
+    assert "airmass" not in data
+
+
+@patch("app.ephemeris.routes.earth")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.get_body_object")
 def test_ephemeris_calculate_catalog(mock_get_body, mock_ts, mock_earth, auth_client):
     """Testa o cálculo para um objeto do catálogo estelar."""
 

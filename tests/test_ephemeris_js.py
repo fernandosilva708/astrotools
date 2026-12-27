@@ -33,6 +33,8 @@ globalThis.t = (key) => {
         eph_moon_azimuth: "Azimute da Lua",
         eph_transit_time: "Culminação (hora local)",
         eph_transit_altitude: "Altitude máxima",
+        eph_airmass: "Masa de aire",
+        eph_transit_airmass: "Masa de aire (culminação)",
         eph_rise: "Nascer",
         eph_set: "Pôr",
         eph_no_ephemeris: "Não há efemérides",
@@ -469,6 +471,68 @@ def test_sucesso_com_naser_por_adiciona_duas_linhas(node, tmp_path):
     assert rise_row["children"][1]["text"] == "18:42"
     assert set_row["children"][0]["children"][0]["text"] == "Pôr"
     assert set_row["children"][1]["text"] == "07:15"
+
+
+def test_sucesso_com_masa_de_aire_adiciona_linha(node, tmp_path):
+    """Quando o servidor devolve airmass, a tabela ganha a linha 'Masa de aire'."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "m42",
+                    ra: "05h35m",
+                    dec: "-05°23'",
+                    alt: "45.0000°",
+                    az: "180.0000°",
+                    airmass: "1.41",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return __serialize(__nodes["results"].children[0]);
+            })()""",
+        },
+        tmp_path,
+    )
+    rows = result["children"][0]["children"]
+    assert len(rows) == 6
+    airmass_row = rows[-1]
+    assert airmass_row["children"][0]["children"][0]["text"] == "Masa de aire"
+    assert airmass_row["children"][1]["text"] == "1.41"
+
+
+def test_sucesso_com_masa_de_aire_na_culminacao(node, tmp_path):
+    """transit_airmass acrescenta a linha 'Masa de aire (culminação)' após a culminação."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "m42",
+                    ra: "05h35m",
+                    dec: "-05°23'",
+                    alt: "60.0000°",
+                    az: "180.0000°",
+                    transit_time: "23:14",
+                    transit_alt: "71.30°",
+                    transit_airmass: "1.05",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return __serialize(__nodes["results"].children[0]);
+            })()""",
+        },
+        tmp_path,
+    )
+    rows = result["children"][0]["children"]
+    assert len(rows) == 8
+    airmass_row = rows[-1]
+    assert airmass_row["children"][0]["children"][0]["text"] == "Masa de aire (culminação)"
+    assert airmass_row["children"][1]["text"] == "1.05"
 
 
 def test_resposta_nao_sucesso_mostra_alerta_sem_efemerides(node, tmp_path):

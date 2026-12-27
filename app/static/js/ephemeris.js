@@ -100,6 +100,12 @@
                 appendRow(tbody, t("obs_dec"), data.dec);
                 appendRow(tbody, t("eph_elevation"), data.alt);
                 appendRow(tbody, t("eph_azimuth"), data.az);
+                // Masa de aire: espessura óptica da atmosfera ao longo da
+                // linha de visão (1,00 na vertical; ~38 no horizonte).
+                // Omitida quando o alvo está abaixo do horizonte.
+                if (data.airmass) {
+                    appendRow(tbody, t("eph_airmass"), data.airmass);
+                }
                 // Estrelas fixas/DSOs não têm distância física: o servidor omite
                 // o campo e a linha fica de fora da tabela.
                 if (data.distance) {
@@ -116,6 +122,10 @@
                 if (data.transit_time) {
                     appendRow(tbody, t("eph_transit_time"), data.transit_time);
                     appendRow(tbody, t("eph_transit_altitude"), data.transit_alt);
+                    // Masa de aire no melhor instante (culminação).
+                    if (data.transit_airmass) {
+                        appendRow(tbody, t("eph_transit_airmass"), data.transit_airmass);
+                    }
                 }
                 // Nascer/pôr do alvo nas 24 h seguintes: cada linha só
                 // aparece quando o servidor devolveu o cruzamento (pode
