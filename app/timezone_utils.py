@@ -60,6 +60,21 @@ def format_local_datetime(value: datetime | None, tz: ZoneInfo, fmt: str = "%Y-%
     return local_value.strftime(fmt)
 
 
+def format_phase_when(moment: datetime | None, tz: ZoneInfo) -> str:
+    """Formata o instante de uma fase lunar como ``DD/MM HH:MM`` no fuso local.
+
+    Inclui o ano quando a fase cai num ano diferente do corrente (o calendário
+    lunar cobre ~29,5 dias e atravessa facilmente a fronteira de ano novo).
+    Partilhado pelo painel "Esta Noite" e pelo planeador de sessão.
+    """
+    local_value = to_local_time(moment, tz)
+    if local_value is None:
+        return "—"
+    if local_value.year != datetime.now(tz).year:
+        return local_value.strftime("%d/%m/%Y %H:%M")
+    return local_value.strftime("%d/%m %H:%M")
+
+
 def local_input_to_utc_naive(value: datetime, tz: ZoneInfo) -> datetime:
     """Interpreta uma data/hora de formulário no fuso local e converte para UTC ingénuo."""
     aware_local = value.replace(tzinfo=tz) if value.tzinfo is None else value.astimezone(tz)

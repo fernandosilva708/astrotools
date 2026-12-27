@@ -7,11 +7,11 @@ from flask_login import login_required
 from skyfield.api import Star, wgs84
 
 from app.catalog import CATALOG
-from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set
+from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set, next_moon_phases
 from app.ephemeris.service import EphemerisDataUnavailable, earth, planets, ts
 from app.ephemeris.sun import solar_dark_window
 from app.models import CelestialObject
-from app.timezone_utils import get_zoneinfo, to_local_time
+from app.timezone_utils import format_phase_when, get_zoneinfo, to_local_time
 from app.utils import LocationService
 
 planner_bp = Blueprint("planner", __name__)
@@ -160,12 +160,29 @@ def index():
         except Exception:
             logger.warning("Falha ao calcular a janela escura no planeador.", exc_info=True)
 
+    # Calendário lunar: próximas fases principais a partir do instante
+    # pesquisado (módulo partilhado app.ephemeris.moon, sem kernel DE440 —
+    # aparece mesmo quando o cartão da Lua é omitido). Degradação graciosa.
+    moon_calendar = None
+    try:
+        moon_calendar = [
+            {
+                "phase_name": p["phase_name"],
+                "phase_key": p["phase_key"],
+                "when": format_phase_when(p["moment"], local_tz),
+            }
+            for p in next_moon_phases(when_utc.replace(tzinfo=None))
+        ]
+    except Exception:
+        logger.warning("Falha ao calcular o calendário lunar no planeador.", exc_info=True)
+
     visible_objects.sort(key=lambda x: x["alt_deg"], reverse=True)
     when_local = to_local_time(when_utc, local_tz)
     return render_template(
         "planner/index.html",
         objects=visible_objects,
         moon_info=moon_info,
+        moon_calendar=moon_calendar,
         dark_window=dark_window,
         now=when_local.strftime("%Y-%m-%d %H:%M") if when_local else "—",
         is_search=search_dt is not None,

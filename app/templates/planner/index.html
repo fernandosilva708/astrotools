@@ -75,6 +75,22 @@
 </section>
 {% endif %}
 
+<!-- Calendário lunar: próximas fases principais a partir do instante
+     pesquisado, para planear sessões longe da lua cheia. Não depende do
+     kernel DE440, por isso aparece mesmo sem o cartão da Lua. -->
+{% if moon_calendar %}
+<section>
+    <article>
+        <small><strong data-i18n="dash_moon_calendar">Calendário lunar:</strong></small><br>
+        <small>
+            {% for phase in moon_calendar %}
+                · <span data-i18n="{{ phase.phase_key }}">{{ phase.phase_name }}</span> {{ phase.when }}
+            {% endfor %}
+        </small>
+    </article>
+</section>
+{% endif %}
+
 <!-- Janela escura astronómica a partir do instante pesquisado: sem escuridão
      não há observação de céu profundo, por isso partilha o destaque do cartão
      da Lua. Reutiliza as chaves do painel "Esta Noite" (dash_dark_*). -->

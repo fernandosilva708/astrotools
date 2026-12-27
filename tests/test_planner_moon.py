@@ -151,3 +151,109 @@ def test_planner_cartao_da_lua_omitido_sem_efemerides(
     resp = auth_client.get("/planner/")
     assert resp.status_code == 200
     assert 'data-i18n="planner_moon_title"' not in resp.data.decode("utf-8")
+
+
+# -- calendário lunar no planeador -----------------------------------------------
+
+
+@patch("app.planner.routes.next_moon_phases")
+@patch("app.planner.routes.moon_rise_set")
+@patch("app.planner.routes.moon_altaz")
+@patch("app.planner.routes.moon_phase_at")
+@patch("app.planner.routes.planets")
+@patch("app.planner.routes.ts")
+@patch("app.planner.routes.earth")
+@patch("app.utils.LocationService.get_current_location")
+def test_planner_mostra_calendario_lunar(
+    mock_location,
+    mock_earth,
+    mock_ts,
+    mock_planets,
+    mock_phase,
+    mock_altaz,
+    mock_rise,
+    mock_next,
+    auth_client,
+):
+    """O planeador lista as próximas fases principais com data/hora local."""
+    mock_location.return_value = _mock_location()
+    _mock_observer(mock_earth)
+    mock_phase.return_value = dict(_PHASE_FULL)
+    ma = MagicMock()
+    ma.degrees = 30.0
+    mock_altaz.return_value = (30.0, 180.0)
+    mock_rise.return_value = (None, None)
+    mock_next.return_value = [
+        {
+            "phase_name": "Lua Cheia",
+            "phase_key": "moon_phase_full",
+            "moment": datetime(2027, 1, 3, 23, 38),
+            "days_ahead": 1.6,
+        },
+        {
+            "phase_name": "Quarto Minguante",
+            "phase_key": "moon_phase_last_quarter",
+            "moment": datetime(2027, 1, 10, 11, 26),
+            "days_ahead": 8.6,
+        },
+    ]
+
+    resp = auth_client.get("/planner/")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'data-i18n="dash_moon_calendar"' in html
+    assert 'data-i18n="moon_phase_full"' in html
+    assert "Lua Cheia" in html
+    # Instantes formatados no fuso local; o ano é incluído por ser diferente
+    # do corrente (2027 vs 2026 no momento de execução dos testes).
+    assert "03/01/2027 23:38" in html
+    assert "10/01/2027 11:26" in html
+
+
+@patch("app.planner.routes.next_moon_phases")
+@patch("app.planner.routes.planets")
+@patch("app.planner.routes.ts")
+@patch("app.planner.routes.earth")
+@patch("app.utils.LocationService.get_current_location")
+def test_planner_calendario_lunar_sem_kernel(
+    mock_location, mock_earth, mock_ts, mock_planets, mock_next, auth_client
+):
+    """Sem kernel DE440 o calendário continua visível (não depende dele)."""
+    mock_location.return_value = _mock_location()
+    _mock_observer(mock_earth)
+    mock_earth.__add__.side_effect = EphemerisDataUnavailable("sem kernel")
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("sem kernel")
+    mock_next.return_value = [
+        {
+            "phase_name": "Lua Nova",
+            "phase_key": "moon_phase_new",
+            "moment": datetime(2027, 1, 9, 4, 2),
+            "days_ahead": 0.1,
+        }
+    ]
+
+    resp = auth_client.get("/planner/")
+    assert resp.status_code == 200
+    html = resp.get_data(as_text=True)
+    assert 'data-i18n="dash_moon_calendar"' in html
+    assert "Lua Nova" in html
+
+
+@patch("app.planner.routes.next_moon_phases", side_effect=RuntimeError("falha simulada"))
+@patch("app.planner.routes.planets")
+@patch("app.planner.routes.ts")
+@patch("app.planner.routes.earth")
+@patch("app.utils.LocationService.get_current_location")
+def test_planner_calendario_lunar_omitido_em_falha(
+    mock_location, mock_earth, mock_ts, mock_planets, mock_next, auth_client
+):
+    """Falha no calendário lunar não rebenta a página: bloco omitido."""
+    mock_location.return_value = _mock_location()
+    _mock_observer(mock_earth)
+    ma = MagicMock()
+    ma.degrees = -20.0
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("sem kernel")
+
+    resp = auth_client.get("/planner/")
+    assert resp.status_code == 200
+    assert 'data-i18n="dash_moon_calendar"' not in resp.get_data(as_text=True)

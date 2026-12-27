@@ -118,16 +118,12 @@ def _fmt_hm(time_obj, local_tz) -> str:
 def _fmt_phase_when(moment, local_tz) -> str:
     """Formata o instante de uma fase lunar como ``DD/MM HH:MM`` no fuso local.
 
-    Inclui o ano quando a fase cai num ano diferente do corrente (o calendário
-    lunar cobre ~29,5 dias e atravessa facilmente a fronteira de ano novo).
+    Delega na função partilhada ``format_phase_when`` (timezone_utils),
+    usada também pelo planeador de sessão.
     """
-    try:
-        aware = _to_local(moment, local_tz)
-    except (ValueError, OverflowError):
-        return "—"
-    if aware.year != datetime.now(local_tz).year:
-        return aware.strftime("%d/%m/%Y %H:%M")
-    return aware.strftime("%d/%m %H:%M")
+    from app.timezone_utils import format_phase_when
+
+    return format_phase_when(moment, local_tz)
 
 
 def _observer(lat: float, lon: float, elev_m: float = 0.0):
