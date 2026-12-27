@@ -359,3 +359,98 @@ def test_planner_chart_pesquisa_invalida_recorre_a_agora(
     now_utc = datetime.now(UTC)
     first_call = mock_ts.utc.call_args_list[0][0]
     assert (first_call[0], first_call[1]) == (now_utc.year, now_utc.month)
+
+
+# -- série da Lua no gráfico de altitude -----------------------------------------
+
+
+@patch("app.planner.routes.moon_altaz")
+@patch("app.planner.routes.planets")
+@patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_chart_inclui_serie_da_lua(
+    mock_ts, mock_earth, mock_location, mock_planets, mock_moon_altaz, auth_client
+):
+    """Com efemérides da Lua, o gráfico inclui ``moon_altitudes`` (13 pontos)."""
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_location.return_value = mock_loc
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 30.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    mock_planets.__getitem__.return_value = object()  # corpo "moon" qualquer
+    # Altitudes da Lua: primeira acima do horizonte, depois abaixo (clamp 0°).
+    mock_moon_altaz.side_effect = [(15.0, 100.0), (-5.0, 110.0)] + [(20.0, 120.0)] * 11
+
+    response = auth_client.get("/planner/chart/Polaris")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert len(data["moon_altitudes"]) == 13
+    assert data["moon_altitudes"][0] == 15.0
+    # Abaixo do horizonte fica em 0° (mesmo clamp da série do alvo).
+    assert data["moon_altitudes"][1] == 0.0
+
+
+@patch("app.planner.routes.planets")
+@patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_chart_sem_serie_da_lua_sem_kernel(
+    mock_ts, mock_earth, mock_location, mock_planets, auth_client
+):
+    """Sem kernel DE440 o gráfico é devolvido só com a série do alvo."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_location.return_value = mock_loc
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 30.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("sem kernel")
+
+    response = auth_client.get("/planner/chart/Polaris")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert len(data["altitudes"]) == 13
+    assert "moon_altitudes" not in data
+
+
+@patch("app.planner.routes.moon_altaz", side_effect=RuntimeError("falha simulada"))
+@patch("app.planner.routes.planets")
+@patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_chart_serie_da_lua_omitida_em_falha(
+    mock_ts, mock_earth, mock_location, mock_planets, mock_moon_altaz, auth_client
+):
+    """Falha no cálculo da Lua não rebenta o gráfico: série omitida."""
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_location.return_value = mock_loc
+
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 30.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+
+    mock_planets.__getitem__.return_value = object()
+
+    response = auth_client.get("/planner/chart/Polaris")
+    assert response.status_code == 200
+    data = response.get_json()
+    assert len(data["altitudes"]) == 13
+    assert "moon_altitudes" not in data

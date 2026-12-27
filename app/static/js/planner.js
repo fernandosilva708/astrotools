@@ -55,20 +55,35 @@
         const textColor = dark ? "#e7eaf0" : "#373a47";
         const gridColor = dark ? "rgba(231, 234, 240, 0.14)" : "rgba(55, 58, 71, 0.14)";
 
+        const datasets = [
+            {
+                label: t("planner_chart_altitude"),
+                data: data.altitudes,
+                borderColor: "#007bff",
+                backgroundColor: "rgba(0, 123, 255, 0.1)",
+                fill: true,
+                tension: 0.4,
+            },
+        ];
+        // Série opcional da Lua (o servidor só a inclui quando as efemérides
+        // da Lua estão disponíveis): mostra quando ela está acima do
+        // horizonte durante a janela do alvo.
+        if (Array.isArray(data.moon_altitudes)) {
+            datasets.push({
+                label: t("planner_chart_moon"),
+                data: data.moon_altitudes,
+                borderColor: "#f0ad4e",
+                backgroundColor: "rgba(240, 173, 78, 0.1)",
+                fill: false,
+                tension: 0.4,
+            });
+        }
+
         myChart = new Chart(ctx, {
             type: "line",
             data: {
                 labels: data.labels,
-                datasets: [
-                    {
-                        label: t("planner_chart_altitude"),
-                        data: data.altitudes,
-                        borderColor: "#007bff",
-                        backgroundColor: "rgba(0, 123, 255, 0.1)",
-                        fill: true,
-                        tension: 0.4,
-                    },
-                ],
+                datasets: datasets,
             },
             options: {
                 scales: {

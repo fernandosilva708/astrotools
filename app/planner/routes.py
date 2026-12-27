@@ -238,6 +238,15 @@ def get_chart_data(object_name):
 
     try:
         observer = earth + wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon)
+        # Série opcional da Lua: permite ver quando ela está acima do
+        # horizonte durante a janela do alvo (contaminação céu). Sem kernel
+        # DE440 ou em falha, o gráfico é devolvido apenas com o alvo.
+        moon = None
+        try:
+            moon = planets["moon"]
+        except EphemerisDataUnavailable:
+            moon = None
+        moon_altitudes = [] if moon is not None else None
         for i in range(13):
             future_time = start_time + timedelta(hours=i)
             t = ts.utc(
@@ -252,7 +261,18 @@ def get_chart_data(object_name):
             local_future = to_local_time(future_time, local_tz)
             labels.append(local_future.strftime("%H:%M") if local_future else "—")
             altitudes.append(round(max(0, alt.degrees), 1))
+
+            if moon is not None and moon_altitudes is not None:
+                try:
+                    moon_alt, _moon_az = moon_altaz(moon, observer, t)
+                    moon_altitudes.append(round(max(0.0, moon_alt), 1))
+                except Exception:
+                    logger.warning("Falha ao calcular a altitude da Lua no gráfico.", exc_info=True)
+                    moon_altitudes = None
     except EphemerisDataUnavailable as exc:
         return jsonify({"error": str(exc)}), 503
 
-    return {"labels": labels, "altitudes": altitudes, "object": object_name}
+    payload = {"labels": labels, "altitudes": altitudes, "object": object_name}
+    if moon_altitudes is not None:
+        payload["moon_altitudes"] = moon_altitudes
+    return payload
