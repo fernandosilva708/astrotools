@@ -4,11 +4,12 @@ import io
 import logging
 from datetime import UTC, datetime
 
-from flask import Blueprint, Response, abort, redirect, render_template, request, url_for
+from flask import Blueprint, Response, abort, jsonify, redirect, render_template, request, url_for
 from flask_login import current_user, login_required
 
 from app import db
 from app.models import GalleryImage, Observation
+from app.observations.stats import collect_observation_stats, format_exposure
 from app.timezone_utils import (
     get_user_timezone,
     local_input_to_utc_naive,
@@ -269,6 +270,31 @@ def edit(obs_id):
         prefill_ra=f"{obs.ra:.4f}" if obs.ra is not None else "",
         prefill_dec=f"{obs.dec:.4f}" if obs.dec is not None else "",
     )
+
+
+@observations_bp.route("/stats")
+@login_required
+def stats():
+    """Página de estatísticas do diário: totais e gráficos por mês/alvo.
+
+    Os cartões são pintados no servidor (funcionam sem JavaScript); os
+    gráficos são desenhados por ``observations_stats.js`` a partir de
+    ``/observations/stats.json``.
+    """
+    stats_data = collect_observation_stats(current_user.id, get_user_timezone(current_user))
+    return render_template(
+        "observations/stats.html",
+        stats=stats_data,
+        exposure_label=format_exposure(stats_data["total_exposure_seconds"]),
+    )
+
+
+@observations_bp.route("/stats.json")
+@login_required
+def stats_json():
+    """Dados das estatísticas em JSON, consumidos pelos gráficos da página."""
+    stats_data = collect_observation_stats(current_user.id, get_user_timezone(current_user))
+    return jsonify(stats_data)
 
 
 @observations_bp.route("/export.csv")
