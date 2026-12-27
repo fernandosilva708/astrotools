@@ -9,6 +9,7 @@ from skyfield.api import Star, wgs84
 from app.catalog import CATALOG
 from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set
 from app.ephemeris.service import EphemerisDataUnavailable, earth, planets, ts
+from app.ephemeris.sun import solar_dark_window
 from app.models import CelestialObject
 from app.timezone_utils import get_zoneinfo, to_local_time
 from app.utils import LocationService
@@ -144,12 +145,28 @@ def index():
         except Exception:
             logger.warning("Falha ao calcular as condições da Lua no planeador.", exc_info=True)
 
+    # Janela escura astronómica (Sol < −18°) a partir do instante pesquisado:
+    # partilhada com o painel "Esta Noite" (app.ephemeris.sun). Degradação
+    # graciosa — em falha de cálculo, o cartão fica omitido.
+    dark_window = None
+    if observer is not None:
+        try:
+            dark = solar_dark_window(observer, when_utc)
+            dark_window = {
+                "start": _fmt_hm(dark["start"], local_tz),
+                "end": _fmt_hm(dark["end"], local_tz),
+                "hours": dark["hours"],
+            }
+        except Exception:
+            logger.warning("Falha ao calcular a janela escura no planeador.", exc_info=True)
+
     visible_objects.sort(key=lambda x: x["alt_deg"], reverse=True)
     when_local = to_local_time(when_utc, local_tz)
     return render_template(
         "planner/index.html",
         objects=visible_objects,
         moon_info=moon_info,
+        dark_window=dark_window,
         now=when_local.strftime("%Y-%m-%d %H:%M") if when_local else "—",
         is_search=search_dt is not None,
         search_date=search_date,

@@ -75,6 +75,23 @@
 </section>
 {% endif %}
 
+<!-- Janela escura astronómica a partir do instante pesquisado: sem escuridão
+     não há observação de céu profundo, por isso partilha o destaque do cartão
+     da Lua. Reutiliza as chaves do painel "Esta Noite" (dash_dark_*). -->
+{% if dark_window %}
+<section>
+    <article>
+        <small><strong data-i18n="dash_dark_title">🌑 Escuridão astronómica (Sol &lt; −18°)</strong></small><br>
+        {% if dark_window.hours > 0 %}
+            <strong>{{ dark_window.start }} – {{ dark_window.end }}</strong>
+            ({{ dark_window.hours }} <span data-i18n="dash_dark_hours">horas</span>)
+        {% else %}
+            <span data-i18n="planner_dark_none">Não há janela escura astronómica nas próximas 24 horas.</span>
+        {% endif %}
+    </article>
+</section>
+{% endif %}
+
 <!-- Espaço para o Gráfico -->
 <dialog id="chartModal">
   <article class="table-card">

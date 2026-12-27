@@ -239,100 +239,22 @@ def test_fmt_hm_overflow_devolve_travessao():
 
 
 def test_crossings_falha_devolve_lista_vazia(app):
-    """Se ``find_discrete`` rebentar, ``_crossings`` degrada para vazio."""
+    """Se ``find_discrete`` rebentar, ``crossings`` degrada para vazio."""
     from unittest.mock import patch
 
     from app.ephemeris.service import ts
     from app.tonight.service import _crossings
 
-    with patch("app.tonight.service.find_discrete", side_effect=RuntimeError("falha")):
+    # ``_crossings`` é o alias de ``app.ephemeris.sun.crossings``; o patch
+    # aponta para o ``find_discrete`` usado dentro desse módulo.
+    with patch("app.ephemeris.sun.find_discrete", side_effect=RuntimeError("falha")):
         with app.app_context():
             t0 = ts.utc(2026, 12, 25, 0, 0)
             assert _crossings(lambda t: 1.0, t0, t0 + 1.0, 0.0) == []
 
 
-# -- _solar_dark_window -----------------------------------------------------------
-
-
-def test_solar_dark_window_sem_cruzamentos_devolve_zeros(app):
-    """Sol sempre acima do limiar: sem janela escura."""
-    from unittest.mock import patch
-
-    import app.tonight.service as tonight
-
-    with patch.object(tonight, "planets", {"sun": object()}):
-        with patch.object(tonight, "_altitude_of", return_value=10.0):
-            with app.app_context():
-                from datetime import UTC, datetime
-
-                dark = tonight._solar_dark_window(
-                    object(), datetime(2026, 12, 25, 12, 0, tzinfo=UTC), UTC
-                )
-    assert dark == {"start": None, "end": None, "hours": 0.0}
-
-
-def test_solar_dark_window_falha_altitude_nao_fatal(app):
-    """Se a altitude falhar no instante inicial, assume 'não escuro'."""
-    from unittest.mock import patch
-
-    import app.tonight.service as tonight
-
-    calls = {"n": 0}
-
-    def flaky_alt(t):
-        calls["n"] += 1
-        if calls["n"] == 1:
-            raise RuntimeError("falha de efemérides")
-        return -30.0
-
-    with patch.object(tonight, "planets", {"sun": object()}):
-        with patch.object(tonight, "_altitude_of", side_effect=flaky_alt):
-            with app.app_context():
-                from datetime import UTC, datetime
-
-                dark = tonight._solar_dark_window(
-                    object(), datetime(2026, 12, 25, 12, 0, tzinfo=UTC), UTC
-                )
-    assert dark["start"] is None or dark["hours"] >= 0.0  # não rebentou
-
-
-def test_solar_dark_window_ja_escuro_com_cruzamento_ascending(app):
-    """Já está escuro e o sol nasce dentro das 24 h: janela até esse nascer."""
-    from datetime import UTC, datetime
-    from unittest.mock import patch
-
-    import app.tonight.service as tonight
-    from app.ephemeris.service import ts
-
-    with patch.object(tonight, "planets", {"sun": object()}):
-        with patch.object(tonight, "_altitude_of", return_value=-25.0):
-            # find_discrete devolve um único cruzamento ascendente (o Sol nasce).
-            with patch.object(tonight, "find_discrete") as fd:
-                with app.app_context():
-                    fake_t = ts.utc(2026, 12, 26, 7, 0)
-                    fd.return_value = ([fake_t], [True])
-                    dark = tonight._solar_dark_window(
-                        object(), datetime(2026, 12, 25, 12, 0, tzinfo=UTC), UTC
-                    )
-    assert dark["hours"] > 0.0
-    assert dark["end"] is not None
-
-
-def test_solar_dark_window_sem_cruzamento_descendente_devolve_zeros(app):
-    """Não escuro e sem descida abaixo de −18° no período."""
-    from datetime import UTC, datetime
-    from unittest.mock import patch
-
-    import app.tonight.service as tonight
-
-    with patch.object(tonight, "planets", {"sun": object()}):
-        with patch.object(tonight, "_altitude_of", return_value=5.0):
-            with patch.object(tonight, "find_discrete", return_value=([], [])):
-                with app.app_context():
-                    dark = tonight._solar_dark_window(
-                        object(), datetime(2026, 12, 25, 12, 0, tzinfo=UTC), UTC
-                    )
-    assert dark == {"start": None, "end": None, "hours": 0.0}
+# Os testes da janela escura migraram para tests/test_ephemeris_sun.py, quando
+# ``_solar_dark_window`` passou a função partilhada ``app.ephemeris.sun``.
 
 
 # -- _moon_phase_name (ramos em falta) -------------------------------------------
@@ -765,7 +687,7 @@ def _patch_tonight_deps(monkeypatch, dark=None, targets=None, photographed=None)
     stack.append(
         patch.object(
             tonight,
-            "_solar_dark_window",
+            "solar_dark_window",
             return_value=dark or {"start": None, "end": None, "hours": 0.0},
         )
     )
@@ -920,26 +842,8 @@ def test_build_tonight_falha_ao_guardar_cache_nao_e_fatal(monkeypatch):
 # -- ramos remanescentes -----------------------------------------------------------
 
 
-def test_solar_dark_window_descida_e_nascer_posteriores(app):
-    """Não escuro no início, desce aos −18° e volta a nascer: janela completa."""
-    from datetime import UTC, datetime
-    from unittest.mock import patch
-
-    import app.tonight.service as tonight
-    from app.ephemeris.service import ts
-
-    with patch.object(tonight, "planets", {"sun": object()}):
-        with patch.object(tonight, "_altitude_of", return_value=5.0):
-            with patch.object(tonight, "find_discrete") as fd:
-                with app.app_context():
-                    t_down = ts.utc(2026, 12, 25, 20, 0)
-                    t_up = ts.utc(2026, 12, 26, 7, 30)
-                    fd.return_value = ([t_down, t_up], [False, True])
-                    dark = tonight._solar_dark_window(
-                        object(), datetime(2026, 12, 25, 12, 0, tzinfo=UTC), UTC
-                    )
-    assert dark["start"] is not None and dark["end"] is not None
-    assert dark["hours"] > 0.0
+# ``test_solar_dark_window_descida_e_nascer_posteriores`` migrado para
+# tests/test_ephemeris_sun.py (janela escura passou a módulo partilhado).
 
 
 def test_build_weather_summary_hora_com_texto_invalido():

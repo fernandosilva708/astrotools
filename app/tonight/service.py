@@ -16,7 +16,6 @@ from datetime import UTC, datetime, timedelta
 from typing import TypedDict
 
 from skyfield.api import wgs84
-from skyfield.searchlib import find_discrete
 
 from app.catalog import PLANET_TARGETS, classify_target, messier_entries
 from app.ephemeris.moon import (
@@ -32,6 +31,10 @@ from app.ephemeris.service import (
     planets,
     ts,
 )
+from app.ephemeris.sun import altitude_of as _altitude_of
+from app.ephemeris.sun import crossings as _crossings
+from app.ephemeris.sun import hours_between as _hours_between
+from app.ephemeris.sun import solar_dark_window
 from app.jobs import ExternalCacheService
 from app.utils import i18n_reason
 from app.weather.quality import (
@@ -111,91 +114,9 @@ def _fmt_hm(time_obj, local_tz) -> str:
         return "—"
 
 
-def _hours_between(t1, t2) -> float:
-    """Diferença em horas entre dois ``Time`` de Skyfield."""
-    return float(t2 - t1) * 24.0
-
-
 def _observer(lat: float, lon: float, elev_m: float = 0.0):
     """Cria o observador Skyfield para as coordenadas dadas."""
     return earth + wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev_m)
-
-
-def _altitude_of(body, observer, time_obj):
-    """Devolve a altitude (graus) de um corpo para o observador.
-
-    Aceita ``Time`` escalar (devolve ``float``/``np.float64``) ou vector de
-    ``Time`` (devolve ``ndarray``), como exige o ``find_discrete`` do
-    Skyfield — que avalia a função indicadora com vectores de instantes.
-    """
-    alt, _, _ = observer.at(time_obj).observe(body).apparent().altaz()
-    return alt.degrees
-
-
-def _crossings(alt_func, t_start, t_end, threshold: float, step_minutes: float = 2.0) -> list:
-    """Encontra os instantes em que ``alt_func`` cruza ``threshold`` no intervalo.
-
-    Usa ``find_discrete`` do Skyfield com uma função indicadora vectorizada
-    (True acima do limiar, False abaixo). ``alt_func`` deve aceitar escalares
-    e arrays de ``Time``. Devolve uma lista de pares ``(Time, is_up)``,
-    ordenada por instante, onde ``is_up`` indica cruzamento ascendente.
-    """
-
-    class _Indicator:
-        """Função indicadora vectorizada com o passo de amostragem exigido."""
-
-        def __init__(self) -> None:
-            self.step_days = step_minutes / 1440.0
-
-        def __call__(self, t):
-            return alt_func(t) > threshold
-
-    try:
-        times, which = find_discrete(t_start, t_end, _Indicator())
-    except Exception:
-        logger.warning("Falha ao procurar cruzamentos de %.1f°.", threshold, exc_info=True)
-        return []
-    return list(zip(list(times), [bool(w) for w in which], strict=True))
-
-
-def _solar_dark_window(observer, t_now: datetime, local_tz) -> dict:
-    """Calcula a janela escura (Sol < −18°) dentro das próximas 24 horas.
-
-    Devolve ``{"start", "end", "hours"}`` com ``Time`` de Skyfield ou ``None``
-    quando não há escuridão astronómica no período (verões de alta latitude).
-    """
-    t_now_aware = t_now if t_now.tzinfo else t_now.replace(tzinfo=UTC)
-    t_start = ts.utc(
-        t_now_aware.year, t_now_aware.month, t_now_aware.day, t_now_aware.hour, t_now_aware.minute
-    )
-    t_end = t_start + timedelta(hours=24)
-
-    def sun_alt(t):
-        return _altitude_of(planets["sun"], observer, t)
-
-    try:
-        currently_dark = sun_alt(t_start) < -18.0
-    except Exception:
-        currently_dark = False
-
-    crossings = _crossings(sun_alt, t_start, t_end, -18.0)
-    up_crossings = [t for t, up in crossings if up]
-    down_crossings = [t for t, up in crossings if not up]
-
-    if currently_dark:
-        start = t_start
-        end = up_crossings[0] if up_crossings else None
-    else:
-        if not down_crossings:
-            return {"start": None, "end": None, "hours": 0.0}
-        start = down_crossings[0]
-        later_ups = [t for t in up_crossings if t > start]
-        end = later_ups[0] if later_ups else None
-
-    hours = 0.0
-    if start is not None and end is not None:
-        hours = _hours_between(start, end)
-    return {"start": start, "end": end, "hours": round(hours, 2)}
 
 
 def _sun_events(observer, t_start, t_end) -> dict:
@@ -746,7 +667,9 @@ def build_tonight(
         t_start = ts.utc(now_utc.year, now_utc.month, now_utc.day, now_utc.hour, now_utc.minute)
         t_end = t_start + timedelta(hours=24)
 
-        dark = _solar_dark_window(observer, now_utc, tz)
+        # Janela escura partilhada com o planeador (app.ephemeris.sun); o fuso
+        # local já não é argumento — a formatação local faz-se na apresentação.
+        dark = solar_dark_window(observer, now_utc)
         sun_events = _sun_events(observer, t_start, t_end)
         window_start = dark["start"] if dark["start"] is not None else t_start
         window_end = dark["end"] if dark["end"] is not None else t_end
