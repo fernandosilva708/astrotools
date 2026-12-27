@@ -33,6 +33,8 @@ globalThis.t = (key) => {
         eph_moon_azimuth: "Azimute da Lua",
         eph_transit_time: "Culminação (hora local)",
         eph_transit_altitude: "Altitude máxima",
+        eph_rise: "Nascer",
+        eph_set: "Pôr",
         eph_no_ephemeris: "Não há efemérides",
         eph_update_error: "Erro ao atualizar efemérides.",
         eph_invalid_date: "Formato de data inválido. Use AAAA-MM-DD.",
@@ -433,6 +435,40 @@ def test_sucesso_com_culminacao_adiciona_duas_linhas(node, tmp_path):
     assert transit_time_row["children"][1]["text"] == "23:14"
     assert transit_alt_row["children"][0]["children"][0]["text"] == "Altitude máxima"
     assert transit_alt_row["children"][1]["text"] == "71.30°"
+
+
+def test_sucesso_com_naser_por_adiciona_duas_linhas(node, tmp_path):
+    """Quando o servidor devolve rise/set, a tabela ganha as linhas do horizonte."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "m42",
+                    ra: "05h35m",
+                    dec: "-05°23'",
+                    alt: "12.0000°",
+                    az: "95.0000°",
+                    rise: "18:42",
+                    set: "07:15",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return __serialize(__nodes["results"].children[0]);
+            })()""",
+        },
+        tmp_path,
+    )
+    rows = result["children"][0]["children"]
+    assert len(rows) == 7
+    # As duas últimas linhas são o nascer e o pôr do alvo.
+    rise_row, set_row = rows[-2], rows[-1]
+    assert rise_row["children"][0]["children"][0]["text"] == "Nascer"
+    assert rise_row["children"][1]["text"] == "18:42"
+    assert set_row["children"][0]["children"][0]["text"] == "Pôr"
+    assert set_row["children"][1]["text"] == "07:15"
 
 
 def test_resposta_nao_sucesso_mostra_alerta_sem_efemerides(node, tmp_path):

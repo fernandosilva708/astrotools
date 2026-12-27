@@ -703,3 +703,82 @@ def test_ephemeris_calculate_sem_culminacao_omite_campos(
     data = resp.get_json()
     assert "transit_time" not in data
     assert "transit_alt" not in data
+
+
+# -- nascer/pôr do alvo nos resultados do /calculate ------------------------------
+
+
+@patch("app.ephemeris.routes.find_rise_set")
+@patch("app.ephemeris.routes.find_transit", return_value=(None, None))
+@patch("app.ephemeris.routes.planets")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_inclui_naser_por(
+    mock_earth, mock_ts, mock_get_body, mock_planets, mock_transit, mock_rise_set, auth_client
+):
+    """Quando há cruzamentos, o payload inclui rise/set no fuso local."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_get_body.return_value = (MagicMock(), "star")
+    mock_ts.utc.return_value = MagicMock()
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("kernel em falta")
+    # 2026-01-15 08:05 e 16:40 UTC → Lisboa (UTC+0 no inverno) → "08:05"/"16:40".
+    mock_rise_set.return_value = (
+        datetime(2026, 1, 15, 8, 5, tzinfo=UTC),
+        datetime(2026, 1, 15, 16, 40, tzinfo=UTC),
+    )
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 45.0
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=1.5))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "m42"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["rise"] == "08:05"
+    assert data["set"] == "16:40"
+    mock_rise_set.assert_called_once()
+
+
+@patch("app.ephemeris.routes.find_rise_set", return_value=(None, None))
+@patch("app.ephemeris.routes.find_transit", return_value=(None, None))
+@patch("app.ephemeris.routes.planets")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_sem_cruzamentos_omite_naser_por(
+    mock_earth, mock_ts, mock_get_body, mock_planets, mock_transit, mock_rise_set, auth_client
+):
+    """Corpo circumpolar (sem cruzamentos): os campos rise/set são omitidos."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_get_body.return_value = (MagicMock(), "star")
+    mock_ts.utc.return_value = MagicMock()
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("kernel em falta")
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 45.0
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=1.5))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "m42"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert "rise" not in data
+    assert "set" not in data

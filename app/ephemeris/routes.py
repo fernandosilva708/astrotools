@@ -25,7 +25,7 @@ from app.ephemeris.service import (
     update_de440_kernel,
     update_mpc_data,
 )
-from app.ephemeris.transit import find_transit
+from app.ephemeris.visibility import find_rise_set, find_transit
 from app.timezone_utils import format_hm_local, get_user_timezone
 from app.utils import LocationService
 
@@ -175,12 +175,19 @@ def calculate():
         # ou em falha de cálculo, ``find_transit`` devolve ``(None, None)`` e
         # o cliente omitte as linhas.
         if observer is not None:
+            user_tz = get_user_timezone(current_user)
             transit_time, transit_alt = find_transit(observer, body, t)
             if transit_time is not None:
-                payload["transit_time"] = format_hm_local(
-                    transit_time, get_user_timezone(current_user)
-                )
+                payload["transit_time"] = format_hm_local(transit_time, user_tz)
                 payload["transit_alt"] = f"{transit_alt:.2f}°"
+            # Nascer/pôr do alvo nas 24 h seguintes: a janela em que é
+            # observável. Cada extremidade pode faltar (ex.: corpo
+            # circumpolar sempre acima do horizonte) e é omitida.
+            rise_time, set_time = find_rise_set(observer, body, t)
+            if rise_time is not None:
+                payload["rise"] = format_hm_local(rise_time, user_tz)
+            if set_time is not None:
+                payload["set"] = format_hm_local(set_time, user_tz)
 
         # Posição da Lua no mesmo instantâneo (avaliação de contaminação do
         # céu): degradação graciosa — sem kernel DE440 ou em falha de cálculo,

@@ -117,6 +117,15 @@
                     appendRow(tbody, t("eph_transit_time"), data.transit_time);
                     appendRow(tbody, t("eph_transit_altitude"), data.transit_alt);
                 }
+                // Nascer/pôr do alvo nas 24 h seguintes: cada linha só
+                // aparece quando o servidor devolveu o cruzamento (pode
+                // faltar um para corpos circumpolares).
+                if (data.rise) {
+                    appendRow(tbody, t("eph_rise"), data.rise);
+                }
+                if (data.set) {
+                    appendRow(tbody, t("eph_set"), data.set);
+                }
                 table.appendChild(tbody);
                 resultsDiv.replaceChildren(table);
             } else if (data.error_key && typeof t === "function") {
