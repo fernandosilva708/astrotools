@@ -148,6 +148,41 @@ def moon_altaz(moon, observer, moment) -> tuple[float, float]:
     return float(alt.degrees), float(az.degrees)
 
 
+def moon_altaz_at(
+    moment: datetime, latitude: float, longitude: float, elevation_m: float = 0.0
+) -> tuple[float, float] | None:
+    """Altitude e azimute da Lua para um instantâneo UTC naive e localização.
+
+    Partilhado pelos detalhes do diário e da galeria (avaliação de
+    contaminação céu pela Lua no instante observado/captado). Exige o
+    kernel DE440: se estiver indisponível ou o cálculo falhar, devolve
+    ``None`` para o chamador omitir as linhas sem rebentar a página
+    (degradação graciosa). O import de ``app.ephemeris.service`` é lazy
+    para este módulo continuar independente do carregamento do kernel.
+    """
+    try:
+        from skyfield.api import wgs84
+
+        from app.ephemeris import service
+
+        observer = service.earth + wgs84.latlon(
+            latitude_degrees=latitude,
+            longitude_degrees=longitude,
+            elevation_m=elevation_m,
+        )
+        t = service.ts.utc(
+            moment.year,
+            moment.month,
+            moment.day,
+            moment.hour,
+            moment.minute,
+        )
+        return moon_altaz(service.planets["moon"], observer, t)
+    except Exception:
+        logger.debug("Posição da Lua indisponível (sem kernel DE440 ou falha de cálculo).")
+        return None
+
+
 def moon_rise_set(moon, observer, t_start, t_end) -> tuple:
     """Primeiro nascer e pôr da Lua na janela ``[t_start, t_end]`` (``Time``).
 

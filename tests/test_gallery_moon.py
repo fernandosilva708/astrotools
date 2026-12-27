@@ -96,6 +96,39 @@ def test_moon_phase_at_accepts_naive_utc():
     assert info["phase_key"] == "moon_phase_new"
 
 
+# -- posição da Lua (altitude/azimute) nos detalhes da galeria -------------------
+
+
+@patch("app.gallery.routes.moon_altaz_at", return_value=(35.5, 210.25))
+def test_gallery_details_show_moon_position(mock_altaz_at, client, app):
+    """Com posição da Lua disponível, os detalhes mostram altitude/azimute."""
+    moment = _jd_to_naive_utc(NEW_MOON_EPOCH_JD)
+    img_id = _make_image(app, "gal_pos", moment)
+    client.post("/auth/login", data={"username": "gal_pos", "password": "pass123"})
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode("utf-8")
+    # Reutiliza as chaves i18n dos detalhes do diário (mesmo padrão).
+    assert 'data-i18n="eph_moon_altitude"' in body
+    assert "35.5" in body
+    assert "210.2" in body
+    # 35.5° > 0° → "Visível" (planner_visible).
+    assert 'data-i18n="planner_visible"' in body
+
+
+@patch("app.gallery.routes.moon_altaz_at", return_value=None)
+def test_gallery_details_sem_kernel_omite_posicao_da_lua(mock_altaz_at, client, app):
+    """Sem kernel DE440 a fase continua visível, mas a posição é omitida."""
+    moment = _jd_to_naive_utc(NEW_MOON_EPOCH_JD)
+    img_id = _make_image(app, "gal_nokernel", moment)
+    client.post("/auth/login", data={"username": "gal_nokernel", "password": "pass123"})
+    resp = client.get(f"/gallery/details/{img_id}")
+    assert resp.status_code == 200
+    body = resp.data.decode("utf-8")
+    assert 'data-i18n="obs_detail_moon_title"' in body
+    assert 'data-i18n="eph_moon_altitude"' not in body
+
+
 # -- condições meteorológicas no instante da captura ------------------------------
 
 

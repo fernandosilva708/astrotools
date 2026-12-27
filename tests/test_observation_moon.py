@@ -2,7 +2,7 @@
 """Testes do módulo lunar partilhado e da fase da Lua nos detalhes do diário."""
 
 from datetime import datetime, timedelta
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -11,6 +11,7 @@ from app.ephemeris.moon import (
     NEW_MOON_EPOCH_JD,
     SYNODIC_MONTH_DAYS,
     moon_age_days,
+    moon_altaz_at,
     moon_illumination,
     moon_phase_at,
     moon_phase_key,
@@ -140,6 +141,100 @@ def test_details_page_with_recent_observation(client, app):
     resp = client.get(f"/observations/details/{obs_id}")
     assert resp.status_code == 200
     assert b"obs_detail_moon_title" in resp.data
+
+
+# -- posição da Lua (altitude/azimute) nos detalhes do diário --------------------
+
+
+@patch("app.ephemeris.service.planets")
+@patch("app.ephemeris.service.ts")
+@patch("app.ephemeris.service.earth")
+def test_moon_altaz_at_devolve_posicao(mock_earth, mock_ts, mock_planets):
+    """Com recursos Skyfield simulados, devolve (altitude, azimute) em graus."""
+    mock_planets.__getitem__.return_value = MagicMock()  # planets["moon"]
+    mock_ts.utc.return_value = MagicMock()
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 35.5
+    mock_az = MagicMock()
+    mock_az.degrees = 210.25
+    mock_apparent.altaz.return_value = (mock_alt, mock_az, MagicMock())
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+
+    result = moon_altaz_at(datetime(2026, 12, 27, 23, 0), 38.7223, -9.1393, 45.0)
+    assert result == (35.5, 210.25)
+
+
+@patch("app.ephemeris.service.planets")
+def test_moon_altaz_at_sem_kernel_devolve_none(mock_planets):
+    """Sem kernel DE440 (ou em falha), devolve None para degradação graciosa."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("kernel em falta")
+    assert moon_altaz_at(datetime(2026, 12, 27, 23, 0), 38.7223, -9.1393) is None
+
+
+@patch("app.observations.routes.moon_altaz_at", return_value=(35.5, 210.25))
+def test_details_page_shows_moon_position(mock_altaz_at, client, app):
+    """Com posição da Lua disponível, os detalhes mostram altitude/azimute."""
+    with app.app_context():
+        user = User(username="moon_pos", email="moon_pos@example.com")
+        user.set_password("pass123")
+        db.session.add(user)
+        db.session.flush()
+        obs = Observation(target="M31", observed_at=utc_now_naive(), user_id=user.id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+    client.post("/auth/login", data={"username": "moon_pos", "password": "pass123"})
+    resp = client.get(f"/observations/details/{obs_id}")
+    assert resp.status_code == 200
+    assert b"eph_moon_altitude" in resp.data
+    assert b"35.5" in resp.data
+    assert b"210.2" in resp.data
+    # 35.5° > 0° → "Visível" (planner_visible).
+    assert b"planner_visible" in resp.data
+
+
+@patch("app.observations.routes.moon_altaz_at", return_value=(-12.0, 80.0))
+def test_details_page_moon_below_horizon(mock_altaz_at, client, app):
+    """Lua abaixo do horizonte: mostra 'Abaixo do Horizonte' (planner_hidden)."""
+    with app.app_context():
+        user = User(username="moon_neg", email="moon_neg@example.com")
+        user.set_password("pass123")
+        db.session.add(user)
+        db.session.flush()
+        obs = Observation(target="M42", observed_at=utc_now_naive(), user_id=user.id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+    client.post("/auth/login", data={"username": "moon_neg", "password": "pass123"})
+    resp = client.get(f"/observations/details/{obs_id}")
+    assert resp.status_code == 200
+    assert b"planner_hidden" in resp.data
+
+
+@patch("app.observations.routes.moon_altaz_at", return_value=None)
+def test_details_page_sem_kernel_omite_posicao_da_lua(mock_altaz_at, client, app):
+    """Sem kernel DE440 a fase continua visível, mas a posição é omitida."""
+    with app.app_context():
+        user = User(username="moon_nokernel", email="moon_nokernel@example.com")
+        user.set_password("pass123")
+        db.session.add(user)
+        db.session.flush()
+        obs = Observation(target="M45", observed_at=utc_now_naive(), user_id=user.id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+    client.post("/auth/login", data={"username": "moon_nokernel", "password": "pass123"})
+    resp = client.get(f"/observations/details/{obs_id}")
+    assert resp.status_code == 200
+    # A fase (sem kernel) continua visível...
+    assert b"obs_detail_moon_title" in resp.data
+    # ...mas a linha de posição da Lua fica de fora.
+    assert b"eph_moon_altitude" not in resp.data
 
 
 # -- calendário lunar (próximas fases principais) --------------------------------

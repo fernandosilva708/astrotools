@@ -8,7 +8,7 @@ from flask import Blueprint, Response, abort, jsonify, redirect, render_template
 from flask_login import current_user, login_required
 
 from app import db
-from app.ephemeris.moon import moon_phase_at
+from app.ephemeris.moon import moon_altaz_at, moon_phase_at
 from app.models import GalleryImage, Observation
 from app.observations.stats import collect_observation_stats
 from app.timezone_utils import (
@@ -110,6 +110,21 @@ def details(obs_id):
     if obs.observed_at is not None:
         try:
             moon_info = moon_phase_at(obs.observed_at)
+            # Altitude/azimute da Lua nesse instante (kernel DE440): avalia se
+            # a Lua estava acima do horizonte durante a observação. Degradação
+            # graciosa: sem kernel, os campos de posição são omitidos (a fase
+            # continua visível, pois não depende do kernel).
+            loc = LocationService.get_current_location()
+            pos = moon_altaz_at(
+                obs.observed_at,
+                float(loc.latitude),
+                float(loc.longitude),
+                float(loc.elevation or 0.0),
+            )
+            if pos is not None:
+                moon_info["altitude"] = f"{pos[0]:.1f}°"
+                moon_info["azimuth"] = f"{pos[1]:.1f}°"
+                moon_info["up"] = pos[0] > 0
         except Exception:
             logger.warning("Falha ao calcular a fase da Lua da observação.", exc_info=True)
     # Condições meteorológicas no instante da observação (dados históricos

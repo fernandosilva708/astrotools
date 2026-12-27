@@ -26,7 +26,7 @@ from werkzeug.utils import secure_filename
 from app import db, get_runtime_config
 from app.astrometry.solver import schedule_auto_solve
 from app.decorators import admin_required
-from app.ephemeris.moon import moon_phase_at
+from app.ephemeris.moon import moon_altaz_at, moon_phase_at
 from app.gallery.ingest import (
     extract_image_metadata,
     ingest_seestar_folder,
@@ -773,6 +773,21 @@ def details(image_id):
     if image.captured_at is not None:
         try:
             moon_info = moon_phase_at(image.captured_at)
+            # Altitude/azimute da Lua no instante da captura (kernel DE440):
+            # avalia se a Lua estava acima do horizonte durante a sessão.
+            # Degradação graciosa: sem kernel, os campos de posição são
+            # omitidos (a fase continua visível, não depende do kernel).
+            loc = LocationService.get_current_location()
+            pos = moon_altaz_at(
+                image.captured_at,
+                float(loc.latitude),
+                float(loc.longitude),
+                float(loc.elevation or 0.0),
+            )
+            if pos is not None:
+                moon_info["altitude"] = f"{pos[0]:.1f}°"
+                moon_info["azimuth"] = f"{pos[1]:.1f}°"
+                moon_info["up"] = pos[0] > 0
         except Exception:
             logger.warning("Falha ao calcular a fase da Lua da captura.", exc_info=True)
         # Condições meteorológicas históricas no instante da captura (mesmo

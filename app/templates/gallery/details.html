@@ -55,6 +55,23 @@
                                 {{ moon_info.age_days }}
                                 <span data-i18n="obs_moon_days_unit">dias</span>
                             </small>
+                            {% if moon_info.altitude %}
+                            {# Posição da Lua no instante da captura (kernel DE440);
+                               omitida graciosamente quando o kernel não está
+                               disponível. Mesmas chaves dos detalhes do diário. #}
+                            <br>
+                            <small>
+                                <span data-i18n="eph_moon_altitude">Altitude da Lua</span>:
+                                {{ moon_info.altitude }} ·
+                                <span data-i18n="eph_moon_azimuth">Azimute da Lua</span>:
+                                {{ moon_info.azimuth }} ·
+                                {% if moon_info.up %}
+                                <ins data-i18n="planner_visible">Visível</ins>
+                                {% else %}
+                                <del data-i18n="planner_hidden">Abaixo do Horizonte</del>
+                                {% endif %}
+                            </small>
+                            {% endif %}
                         </li>
                     {% endif %}
                     {% if weather_info %}
