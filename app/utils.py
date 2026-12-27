@@ -184,6 +184,25 @@ def get_gallery_upload_dir() -> Path:
     return path
 
 
+def format_exposure(total_seconds: float | None) -> str:
+    """Formata o tempo de exposição total (segundos) de forma neutra em idioma.
+
+    Devolve um traço quando não há registo de exposição; acima de uma hora
+    omite os segundos para manter os cartões legíveis em ecrãs pequenos.
+    Consumido pelas páginas de estatísticas do diário e da galeria.
+    """
+    if not total_seconds or total_seconds <= 0:
+        return "—"
+    total = int(round(total_seconds))
+    hours, remainder = divmod(total, 3600)
+    minutes, seconds = divmod(remainder, 60)
+    if hours:
+        return f"{hours}h {minutes:02d}m"
+    if minutes:
+        return f"{minutes}m {seconds:02d}s"
+    return f"{seconds}s"
+
+
 def get_min_free_gb() -> float:
     """Mínimo de espaço livre em disco exigido antes de importar/copiar (I4)."""
     if has_app_context():

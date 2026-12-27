@@ -8,6 +8,7 @@
     <div class="grid">
         <h1 data-i18n="gallery_title_page">Galeria</h1>
         <div class="text-right">
+            <a href="{{ url_for('gallery.stats') }}" role="button" class="secondary outline" data-i18n="gallery_stats_btn">Estatísticas</a>
             {% if current_user.is_admin %}
             <a href="{{ url_for('gallery.consistency') }}" role="button" class="secondary outline" data-i18n="gallery_consistency_link">Consistência</a>
             {% endif %}

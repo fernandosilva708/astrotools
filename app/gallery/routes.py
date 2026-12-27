@@ -9,6 +9,7 @@ from flask import (
     abort,
     current_app,
     flash,
+    jsonify,
     redirect,
     render_template,
     request,
@@ -28,10 +29,17 @@ from app.gallery.ingest import (
     unique_destination_path,
 )
 from app.gallery.register import check_gallery_consistency, register_existing_images
+from app.gallery.stats import collect_gallery_stats
 from app.gallery.thumbs import ensure_thumbnail, thumbnail_path_for
 from app.jobs import BackgroundJobService
 from app.models import GalleryImage, Observation, PlateSolveAttempt
-from app.utils import flash_i18n, get_gallery_upload_dir, validate_directory_setting
+from app.timezone_utils import get_user_timezone
+from app.utils import (
+    flash_i18n,
+    format_exposure,
+    get_gallery_upload_dir,
+    validate_directory_setting,
+)
 
 ALLOWED_EXTENSIONS = {".jpg", ".jpeg", ".png", ".tif", ".tiff", ".fits", ".fit", ".gif", ".webp"}
 
@@ -415,6 +423,31 @@ def index():
         observations=observations,
         ingest_status=get_ingest_status(),
     )
+
+
+@gallery_bp.route("/stats")
+@login_required
+def stats():
+    """Página de estatísticas da galeria: totais e gráficos por mês/alvo.
+
+    Os cartões são pintados no servidor (funcionam sem JavaScript); os
+    gráficos são desenhados por ``gallery_stats.js`` a partir de
+    ``/gallery/stats.json``.
+    """
+    stats_data = collect_gallery_stats(current_user.id, get_user_timezone(current_user))
+    return render_template(
+        "gallery/stats.html",
+        stats=stats_data,
+        exposure_label=format_exposure(stats_data["total_exposure_seconds"]),
+    )
+
+
+@gallery_bp.route("/stats.json")
+@login_required
+def stats_json():
+    """Dados das estatísticas da galeria em JSON, consumidos pelos gráficos."""
+    stats_data = collect_gallery_stats(current_user.id, get_user_timezone(current_user))
+    return jsonify(stats_data)
 
 
 @gallery_bp.route("/consistency")

@@ -3,7 +3,7 @@
 
 Os totais são calculados com consultas agregadas (SQLite), o que mantém o
 custo baixo num Raspberry Pi mesmo com diários longos: apenas a coluna
-``observed_at`` é carregada para a agrupación mensal em Python, convertida
+``observed_at`` é carregada para a agrupamento mensal em Python, convertida
 para o fuso local do utilizador antes de agrupar por ano/mês.
 """
 
@@ -21,24 +21,6 @@ from app.timezone_utils import to_local_time
 MONTHLY_MONTHS = 12
 # Número de alvos no gráfico "alvos mais observados".
 TOP_TARGETS_LIMIT = 10
-
-
-def format_exposure(total_seconds: float | None) -> str:
-    """Formata o tempo de exposição total (segundos) de forma neutra em idioma.
-
-    Devolve um traço quando não há registo de exposição; acima de uma hora
-    omite os segundos para manter os cartões legíveis em ecrãs pequenos.
-    """
-    if not total_seconds or total_seconds <= 0:
-        return "—"
-    total = int(round(total_seconds))
-    hours, remainder = divmod(total, 3600)
-    minutes, seconds = divmod(remainder, 60)
-    if hours:
-        return f"{hours}h {minutes:02d}m"
-    if minutes:
-        return f"{minutes}m {seconds:02d}s"
-    return f"{seconds}s"
 
 
 def collect_observation_stats(user_id: int, tz: ZoneInfo) -> dict:

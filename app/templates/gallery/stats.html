@@ -1,0 +1,70 @@
+<!-- SPDX-License-Identifier: GPL-2.0-only -->
+{% extends 'base.html' %}
+{% block title_key %}page_title_gallery_stats{% endblock %}
+{% block title %}Estatísticas da Galeria — AstroTools{% endblock %}
+
+{% block content %}
+<nav aria-label="Trilho de navegação" data-i18n-aria-label="nav_aria_breadcrumb">
+  <ul>
+    <li><a href="{{ url_for('gallery.index') }}" data-i18n="gallery_title_page">Galeria</a></li>
+    <li data-i18n="gallery_stats_btn">Estatísticas</li>
+  </ul>
+</nav>
+
+<section>
+    <h1 data-i18n="gallery_stats_btn">Estatísticas</h1>
+    {# Cartões de totais pintados no servidor: funcionam mesmo sem JavaScript #}
+    <div class="grid grid-fit-220">
+        <article>
+            <h5 data-i18n="stats_total_images">Imagens</h5>
+            <div class="stat-value">{{ stats.total_images }}</div>
+        </article>
+        <article>
+            <h5 data-i18n="stats_solved">Resolvidas</h5>
+            <div class="stat-value">{{ stats.plate_solved }}</div>
+            <small>
+                <span data-i18n="stats_pct_label">Percentagem do total:</span> {{ stats.solved_pct }}%
+            </small>
+        </article>
+        <article>
+            <h5 data-i18n="stats_total_exposure">Tempo de Exposição Total</h5>
+            <div class="stat-value">{{ exposure_label }}</div>
+        </article>
+        <article>
+            <h5 data-i18n="stats_backed_up">Com Backup</h5>
+            <div class="stat-value">{{ stats.backed_up }}</div>
+            <small>
+                <span data-i18n="stats_without_backup_label">Sem backup:</span> {{ stats.total_images - stats.backed_up }}
+            </small>
+        </article>
+    </div>
+</section>
+
+{# Mensagem sem dados: visível por defeito; gallery_stats.js decide se
+   mantém os gráficos quando há imagens registadas. #}
+<p id="statsNoData" data-i18n="stats_no_images">Ainda não existem imagens na galeria.</p>
+
+<section id="statsCharts" hidden>
+    <div class="grid grid-2col">
+        <article>
+            <h2 data-i18n="stats_gallery_monthly_title">Capturas por Mês (últimos 12 meses)</h2>
+            <div class="chart-wrap">
+                <canvas id="monthlyChart" role="img"
+                        aria-label="Gráfico de barras das capturas por mês"
+                        data-i18n-aria-label="stats_gallery_monthly_aria"></canvas>
+            </div>
+        </article>
+        <article>
+            <h2 data-i18n="stats_gallery_targets_title">Alvos Mais Capturados</h2>
+            <div class="chart-wrap">
+                <canvas id="topTargetsChart" role="img"
+                        aria-label="Gráfico de barras dos alvos mais capturados"
+                        data-i18n-aria-label="stats_gallery_targets_aria"></canvas>
+            </div>
+        </article>
+    </div>
+</section>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script src="{{ url_for('static', filename='js/gallery_stats.js') }}"></script>
+{% endblock %}

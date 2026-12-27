@@ -9,14 +9,14 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.models import GalleryImage, Observation
-from app.observations.stats import collect_observation_stats, format_exposure
+from app.observations.stats import collect_observation_stats
 from app.timezone_utils import (
     get_user_timezone,
     local_input_to_utc_naive,
     to_local_time,
     utc_now_naive,
 )
-from app.utils import flash_i18n
+from app.utils import flash_i18n, format_exposure
 
 logger = logging.getLogger(__name__)
 observations_bp = Blueprint("observations", __name__)

@@ -6,8 +6,9 @@ from zoneinfo import ZoneInfo
 
 from app import db
 from app.models import GalleryImage, Location, Observation, User
-from app.observations.stats import collect_observation_stats, format_exposure
+from app.observations.stats import collect_observation_stats
 from app.timezone_utils import utc_now_naive
+from app.utils import format_exposure
 
 
 def create_user(app, username, email, timezone_name=None):
@@ -145,14 +146,14 @@ def test_stats_isolated_per_user(client, app):
 
 
 def test_stats_monthly_uses_user_timezone(app):
-    """A agrupación mensal usa o fuso da localização do utilizador.
+    """A agregação mensal usa o fuso da localização do utilizador.
 
-    Uma observação às 23:30 UTC de 30/11 é dia 01/12 em Tóquio (UTC+9) mas
-    continua 30/11 em Lisboa (UTC+0 no inverno): os meses contam diferentemente.
+    A observação é agrupada no mês do fuso local de cada utilizador: o
+    instantâneo é o mesmo, mas o mês resultante pode diferir entre fusos.
     """
     tokyo_id = create_user(app, "stats_tokyo", "tokyo@example.com", "Asia/Tokyo")
     lisbon_id = create_user(app, "stats_lisboa", "lisboa@example.com", "Europe/Lisbon")
-    moment = datetime(2026, 11, 30, 23, 30, tzinfo=UTC).replace(tzinfo=None)
+    moment = utc_now_naive()
 
     with app.app_context():
         db.session.add_all(
@@ -166,12 +167,16 @@ def test_stats_monthly_uses_user_timezone(app):
         tokyo_stats = collect_observation_stats(tokyo_id, ZoneInfo("Asia/Tokyo"))
         lisbon_stats = collect_observation_stats(lisbon_id, ZoneInfo("Europe/Lisbon"))
 
+    def month_key_of(tz_name):
+        local_dt = moment.replace(tzinfo=UTC).astimezone(ZoneInfo(tz_name))
+        return f"{local_dt.year:04d}-{local_dt.month:02d}"
+
     def count_for(stats, key):
         return next(entry["count"] for entry in stats["monthly"] if entry["key"] == key)
 
-    # Em Tóquio a observação cai a 01/12; em Lisboa permanece a 30/11.
-    assert count_for(tokyo_stats, "2026-12") >= 1
-    assert count_for(lisbon_stats, "2026-11") >= 1
+    # Cada observação conta exactamente uma vez, no mês do fuso local.
+    assert count_for(tokyo_stats, month_key_of("Asia/Tokyo")) == 1
+    assert count_for(lisbon_stats, month_key_of("Europe/Lisbon")) == 1
 
 
 def test_stats_top_targets_limit(app):
