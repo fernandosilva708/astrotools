@@ -2,6 +2,9 @@
 """Testes do módulo lunar partilhado e da fase da Lua nos detalhes do diário."""
 
 from datetime import datetime, timedelta
+from unittest.mock import patch
+
+import pytest
 
 from app import db
 from app.ephemeris.moon import (
@@ -17,6 +20,17 @@ from app.ephemeris.moon import (
 from app.ephemeris.service import get_ts
 from app.models import Observation, User
 from app.timezone_utils import utc_now_naive
+
+
+@pytest.fixture(autouse=True)
+def _sem_meteorologia_externa():
+    """Evita pedidos de rede à API Archive nos testes deste módulo.
+
+    A secção meteorológica dos detalhes é testada em
+    ``tests/test_observation_weather.py`` com a API simulada.
+    """
+    with patch("app.observations.routes.fetch_observation_weather", return_value=None):
+        yield
 
 
 def _jd_to_naive_utc(jd: float) -> datetime:

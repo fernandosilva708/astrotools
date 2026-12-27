@@ -17,7 +17,8 @@ from app.timezone_utils import (
     to_local_time,
     utc_now_naive,
 )
-from app.utils import flash_i18n, format_exposure
+from app.utils import LocationService, flash_i18n, format_exposure
+from app.weather.history import fetch_observation_weather
 
 logger = logging.getLogger(__name__)
 observations_bp = Blueprint("observations", __name__)
@@ -111,7 +112,29 @@ def details(obs_id):
             moon_info = moon_phase_at(obs.observed_at)
         except Exception:
             logger.warning("Falha ao calcular a fase da Lua da observação.", exc_info=True)
-    return render_template("observations/details.html", obs=obs, images=images, moon_info=moon_info)
+    # Condições meteorológicas no instante da observação (dados históricos
+    # do Open-Meteo Archive, com cache persistente). Degradação graciosa:
+    # sem localização, sem internet ou dados ainda não publicados, a secção
+    # fica omitida em vez de rebentar a página.
+    weather_info = None
+    if obs.observed_at is not None:
+        try:
+            loc = LocationService.get_current_location()
+            if loc is not None:
+                weather_info = fetch_observation_weather(
+                    obs.observed_at, float(loc.latitude), float(loc.longitude)
+                )
+        except Exception:
+            logger.warning(
+                "Falha ao obter as condições meteorológicas da observação.", exc_info=True
+            )
+    return render_template(
+        "observations/details.html",
+        obs=obs,
+        images=images,
+        moon_info=moon_info,
+        weather_info=weather_info,
+    )
 
 
 @observations_bp.route("/add", methods=["GET", "POST"])
