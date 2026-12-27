@@ -41,6 +41,22 @@
                     <li><strong data-i18n="gallery_exposure">Exposição:</strong> {{ image.exposure_time or '—' }}s</li>
                     <li><strong data-i18n="gallery_gain">Ganho:</strong> {{ image.gain or '—' }}</li>
                     <li><strong data-i18n="gallery_captured">Capturada em:</strong> {{ image.captured_at|localdt('%Y-%m-%d %H:%M:%S') if image.captured_at else '—' }}</li>
+                    {% if moon_info %}
+                        {# Fase da Lua no instante da captura: mesmo padrão dos
+                           detalhes do diário (nome traduzível com fallback PT). #}
+                        <li>
+                            <strong data-i18n="obs_detail_moon_title">Fase da Lua:</strong>
+                            <span data-i18n="{{ moon_info.phase_key }}">{{ moon_info.phase_name }}</span>
+                            <br>
+                            <small>
+                                <span data-i18n="obs_moon_illum_label">Iluminação:</span>
+                                {{ moon_info.illumination }}% ·
+                                <span data-i18n="obs_moon_age_label">Idade:</span>
+                                {{ moon_info.age_days }}
+                                <span data-i18n="obs_moon_days_unit">dias</span>
+                            </small>
+                        </li>
+                    {% endif %}
                     {% if solve_info %}
                         {% if solve_info.scale_arcsec_per_pixel %}
                             <li><strong data-i18n="gallery_tech_scale">Escala:</strong> {{ '%.2f'|format(solve_info.scale_arcsec_per_pixel) }} "/px</li>

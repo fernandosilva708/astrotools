@@ -23,6 +23,7 @@ from werkzeug.utils import secure_filename
 from app import db, get_runtime_config
 from app.astrometry.solver import schedule_auto_solve
 from app.decorators import admin_required
+from app.ephemeris.moon import moon_phase_at
 from app.gallery.ingest import (
     extract_image_metadata,
     ingest_seestar_folder,
@@ -685,6 +686,15 @@ def details(image_id):
     nav_filters = _parse_gallery_filters(request.args)
     prev_image, next_image = _gallery_nav_context(image, nav_filters)
     nav_context = {k: v for k, v in nav_filters.items() if v not in ("", None)}
+    # Fase da Lua no instante da captura (metadado DATE-OBS do FITS): ajuda a
+    # avaliar contaminação céu pela Lua em sessões antigas. Degradação
+    # graciosa: sem data de captura ou em falha de cálculo, omite a secção.
+    moon_info = None
+    if image.captured_at is not None:
+        try:
+            moon_info = moon_phase_at(image.captured_at)
+        except Exception:
+            logger.warning("Falha ao calcular a fase da Lua da captura.", exc_info=True)
     return render_template(
         "gallery/details.html",
         image=image,
@@ -695,6 +705,7 @@ def details(image_id):
         prev_image=prev_image,
         next_image=next_image,
         nav_filters=nav_context,
+        moon_info=moon_info,
     )
 
 
