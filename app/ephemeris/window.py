@@ -1,17 +1,20 @@
 # SPDX-License-Identifier: GPL-2.0-only
-"""Melhor janela de observação sem interferência da Lua.
+"""Melhores janelas de observação: sem Lua e por objeto.
 
 Combina os intervalos de escuridão astronómica (Sol < −18°) com os
-instantes em que a Lua está abaixo do horizonte, devolvendo o trecho
-contínuo mais longo — a resposta à pergunta prática do astrónomo de céu
-profundo: "quando é que o céu está escuro e a Lua não contamina?".
+instantes em que a Lua está abaixo do horizonte (janela "sem Lua" da
+página) e com os intervalos em que um objeto está suficientemente alto
+(janela por objeto), devolvendo o trecho contínuo mais longo — a
+resposta à pergunta prática do astrónomo de céu profundo: "quando é
+que o céu está escuro, a Lua não contamina e o alvo está bem alto?".
 
 Ao contrário de ``solar_dark_window`` (que devolve a primeira janela
 escura), aqui são enumerados **todos** os intervalos escuros do período:
 quem planeia de madrugada (Lua acima, escuridão em curso) precisa de ver
 a janela sem Lua da noite seguinte. A pesquisa usa os cruzamentos
-vectorizados de ``crossings`` (passo de 2 minutos), pelo que o custo é
-baixo para o Raspberry Pi.
+vectorizados de ``crossings`` (passo de 2 minutos para o Sol e a Lua,
+10 minutos para os objetos do planeador), pelo que o custo é baixo para
+o Raspberry Pi.
 """
 
 from __future__ import annotations
@@ -27,6 +30,87 @@ logger = logging.getLogger(__name__)
 # Limiar do horizonte para a Lua (graus): abaixo deste valor a Lua não
 # contamina o céu — "sem Lua" significa Lua abaixo do horizonte.
 _HORIZON_DEGREES = 0.0
+# Limiar de altitude "bem alto" para os objetos do planeador (graus):
+# acima deste valor a atmosfera é atravessada com menos espessura.
+_OBJECT_MIN_ALTITUDE_DEGREES = 30.0
+
+
+def _to_times(t_start_dt: datetime, window_hours: float):
+    """Converte um datetime (naive assumido UTC) em ``Time`` de início e fim."""
+    t_now_aware = t_start_dt if t_start_dt.tzinfo else t_start_dt.replace(tzinfo=UTC)
+    t_start = ts.utc(
+        t_now_aware.year,
+        t_now_aware.month,
+        t_now_aware.day,
+        t_now_aware.hour,
+        t_now_aware.minute,
+    )
+    return t_start, t_start + timedelta(hours=window_hours)
+
+
+def above_intervals(t_start, t_end, crs, up_at_start: bool) -> list:
+    """Intervalos em que o corpo está acima do limiar em ``[t_start, t_end]``.
+
+    ``crs`` são os cruzamentos do limiar (pares ``(Time, is_up)`` devolvidos
+    por ``crossings``). Quando o corpo já está acima no instantâneo inicial,
+    o primeiro intervalo começa em ``t_start`` e termina na primeira descida;
+    cada nascer emparelha com a descida seguinte (ou com ``t_end`` se não
+    houver). Devolve os intervalos ordenados por início.
+    """
+    ups: list = []
+    up_times = [t for t, up in crs if up]
+    down_times = [t for t, up in crs if not up]
+    if up_at_start:
+        first_down = next((t for t in down_times if t > t_start), None)
+        ups.append((t_start, first_down if first_down is not None else t_end))
+    for rise in up_times:
+        set_t = next((t for t in down_times if t > rise), None)
+        ups.append((rise, set_t if set_t is not None else t_end))
+    return sorted(ups)
+
+
+def below_intervals(t_start, t_end, crs, up_at_start: bool) -> list:
+    """Complemento de ``above_intervals``: corpo abaixo do limiar."""
+    below: list = []
+    cursor = t_start
+    for s_start, s_end in above_intervals(t_start, t_end, crs, up_at_start):
+        if s_start > cursor:
+            below.append((cursor, s_start))
+        if s_end > cursor:
+            cursor = s_end
+    if cursor < t_end:
+        below.append((cursor, t_end))
+    return below
+
+
+def moonless_intervals(t_start, t_end, crs, moon_up_at_start: bool) -> list:
+    """Intervalos em que a Lua está abaixo do horizonte em ``[t_start, t_end]``.
+
+    ``crs`` são os cruzamentos de 0° da altitude lunar (pares ``(Time, is_up)``
+    devolvidos por ``crossings``). Devolve uma lista de pares ``(início, fim)``
+    ordenada, cobrindo o complemento dos intervalos em que a Lua está acima do
+    horizonte — quando a Lua já está acima no instantâneo inicial, o primeiro
+    intervalo começa no próprio ``t_start`` e termina no primeiro pôr.
+    """
+    return below_intervals(t_start, t_end, crs, moon_up_at_start)
+
+
+def moonless_intervals_for(observer, t_start, t_end) -> list:
+    """Intervalos sem Lua no período (cruzamentos da altitude lunar).
+
+    Envolve ``moonless_intervals`` com a pesquisa de cruzamentos da Lua;
+    exige o kernel DE440 (``planets["moon"]``).
+    """
+
+    def moon_alt(t):
+        # Sem ``float()``: ``find_discrete`` avalia com vectores de
+        # instantes e ``altitude_of`` devolve um ndarray nesse caso
+        # (a comparação vectorizada ``> threshold`` funciona igual).
+        return altitude_of(planets["moon"], observer, t)
+
+    moon_up_now = moon_alt(t_start) > _HORIZON_DEGREES
+    crs = crossings(moon_alt, t_start, t_end, _HORIZON_DEGREES)
+    return moonless_intervals(t_start, t_end, crs, moon_up_now)
 
 
 def dark_intervals(observer, t_start, t_end) -> list:
@@ -67,35 +151,23 @@ def dark_intervals(observer, t_start, t_end) -> list:
     return intervals
 
 
-def moonless_intervals(t_start, t_end, crs, moon_up_at_start: bool) -> list:
-    """Intervalos em que a Lua está abaixo do horizonte em ``[t_start, t_end]``.
+def _longest_intersection(intervals_a: list, intervals_b: list):
+    """Trecho contínuo mais longo da intersecção de duas listas de intervalos.
 
-    ``crs`` são os cruzamentos de 0° da altitude lunar (pares ``(Time, is_up)``
-    devolvidos por ``crossings``). Devolve uma lista de pares ``(início, fim)``
-    ordenada, cobrindo o complemento dos intervalos em que a Lua está acima do
-    horizonte — quando a Lua já está acima no instantâneo inicial, o primeiro
-    intervalo começa no próprio ``t_start`` e termina no primeiro pôr.
+    Devolve ``(início, fim)`` ou ``None`` quando não há intersecção.
     """
-    moon_up: list = []
-    up_times = [t for t, up in crs if up]
-    down_times = [t for t, up in crs if not up]
-    if moon_up_at_start:
-        first_set = next((t for t in down_times if t > t_start), None)
-        moon_up.append((t_start, first_set if first_set is not None else t_end))
-    for rise in up_times:
-        set_t = next((t for t in down_times if t > rise), None)
-        moon_up.append((rise, set_t if set_t is not None else t_end))
-    # Complemento: intervalos entre o fim de cada "Lua acima" e o seguinte.
-    moonless: list = []
-    cursor = t_start
-    for m_start, m_end in sorted(moon_up):
-        if m_start > cursor:
-            moonless.append((cursor, m_start))
-        if m_end > cursor:
-            cursor = m_end
-    if cursor < t_end:
-        moonless.append((cursor, t_end))
-    return moonless
+    best = None
+    best_hours = 0.0
+    for a_start, a_end in intervals_a:
+        for b_start, b_end in intervals_b:
+            lo = max(a_start, b_start)
+            hi = min(a_end, b_end)
+            if hi > lo:
+                span = hours_between(lo, hi)
+                if span > best_hours:
+                    best = (lo, hi)
+                    best_hours = span
+    return best
 
 
 def best_moonless_window(observer, t_start_dt: datetime, window_hours: float = 24.0) -> dict | None:
@@ -114,47 +186,84 @@ def best_moonless_window(observer, t_start_dt: datetime, window_hours: float = 2
     a função devolve ``None`` ou zeros — o chamador degrada graciosamente.
     """
     try:
-        t_now_aware = t_start_dt if t_start_dt.tzinfo else t_start_dt.replace(tzinfo=UTC)
-        t_start = ts.utc(
-            t_now_aware.year,
-            t_now_aware.month,
-            t_now_aware.day,
-            t_now_aware.hour,
-            t_now_aware.minute,
-        )
-        t_end = t_start + timedelta(hours=window_hours)
-
+        t_start, t_end = _to_times(t_start_dt, window_hours)
         darks = dark_intervals(observer, t_start, t_end)
         if not darks:
             return {"start": None, "end": None, "hours": 0.0}
-
-        def moon_alt(t):
-            # Sem ``float()``: ``find_discrete`` avalia com vectores de
-            # instantes e ``altitude_of`` devolve um ndarray nesse caso
-            # (a comparação vectorizada ``> threshold`` funciona igual).
-            return altitude_of(planets["moon"], observer, t)
-
-        moon_up_now = moon_alt(t_start) > _HORIZON_DEGREES
-        crs = crossings(moon_alt, t_start, t_end, _HORIZON_DEGREES)
-        moonless = moonless_intervals(t_start, t_end, crs, moon_up_now)
-
-        # Intersecção de cada intervalo sem Lua com cada intervalo escuro;
-        # fica o trecho contínuo mais longo (o melhor para uma sessão de céu
-        # profundo sem contaminação lunar).
-        best = None
-        best_hours = 0.0
-        for d_start, d_end in darks:
-            for m_start, m_end in moonless:
-                lo = max(m_start, d_start)
-                hi = min(m_end, d_end)
-                if hi > lo:
-                    span = hours_between(lo, hi)
-                    if span > best_hours:
-                        best = (lo, hi)
-                        best_hours = span
+        moonless = moonless_intervals_for(observer, t_start, t_end)
+        best = _longest_intersection(darks, moonless)
         if best is None:
             return {"start": None, "end": None, "hours": 0.0}
-        return {"start": best[0], "end": best[1], "hours": round(best_hours, 2)}
+        return {
+            "start": best[0],
+            "end": best[1],
+            "hours": round(hours_between(best[0], best[1]), 2),
+        }
     except Exception:
         logger.warning("Falha ao calcular a melhor janela sem Lua.", exc_info=True)
+        return None
+
+
+def best_object_window(
+    observer,
+    star,
+    t_start_dt: datetime,
+    window_hours: float = 24.0,
+    min_altitude_deg: float = _OBJECT_MIN_ALTITUDE_DEGREES,
+    darks: list | None = None,
+    moonless: list | None = None,
+) -> dict | None:
+    """Melhor janela contínua para um objeto: alto, céu escuro e sem Lua.
+
+    Intersecta os intervalos em que o objeto está acima de
+    ``min_altitude_deg`` (predefinição 30°, atmosfera atravessada com menos
+    espessura) com a escuridão astronómica e com os instantes sem Lua, e
+    devolve o trecho mais longo no formato de ``best_moonless_window``
+    (zeros sem janela válida; ``None`` em falha — degradação graciosa).
+
+    ``darks`` e ``moonless`` podem ser pré-computados (o planeador calcula
+    as duas listas uma única vez e partilha pelos cartões de objeto); sem
+    elas são calculadas aqui, ao custo de mais uma pesquisa de cruzamentos.
+    """
+    try:
+        t_start, t_end = _to_times(t_start_dt, window_hours)
+        if darks is None:
+            darks = dark_intervals(observer, t_start, t_end)
+        if not darks:
+            return {"start": None, "end": None, "hours": 0.0}
+        if moonless is None:
+            moonless = moonless_intervals_for(observer, t_start, t_end)
+
+        def star_alt(t):
+            return altitude_of(star, observer, t)
+
+        # Passo de 10 minutos: granularidade suficiente para planear (os
+        # limites da janela são aproximados) e barata para o Raspberry Pi
+        # — o planeador calcula esta janela por objeto visível.
+        up_now = bool(star_alt(t_start) > min_altitude_deg)
+        crs = crossings(star_alt, t_start, t_end, min_altitude_deg, step_minutes=10.0)
+        high = above_intervals(t_start, t_end, crs, up_now)
+
+        # Intersecção tripla: primeiro todos os trechos "alto ∩ escuro",
+        # depois o trecho contínuo mais longo da intersecção com os
+        # instantes sem Lua (interseccionar por pares "mais longo primeiro"
+        # daria resposta errada quando o trecho escuro mais longo tem pouco
+        # sem Lua e um trecho mais curto tem muito).
+        segs = []
+        for h_start, h_end in high:
+            for d_start, d_end in darks:
+                lo = max(h_start, d_start)
+                hi = min(h_end, d_end)
+                if hi > lo:
+                    segs.append((lo, hi))
+        best = _longest_intersection(segs, moonless)
+        if best is None:
+            return {"start": None, "end": None, "hours": 0.0}
+        return {
+            "start": best[0],
+            "end": best[1],
+            "hours": round(hours_between(best[0], best[1]), 2),
+        }
+    except Exception:
+        logger.warning("Falha ao calcular a melhor janela do objeto.", exc_info=True)
         return None

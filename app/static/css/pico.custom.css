@@ -405,6 +405,7 @@ summary:focus-visible {
 .backup-note { font-size: 0.8rem; text-align: center; }
 .theme-select { padding: 0.35rem 0.65rem; }
 .chart-wrap { margin-top: 1rem; text-align: center; }
+.object-window { margin-top: 0.5rem; }
 .footer-mt { margin-top: 1rem; }
 .btn-del { color: var(--pico-del-color); }
 .mb-sm { margin-bottom: 0.5rem; }

@@ -12,7 +12,12 @@ from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set, next_mo
 from app.ephemeris.service import EphemerisDataUnavailable, earth, planets, ts
 from app.ephemeris.sun import solar_dark_window
 from app.ephemeris.visibility import find_transit
-from app.ephemeris.window import best_moonless_window
+from app.ephemeris.window import (
+    best_moonless_window,
+    best_object_window,
+    dark_intervals,
+    moonless_intervals_for,
+)
 from app.models import CelestialObject
 from app.timezone_utils import format_hm_local, format_phase_when, get_zoneinfo, to_local_time
 from app.utils import LocationService
@@ -101,6 +106,19 @@ def index():
             when_utc.minute,
         )
 
+        # Intervalos escuros e sem Lua calculados uma única vez e partilhados
+        # pelos cartões de objeto (poupa cruzamentos por objeto). ``None``
+        # marca indisponibilidade (sem kernel); lista vazia é "calculado, mas
+        # sem janela" — distinção que evita recalcular por objeto em falha.
+        obj_darks = None
+        obj_moonless = None
+        try:
+            t24 = moment + timedelta(hours=24)
+            obj_darks = dark_intervals(observer, moment, t24)
+            obj_moonless = moonless_intervals_for(observer, moment, t24)
+        except Exception:
+            logger.warning("Falha ao calcular as janelas partilhadas no planeador.", exc_info=True)
+
         for obj in db_catalog:
             star = Star(ra_hours=obj["ra"], dec_degrees=obj["dec"])
             alt, az, _ = observer.at(moment).observe(star).apparent().altaz()
@@ -128,6 +146,24 @@ def index():
                 )
                 if transit_time is not None:
                     entry["transit"] = _fmt_hm(transit_time, local_tz)
+                # Melhor janela do objeto: acima de 30°, céu escuro e sem
+                # Lua nas 24 h seguintes (intervalos partilhados acima).
+                # Exige os dois intervalos (sem kernel da Lua não há como
+                # saber "sem Lua"); em falha o campo é omitido.
+                if obj_darks is not None and obj_moonless is not None:
+                    ow = best_object_window(
+                        observer,
+                        star,
+                        when_utc,
+                        darks=obj_darks,
+                        moonless=obj_moonless,
+                    )
+                    if ow is not None and ow["start"] is not None:
+                        entry["object_window"] = {
+                            "start": _fmt_hm(ow["start"], local_tz),
+                            "end": _fmt_hm(ow["end"], local_tz),
+                            "hours": ow["hours"],
+                        }
             visible_objects.append(entry)
     except EphemerisDataUnavailable:
         visible_objects = []

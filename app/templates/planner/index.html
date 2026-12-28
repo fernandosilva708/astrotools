@@ -160,6 +160,13 @@
                 </div>
                 {% endif %}
             </div>
+            {% if obj.object_window %}
+            <div class="object-window">
+                <small data-i18n="planner_object_window">Melhor Janela (céu escuro, sem Lua, alvo acima de 30°)</small><br>
+                <strong>{{ obj.object_window.start }} – {{ obj.object_window.end }}</strong>
+                ({{ obj.object_window.hours }} <span data-i18n="dash_dark_hours">horas</span>)
+            </div>
+            {% endif %}
             <div class="chart-wrap">
                 {% if obj.visible %}
                     <ins data-i18n="planner_visible">Visível</ins>
