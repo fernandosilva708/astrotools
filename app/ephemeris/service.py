@@ -65,6 +65,16 @@ PLANET_ALIASES: dict[str, str] = {
     "neptuno": "neptune",
 }
 
+# Alvos que resolvem para a Lua (chave canónica do kernel DE440 e grafias PT):
+# o cálculo de efemérides acrescenta a fase e a iluminação da Lua quando o
+# alvo é a própria Lua, e omite o bloco de posição da Lua (redundante — a
+# altitude/azimute/nascer/pôr da Lua já são os resultados principais).
+MOON_TARGET_NAMES: frozenset[str] = frozenset(
+    name
+    for name, key in (*PLANET_KEYS.items(), *PLANET_ALIASES.items())
+    if key == "moon"
+)
+
 # Catálogo estático de reserva para alvos frequentes quando não há registo na
 # base de dados (consultado por nome normalizado, com ou sem espaços internos).
 STATIC_TARGET_CATALOG: dict[str, dict[str, float]] = {

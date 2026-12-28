@@ -9,10 +9,11 @@ from skyfield.api import wgs84
 
 from app.decorators import admin_required
 from app.ephemeris.airmass import airmass
-from app.ephemeris.moon import moon_altaz, moon_rise_set
+from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set
 from app.ephemeris.passes import PASS_MIN_ALTITUDE_DEGREES, find_passes
 from app.ephemeris.service import (
     ISS_NAME,
+    MOON_TARGET_NAMES,
     PLANET_KEYS,
     SUGGESTED_TARGET_NAMES,
     EphemerisDataUnavailable,
@@ -225,27 +226,43 @@ def calculate():
             if set_time is not None:
                 payload["set"] = format_hm_local(set_time, user_tz)
 
-        # Posição da Lua no mesmo instantâneo (avaliação de contaminação do
-        # céu): degradação graciosa — sem kernel DE440 ou em falha de cálculo,
-        # os campos são omitidos e o cliente mostra apenas o alvo. Inclui o
-        # nascer/pôr da Lua nas 24 h seguintes: cada extremidade pode faltar
-        # (ex.: Lua circumpolar) e é omitida.
-        try:
-            moon = planets["moon"]
-            moon_observer = earth + topos
-            moon_alt_deg, moon_az_deg = moon_altaz(moon, moon_observer, t)
-            payload["moon_alt"] = f"{moon_alt_deg:.2f}°"
-            payload["moon_az"] = f"{moon_az_deg:.2f}°"
-            user_tz = get_user_timezone(current_user)
-            moon_rise, moon_set = moon_rise_set(
-                moon, moon_observer, t, t + timedelta(hours=24)
-            )
-            if moon_rise is not None:
-                payload["moon_rise"] = format_hm_local(moon_rise, user_tz)
-            if moon_set is not None:
-                payload["moon_set"] = format_hm_local(moon_set, user_tz)
-        except Exception:
-            logger.debug("Sem posição da Lua nas efemérides de %s.", target_name)
+        if target_name in MOON_TARGET_NAMES:
+            # O alvo é a Lua: em vez da posição da Lua (redundante — a Lua é o
+            # próprio alvo e a altitude/azimute/nascer/pôr já são os resultados
+            # principais), acrescenta-se a fase e a iluminação no instante
+            # calculado. Cálculo puro do ciclo sinódico, sem kernel DE440, pelo
+            # que aparece mesmo quando o bloco de contaminação seria omitido
+            # por falta de kernel.
+            try:
+                phase = moon_phase_at(obs_datetime.replace(tzinfo=None))
+                payload["moon_phase"] = phase["phase_name"]
+                payload["moon_phase_key"] = phase["phase_key"]
+                payload["moon_illumination"] = f"{phase['illumination']}%"
+                payload["moon_age"] = f"{phase['age_days']:.1f}"
+            except Exception:
+                logger.debug("Sem fase da Lua nas efemérides de %s.", target_name)
+        else:
+            # Posição da Lua no mesmo instantâneo (avaliação de contaminação do
+            # céu): degradação graciosa — sem kernel DE440 ou em falha de
+            # cálculo, os campos são omitidos e o cliente mostra apenas o alvo.
+            # Inclui o nascer/pôr da Lua nas 24 h seguintes: cada extremidade
+            # pode faltar (ex.: Lua circumpolar) e é omitida.
+            try:
+                moon = planets["moon"]
+                moon_observer = earth + topos
+                moon_alt_deg, moon_az_deg = moon_altaz(moon, moon_observer, t)
+                payload["moon_alt"] = f"{moon_alt_deg:.2f}°"
+                payload["moon_az"] = f"{moon_az_deg:.2f}°"
+                user_tz = get_user_timezone(current_user)
+                moon_rise, moon_set = moon_rise_set(
+                    moon, moon_observer, t, t + timedelta(hours=24)
+                )
+                if moon_rise is not None:
+                    payload["moon_rise"] = format_hm_local(moon_rise, user_tz)
+                if moon_set is not None:
+                    payload["moon_set"] = format_hm_local(moon_set, user_tz)
+            except Exception:
+                logger.debug("Sem posição da Lua nas efemérides de %s.", target_name)
         return jsonify(payload)
     except EphemerisDataUnavailable as exc:
         # Mensagem dinâmica do kernel (mantida em PT por desenho); o cliente

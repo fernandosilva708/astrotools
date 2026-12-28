@@ -20,9 +20,11 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 EPHEMERIS_JS = ROOT / "app" / "static" / "js" / "ephemeris.js"
 
-# Stub do motor t() do i18n.js (traduções PT do locale base).
+# Stub do motor t() do i18n.js (traduções PT do locale base). Fiel ao motor
+# real: segundo argumento string actua como fallback quando a chave falta
+# (usado pela fase da Lua: ``t(data.moon_phase_key, data.moon_phase)``).
 T_STUB = """
-globalThis.t = (key) => {
+globalThis.t = (key, vars) => {
     const dict = {
         eph_target: "Objeto Alvo",
         obs_ra: "Ascensão Reta (RA)",
@@ -34,6 +36,11 @@ globalThis.t = (key) => {
         eph_moon_azimuth: "Azimute da Lua",
         eph_moon_rise: "Nascer da Lua",
         eph_moon_set: "Pôr da Lua",
+        eph_moon_phase: "Fase da Lua",
+        eph_moon_illumination: "Iluminação",
+        eph_moon_age: "Idade Lunar",
+        obs_moon_days_unit: "dias",
+        moon_phase_waning_gibbous: "Gibosa Minguante",
         eph_transit_time: "Culminação (hora local)",
         eph_transit_altitude: "Altitude máxima",
         eph_airmass: "Masa de aire",
@@ -46,7 +53,11 @@ globalThis.t = (key) => {
         eph_unsupported_object: "Objeto não suportado.",
         eph_internal_error: "Erro interno ao calcular efemérides.",
     };
-    return dict[key] !== undefined ? dict[key] : key;
+    const value = dict[key] !== undefined ? dict[key] : key;
+    if (typeof vars === "string") {
+        return value === key ? vars : value;
+    }
+    return value;
 };
 """
 
@@ -485,6 +496,72 @@ def test_sucesso_com_posicao_da_lua_adiciona_duas_linhas(node, tmp_path):
     assert moon_alt_row["children"][1]["text"] == "35.50°"
     assert moon_az_row["children"][0]["children"][0]["text"] == "Azimute da Lua"
     assert moon_az_row["children"][1]["text"] == "210.25°"
+
+
+def test_alvo_lua_mostra_fase_iluminacao_e_idade(node, tmp_path):
+    """Quando o alvo é a Lua, a tabela acrescenta fase (traduzida pela chave
+    i18n com fallback PT), iluminação percentual e idade lunar com a unidade
+    traduzível."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "lua",
+                    ra: "12h00m",
+                    dec: "-02°00'",
+                    alt: "44.5000°",
+                    az: "119.8000°",
+                    moon_phase: "Gibosa Minguante",
+                    moon_phase_key: "moon_phase_waning_gibbous",
+                    moon_illumination: "86%",
+                    moon_age: "21.4",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                const rows = __serialize(__nodes["results"].children[0]).children[0].children;
+                return rows.slice(-3).map((row) => ({
+                    label: row.children[0].children[0].text,
+                    value: row.children[1].text,
+                }));
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == [
+        {"label": "Fase da Lua", "value": "Gibosa Minguante"},
+        {"label": "Iluminação", "value": "86%"},
+        {"label": "Idade Lunar", "value": "21.4 dias"},
+    ]
+
+
+def test_fase_da_lua_sem_chave_usa_rotulo_pt(node, tmp_path):
+    """Payload sem moon_phase_key (defensivo): o rótulo PT vem como está."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "lua",
+                    alt: "44.5000°",
+                    az: "119.8000°",
+                    moon_phase: "Lua Cheia",
+                    moon_illumination: "100%",
+                    moon_age: "14.7",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                const rows = __serialize(__nodes["results"].children[0]).children[0].children;
+                return rows.slice(-3).map((row) => row.children[1].text);
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == ["Lua Cheia", "100%", "14.7 dias"]
 
 
 def test_sucesso_com_naser_por_da_lua_adiciona_duas_linhas(node, tmp_path):

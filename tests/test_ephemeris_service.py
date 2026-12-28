@@ -483,6 +483,19 @@ def test_get_body_object_alias_pt_nao_toca_no_mpc(app):
         assert kind == "planet"
 
 
+def test_moon_target_names_cobre_chave_e_alias():
+    """MOON_TARGET_NAMES cobre a chave canónica do kernel e a grafia PT.
+
+    A rota de efemérides usa-o para decidir quando acrescentar a fase da Lua
+    ao resultado (ciclo 34): qualquer grafia que resolva para a Lua tem de
+    estar na fonte única.
+    """
+    assert service.MOON_TARGET_NAMES == frozenset({"moon", "lua"})
+    # Invariante: cada nome do conjunto resolve mesmo para a chave "moon".
+    for name in service.MOON_TARGET_NAMES:
+        assert service.PLANET_KEYS.get(name) == "moon" or service.PLANET_ALIASES.get(name) == "moon"
+
+
 def test_get_body_object_iss(app):
     with app.app_context():
         with patch.object(service, "get_iss", return_value="FAKE_ISS"):

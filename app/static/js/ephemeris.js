@@ -166,6 +166,22 @@
                 if (data.set) {
                     appendRow(tbody, t("eph_set"), data.set);
                 }
+                // Fase e iluminação da Lua quando o alvo é a própria Lua: o
+                // nome da fase traduz-se pela chave i18n com o rótulo PT como
+                // fallback (t(key, fallback)). Sem kernel não é necessária —
+                // é cálculo puro do ciclo sinódico.
+                if (data.moon_phase) {
+                    const phaseLabel = data.moon_phase_key
+                        ? t(data.moon_phase_key, data.moon_phase)
+                        : data.moon_phase;
+                    appendRow(tbody, t("eph_moon_phase"), phaseLabel);
+                    appendRow(tbody, t("eph_moon_illumination"), data.moon_illumination);
+                    appendRow(
+                        tbody,
+                        t("eph_moon_age"),
+                        `${data.moon_age} ${t("obs_moon_days_unit")}`
+                    );
+                }
                 table.appendChild(tbody);
                 resultsDiv.replaceChildren(table);
             } else if (data.error_key && typeof t === "function") {

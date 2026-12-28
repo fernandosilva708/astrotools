@@ -786,6 +786,109 @@ def test_ephemeris_calculate_lua_circumpolar_omite_naser_por(
     assert "moon_set" not in data
 
 
+@patch("app.ephemeris.routes.moon_phase_at")
+@patch("app.ephemeris.routes.moon_altaz")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_alvo_lua_inclui_fase_e_iluminacao(
+    mock_earth,
+    mock_ts,
+    mock_get_body,
+    mock_moon_altaz,
+    mock_moon_phase_at,
+    auth_client,
+):
+    """Quando o alvo é a Lua (grafia PT), o payload inclui fase, iluminação e
+    idade — e omite o bloco de posição da Lua, redundante (a Lua é o próprio
+    alvo e a altitude/azimute/nascer/pôr já são os resultados principais)."""
+    mock_get_body.return_value = (MagicMock(), "planet")
+    mock_ts.utc.return_value = MagicMock()
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 44.5
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = -2.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=0.0026))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+    mock_moon_phase_at.return_value = {
+        "phase_name": "Gibosa Minguante",
+        "phase_key": "moon_phase_waning_gibbous",
+        "illumination": 86,
+        "age_days": 21.4,
+    }
+
+    resp = auth_client.post(
+        "/ephemeris/calculate",
+        json={"target": "Lua", "date": "2026-12-28T23:30"},
+    )
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["moon_phase"] == "Gibosa Minguante"
+    assert data["moon_phase_key"] == "moon_phase_waning_gibbous"
+    assert data["moon_illumination"] == "86%"
+    assert data["moon_age"] == "21.4"
+    # O bloco de contaminação da Lua é omitido quando a Lua é o alvo.
+    mock_moon_altaz.assert_not_called()
+    assert "moon_alt" not in data
+    assert "moon_rise" not in data
+    # A fase é avaliada no instantâneo UTC naive pedido (23:30 sem fuso).
+    moment = mock_moon_phase_at.call_args.args[0]
+    assert moment.tzinfo is None
+    assert (moment.year, moment.month, moment.day, moment.hour, moment.minute) == (
+        2026,
+        12,
+        28,
+        23,
+        30,
+    )
+
+
+@patch("app.ephemeris.routes.moon_phase_at")
+@patch("app.ephemeris.routes.moon_altaz")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_alvo_lua_falha_fase_omite_campos(
+    mock_earth,
+    mock_ts,
+    mock_get_body,
+    mock_moon_altaz,
+    mock_moon_phase_at,
+    auth_client,
+):
+    """Falha no cálculo da fase: os campos são omitidos sem rebentar a rota
+    (degradação graciosa, mesmo padrão do bloco de posição da Lua)."""
+    mock_get_body.return_value = (MagicMock(), "planet")
+    mock_ts.utc.return_value = MagicMock()
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 44.5
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = -2.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=0.0026))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+    mock_moon_phase_at.side_effect = RuntimeError("falha simulada")
+
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "moon"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert "moon_phase" not in data
+    assert "moon_illumination" not in data
+    # O bloco de posição também fica de fora (a Lua é o alvo).
+    mock_moon_altaz.assert_not_called()
+
+
 @patch("app.ephemeris.routes.planets")
 @patch("app.ephemeris.routes.get_body_object")
 @patch("app.ephemeris.routes.ts")
