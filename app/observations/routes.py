@@ -9,6 +9,7 @@ from flask_login import current_user, login_required
 
 from app import db
 from app.ephemeris.moon import moon_altaz_at, moon_phase_at, moon_rise_set_at
+from app.ephemeris.target import target_altitude_at
 from app.models import GalleryImage, Observation
 from app.observations.stats import collect_observation_stats
 from app.observations.suggestions import user_target_suggestions
@@ -140,6 +141,32 @@ def details(obs_id):
                 moon_info["set"] = format_hm_local(moon_set, local_tz)
         except Exception:
             logger.warning("Falha ao calcular a fase da Lua da observação.", exc_info=True)
+    # Qualidade óptica do instante registado: altitude do alvo e masa de aire
+    # a partir das coordenadas guardadas após o plate solving (RA/Dec em
+    # graus decimais). Degradação graciosa: sem coordenadas, sem localização
+    # ou sem kernel DE440, as linhas são omitidas em vez de rebentar a página.
+    target_info = None
+    if obs.observed_at is not None and obs.ra is not None and obs.dec is not None:
+        try:
+            loc = LocationService.get_current_location()
+            if loc is not None:
+                result = target_altitude_at(
+                    obs.observed_at,
+                    float(loc.latitude),
+                    float(loc.longitude),
+                    float(obs.ra),
+                    float(obs.dec),
+                )
+                if result is not None:
+                    target_info = {"altitude": f"{result[0]:.1f}°"}
+                    # Abaixo do horizonte a masa de aire não tem significado
+                    # físico (a fórmula não vale lá) e a linha é omitida.
+                    if result[1] is not None:
+                        target_info["airmass"] = f"{result[1]:.2f}"
+        except Exception:
+            logger.warning(
+                "Falha ao calcular a altitude do alvo da observação.", exc_info=True
+            )
     # Condições meteorológicas no instante da observação (dados históricos
     # do Open-Meteo Archive, com cache persistente). Degradação graciosa:
     # sem localização, sem internet ou dados ainda não publicados, a secção
@@ -162,6 +189,7 @@ def details(obs_id):
         images=images,
         moon_info=moon_info,
         weather_info=weather_info,
+        target_info=target_info,
     )
 
 

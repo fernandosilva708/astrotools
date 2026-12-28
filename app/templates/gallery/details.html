@@ -51,6 +51,24 @@
                     <li><strong data-i18n="gallery_exposure">Exposição:</strong> {{ image.exposure_time or '—' }}s</li>
                     <li><strong data-i18n="gallery_gain">Ganho:</strong> {{ image.gain or '—' }}</li>
                     <li><strong data-i18n="gallery_captured">Capturada em:</strong> {{ image.captured_at|localdt('%Y-%m-%d %H:%M:%S') if image.captured_at else '—' }}</li>
+                    {% if target_info %}
+                    {# Altitude do alvo e masa de aire no instante da captura
+                       (coordenadas RA/Dec guardadas após o plate solving);
+                       omitidas graciosamente sem kernel DE440 ou sem
+                       coordenadas. Mesmo padrão dos detalhes do diário. #}
+                    <li>
+                        <strong data-i18n="obs_detail_target_title">Alvo no momento da observação:</strong>
+                        <small>
+                            <span data-i18n="obs_detail_target_altitude">Altitude do Alvo</span>:
+                            {{ target_info.altitude }}
+                            {% if target_info.airmass %}
+                            ·
+                            <span data-i18n="eph_airmass">Masa de aire</span>:
+                            {{ target_info.airmass }}
+                            {% endif %}
+                        </small>
+                    </li>
+                    {% endif %}
                     {% if moon_info %}
                         {# Fase da Lua no instante da captura: mesmo padrão dos
                            detalhes do diário (nome traduzível com fallback PT). #}

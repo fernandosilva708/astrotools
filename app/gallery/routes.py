@@ -27,6 +27,7 @@ from app import db, get_runtime_config
 from app.astrometry.solver import schedule_auto_solve
 from app.decorators import admin_required
 from app.ephemeris.moon import moon_altaz_at, moon_phase_at, moon_rise_set_at
+from app.ephemeris.target import target_altitude_at
 from app.gallery.ingest import (
     extract_image_metadata,
     ingest_seestar_folder,
@@ -770,6 +771,7 @@ def details(image_id):
     # graciosa: sem data de captura ou em falha de cálculo, omite a secção.
     moon_info = None
     weather_info = None
+    target_info = None
     if image.captured_at is not None:
         try:
             moon_info = moon_phase_at(image.captured_at)
@@ -801,6 +803,31 @@ def details(image_id):
                 moon_info["set"] = format_hm_local(moon_set, local_tz)
         except Exception:
             logger.warning("Falha ao calcular a fase da Lua da captura.", exc_info=True)
+        # Qualidade óptica do instante registado: altitude do alvo e masa de
+        # aire a partir das coordenadas guardadas após o plate solving
+        # (RA/Dec em graus decimais). Degradação graciosa: sem coordenadas,
+        # sem localização ou sem kernel DE440, as linhas são omitidas.
+        if image.ra is not None and image.dec is not None:
+            try:
+                loc = LocationService.get_current_location()
+                if loc is not None:
+                    result = target_altitude_at(
+                        image.captured_at,
+                        float(loc.latitude),
+                        float(loc.longitude),
+                        float(image.ra),
+                        float(image.dec),
+                    )
+                    if result is not None:
+                        target_info = {"altitude": f"{result[0]:.1f}°"}
+                        # Abaixo do horizonte a masa de aire não tem
+                        # significado físico e a linha é omitida.
+                        if result[1] is not None:
+                            target_info["airmass"] = f"{result[1]:.2f}"
+            except Exception:
+                logger.warning(
+                    "Falha ao calcular a altitude do alvo da captura.", exc_info=True
+                )
         # Condições meteorológicas históricas no instante da captura (mesmo
         # módulo partilhado dos detalhes do diário, com cache persistente).
         # Degradação graciosa: sem localização, sem internet ou dados ainda
@@ -825,6 +852,7 @@ def details(image_id):
         nav_filters=nav_context,
         moon_info=moon_info,
         weather_info=weather_info,
+        target_info=target_info,
     )
 
 
