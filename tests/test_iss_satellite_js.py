@@ -442,9 +442,7 @@ def test_passes_pagina_iss_sem_select_envia_payload_vazio(node, tmp_path):
     result = _run_js(
         node,
         SATELLITES_PASSES_JS,
-        _passes_setup().replace(
-            '__nodes["satellite"] = { value: "ISS (ZARYA)" };', ""
-        ),
+        _passes_setup().replace('__nodes["satellite"] = { value: "ISS (ZARYA)" };', ""),
         """(async () => {
             await __nodes["btn-calc-passes"].listeners.click();
             const call = __fetchCalls[0] || {};

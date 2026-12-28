@@ -62,7 +62,9 @@ def test_target_altitude_at_sem_kernel_devolve_none(mock_earth):
     from app.ephemeris.service import EphemerisDataUnavailable
 
     mock_earth.__add__.side_effect = EphemerisDataUnavailable("kernel em falta")
-    assert target_altitude_at(datetime(2026, 12, 28, 23, 30), 38.7169, -9.1395, 83.745, -5.391) is None
+    assert (
+        target_altitude_at(datetime(2026, 12, 28, 23, 30), 38.7169, -9.1395, 83.745, -5.391) is None
+    )
 
 
 @pytest.mark.skipif(not _DE440.exists(), reason="kernel DE440 não disponível")

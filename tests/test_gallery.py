@@ -228,7 +228,7 @@ def test_details_target_linka_efemerides(client, app):
     resp = client.get(f"/gallery/details/{id_com}")
     assert resp.status_code == 200
     body = resp.get_data(as_text=True)
-    assert '/ephemeris/?target=M31' in body
+    assert "/ephemeris/?target=M31" in body
 
     resp = client.get(f"/gallery/details/{id_sem}")
     assert resp.status_code == 200

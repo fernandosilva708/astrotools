@@ -76,9 +76,7 @@ class _FakePassObserver:
 
         class _Result:
             def altaz(self, temperature_C=None):
-                alts = [
-                    obs._curve((moment - obs._t0).total_seconds() / 60.0) for moment in moments
-                ]
+                alts = [obs._curve((moment - obs._t0).total_seconds() / 60.0) for moment in moments]
                 # Escalar devolve Angle com float; vectoriado devolve série.
                 alt_value = alts[0] if scalar else alts
                 az_value = 0.0 if scalar else [0.0] * len(alts)
@@ -112,7 +110,9 @@ def test_find_passes_detecta_tres_passagens_com_refinacao():
     """Três passagens triangulares detectadas com início/fim refinados ao minuto."""
     t0 = datetime(2026, 6, 28, 0, 0, tzinfo=UTC)
     # Passagens: pico no minuto 100 (60°), 400 (30°) e 700 (80°), semi-largura 40.
-    observer = _FakePassObserver(t0, _triangular_curve([(100, 40, 60.0), (400, 40, 30.0), (700, 40, 80.0)]))
+    observer = _FakePassObserver(
+        t0, _triangular_curve([(100, 40, 60.0), (400, 40, 30.0), (700, 40, 80.0)])
+    )
     with patch("app.ephemeris.service.ts", _FakeTimescale()):
         passes = find_passes(observer, t0, hours=24, min_altitude_degrees=10.0)
     assert len(passes) == 3

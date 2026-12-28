@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 """Sugestões de alvos partilhadas entre o diário e as efemérides."""
+
 from sqlalchemy import func
 
 from app import db

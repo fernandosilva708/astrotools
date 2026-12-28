@@ -164,9 +164,7 @@ def details(obs_id):
                     if result[1] is not None:
                         target_info["airmass"] = f"{result[1]:.2f}"
         except Exception:
-            logger.warning(
-                "Falha ao calcular a altitude do alvo da observação.", exc_info=True
-            )
+            logger.warning("Falha ao calcular a altitude do alvo da observação.", exc_info=True)
     # Condições meteorológicas no instante da observação (dados históricos
     # do Open-Meteo Archive, com cache persistente). Degradação graciosa:
     # sem localização, sem internet ou dados ainda não publicados, a secção

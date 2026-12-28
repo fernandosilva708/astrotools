@@ -825,9 +825,7 @@ def details(image_id):
                         if result[1] is not None:
                             target_info["airmass"] = f"{result[1]:.2f}"
             except Exception:
-                logger.warning(
-                    "Falha ao calcular a altitude do alvo da captura.", exc_info=True
-                )
+                logger.warning("Falha ao calcular a altitude do alvo da captura.", exc_info=True)
         # Condições meteorológicas históricas no instante da captura (mesmo
         # módulo partilhado dos detalhes do diário, com cache persistente).
         # Degradação graciosa: sem localização, sem internet ou dados ainda
