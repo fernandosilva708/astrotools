@@ -14,7 +14,13 @@ from app.ephemeris.catalog_plan import (
     catalog_transits,
 )
 from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set, next_moon_phases
-from app.ephemeris.service import EphemerisDataUnavailable, earth, planets, ts
+from app.ephemeris.planet_plan import (
+    planet_object_windows,
+    planet_positions,
+    planet_transits,
+    resolve_planner_planet,
+)
+from app.ephemeris.service import PLANET_KEYS, EphemerisDataUnavailable, earth, planets, ts
 from app.ephemeris.sun import solar_dark_window
 from app.ephemeris.window import (
     best_moonless_window,
@@ -190,6 +196,57 @@ def index():
                                 "end": _fmt_hm(ow["end"], local_tz),
                                 "hours": ow["hours"],
                             }
+
+        # Planetas do sistema solar: movem-se (não podem ser empilhados como
+        # estrelas fixas), mas o Skyfield vectoriza um vector de instantes por
+        # planeta — os 7 custam poucos milissegundos. Entram na mesma lista de
+        # cartões (ordenados por altitude com o catálogo Messier), com a
+        # culminação e a janela tripla calculadas sobre os mesmos intervalos
+        # escuros/sem Lua partilhados pela página.
+        planet_list = planet_positions(observer, moment)
+        if planet_list is not None:
+            planet_entries = []
+            for p in planet_list:
+                alt_deg = p["alt_deg"]
+                entry = {
+                    "name": p["name"],
+                    "altitude": f"{alt_deg:.1f}°",
+                    "azimuth": f"{p['az_deg']:.1f}°",
+                    "visible": alt_deg > 10,
+                    "alt_deg": alt_deg,
+                    "ra_deg": p["ra_deg"],
+                    "dec": p["dec"],
+                }
+                visible_objects.append(entry)
+                if entry["visible"]:
+                    planet_entries.append(entry)
+
+            if planet_entries:
+                p_transits = planet_transits(
+                    observer, moment, coarse_step_minutes=30, fine_step_minutes=5
+                )
+                if p_transits is not None:
+                    for entry in planet_entries:
+                        transit_time = p_transits.get(entry["name"])
+                        if transit_time is not None:
+                            entry["transit"] = _fmt_hm(transit_time, local_tz)
+                if obj_darks is not None and obj_moonless is not None:
+                    p_windows = planet_object_windows(
+                        observer,
+                        moment,
+                        moment + timedelta(hours=24),
+                        darks=obj_darks,
+                        moonless=obj_moonless,
+                    )
+                    if p_windows is not None:
+                        for entry in planet_entries:
+                            ow = p_windows.get(entry["name"])
+                            if ow is not None and ow["start"] is not None:
+                                entry["object_window"] = {
+                                    "start": _fmt_hm(ow["start"], local_tz),
+                                    "end": _fmt_hm(ow["end"], local_tz),
+                                    "hours": ow["hours"],
+                                }
     except EphemerisDataUnavailable:
         visible_objects = []
 
@@ -301,6 +358,7 @@ def get_chart_data(object_name):
 
     # Procura primeiro na base de dados
     db_obj = CelestialObject.query.filter(CelestialObject.name.ilike(object_name)).first()
+    target_body = None
     if db_obj:
         ra_val = db_obj.ra
         dec_val = db_obj.dec
@@ -314,13 +372,27 @@ def get_chart_data(object_name):
             ),
             None,
         )
-        if not obj_data:
-            # error_key permite ao cliente (planner.js) traduzir o erro.
-            return {"error": "Objeto não encontrado", "error_key": "planner_object_not_found"}, 404
-        ra_val = obj_data["ra"]
-        dec_val = obj_data["dec"]
+        if obj_data:
+            ra_val = obj_data["ra"]
+            dec_val = obj_data["dec"]
+        else:
+            # Planetas do planeador: resolução restrita aos 7 planetas (nunca
+            # toca no catálogo MPC). O corpo é obtido pelo mesmo recurso
+            # ``planets`` da rota (degradação controlada sem kernel DE440).
+            planet_key = resolve_planner_planet(object_name)
+            if planet_key is None:
+                # error_key permite ao cliente (planner.js) traduzir o erro.
+                return {
+                    "error": "Objeto não encontrado",
+                    "error_key": "planner_object_not_found",
+                }, 404
+            try:
+                target_body = planets[PLANET_KEYS[planet_key]]
+            except EphemerisDataUnavailable as exc:
+                return jsonify({"error": str(exc)}), 503
+            ra_val = dec_val = 0.0
 
-    star = Star(ra_hours=ra_val, dec_degrees=dec_val)
+    target = target_body if target_body is not None else Star(ra_hours=ra_val, dec_degrees=dec_val)
     labels, altitudes, airmasses = [], [], []
 
     try:
@@ -343,7 +415,7 @@ def get_chart_data(object_name):
                 future_time.hour,
                 future_time.minute,
             )
-            alt, _, _ = observer.at(t).observe(star).apparent().altaz()
+            alt, _, _ = observer.at(t).observe(target).apparent().altaz()
 
             local_future = to_local_time(future_time, local_tz)
             labels.append(local_future.strftime("%H:%M") if local_future else "—")

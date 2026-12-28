@@ -50,19 +50,23 @@ REQUIRED_DE440_KEYS: tuple[str, ...] = tuple(dict.fromkeys(PLANET_KEYS.values())
 # Grafias em português para as chaves do kernel DE440: o campo alvo da página
 # de efemérides aceita a grafia local ("Marte", "Lua") para além do nome
 # inglês usado pelo kernel — o placeholder da página já prometia "Marte".
-# Inclui as variantes sem acento de "Mercúrio"/"Júpiter" por tolerância à
-# escrita sem acentuação. "Vénus" e "Júpiter" sem acento coincidem com as
-# chaves inglesas e não precisam de entrada.
+# Inclui as variantes com e sem acento de "Mercúrio", "Júpiter" e "Vénus"
+# por tolerância à escrita: o datalist sugere "Vénus" (com acento) e sem esta
+# entrada a grafia PT escorregava para o catálogo MPC em vez do planeta.
 PLANET_ALIASES: dict[str, str] = {
     "sol": "sun",
     "lua": "moon",
     "mercurio": "mercury",
     "mercúrio": "mercury",
     "terra": "earth",
+    "venus": "venus",
+    "vénus": "venus",
     "marte": "mars",
+    "jupiter": "jupiter",
     "júpiter": "jupiter",
     "saturno": "saturn",
     "urano": "uranus",
+    "úrano": "uranus",
     "neptuno": "neptune",
 }
 
