@@ -8,6 +8,8 @@ partilhado (usada pelo painel "Esta Noite" e pelo planeador de sessão).
 from datetime import UTC, datetime
 from unittest.mock import patch
 
+import pytest
+
 import app.ephemeris.sun as sun_mod
 from app.ephemeris.service import ts
 
@@ -99,3 +101,34 @@ def test_solar_dark_window_janela_personalizada(app):
                     t_start_arg, t_end_arg, _indicator = fd.call_args[0]
     # A janela pedida é de 6 horas (não as 24 predefinidas).
     assert abs(float(t_end_arg - t_start_arg) * 24.0 - 6.0) < 1e-6
+
+
+# -- estado do céu (twilight_state) ----------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("altitude", "expected_key"),
+    [
+        (10.0, "eph_sky_day"),  # Sol acima do horizonte
+        (-0.833, "eph_sky_civil"),  # exactamente no limiar: banda mais clara
+        (-3.0, "eph_sky_civil"),  # crepúsculo civil
+        (-6.0, "eph_sky_civil"),  # limiar civil/náutico: banda mais clara
+        (-9.0, "eph_sky_nautical"),  # crepúsculo náutico
+        (-12.0, "eph_sky_nautical"),  # limiar náutico/astronómico: banda mais clara
+        (-15.0, "eph_sky_astronomical"),  # crepúsculo astronómico
+        (-18.0, "eph_sky_astronomical"),  # limiar: ainda crepúsculo (escuridão é < −18°)
+        (-18.1, "eph_sky_night"),  # logo abaixo: noite astronómica
+        (-40.0, "eph_sky_night"),  # noite profunda
+    ],
+)
+def test_twilight_state_bands(altitude, expected_key):
+    """Cada banda de altitude do Sol devolve a chave i18n correcta."""
+    _label, key = sun_mod.twilight_state(altitude)
+    assert key == expected_key
+
+
+def test_twilight_state_rotulos_pt_nao_vazios():
+    """Cada estado tem rótulo PT (fallback visível) e chave i18n própria."""
+    for state, (label, key) in sun_mod.SKY_STATE_KEYS.items():
+        assert label, f"estado {state} sem rótulo PT"
+        assert key.startswith("eph_sky_"), f"estado {state} com chave inesperada: {key}"

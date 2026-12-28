@@ -29,6 +29,7 @@ from app.ephemeris.service import (
     update_de440_kernel,
     update_mpc_data,
 )
+from app.ephemeris.sun import altitude_of, twilight_state
 from app.ephemeris.visibility import find_rise_set, find_transit
 from app.observations.suggestions import user_target_suggestions
 from app.timezone_utils import format_hm_local, format_phase_when, get_user_timezone
@@ -263,6 +264,23 @@ def calculate():
                     payload["moon_set"] = format_hm_local(moon_set, user_tz)
             except Exception:
                 logger.debug("Sem posição da Lua nas efemérides de %s.", target_name)
+
+        # Estado do céu no instante calculado (altitude do Sol): diz se é dia,
+        # crepúsculo civil/náutico/astronómico ou noite astronómica — contexto
+        # essencial quando se calcula um alvo num horário qualquer ("é dia?"
+        # responde-se à pergunta antes de se planear a sessão). Só faz sentido
+        # com observador topocêntrico (satélites ficam de fora, tal como a
+        # culminação). Degradação graciosa: sem kernel DE440 ou em falha de
+        # cálculo os campos são omitidos e o cliente não mostra as linhas.
+        if observer is not None:
+            try:
+                sun_alt_deg = float(altitude_of(planets["sun"], observer, t))
+                sky_label, sky_key = twilight_state(sun_alt_deg)
+                payload["sky_alt"] = f"{sun_alt_deg:.1f}°"
+                payload["sky_label"] = sky_label
+                payload["sky_key"] = sky_key
+            except Exception:
+                logger.debug("Sem estado do céu nas efemérides de %s.", target_name)
         return jsonify(payload)
     except EphemerisDataUnavailable as exc:
         # Mensagem dinâmica do kernel (mantida em PT por desenho); o cliente

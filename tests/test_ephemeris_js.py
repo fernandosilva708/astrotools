@@ -47,6 +47,10 @@ globalThis.t = (key, vars) => {
         eph_transit_airmass: "Masa de aire (culminação)",
         eph_rise: "Nascer",
         eph_set: "Pôr",
+        eph_sky_state: "Estado do Céu",
+        eph_sun_altitude: "Altitude do Sol",
+        eph_sky_night: "Noite Astronómica",
+        eph_sky_civil: "Crepúsculo Civil",
         eph_no_ephemeris: "Não há efemérides",
         eph_update_error: "Erro ao atualizar efemérides.",
         eph_invalid_date: "Formato de data inválido. Use AAAA-MM-DD.",
@@ -631,6 +635,70 @@ def test_sucesso_com_apenas_naser_da_lua_omite_por(node, tmp_path):
         tmp_path,
     )
     assert result == {"rowCount": 8, "lastLabel": "Nascer da Lua"}
+
+
+def test_sucesso_com_estado_do_ceu_adiciona_duas_linhas(node, tmp_path):
+    """Quando o servidor devolve sky_key/sky_alt, a tabela ganha as linhas do
+    estado do céu (traduzido pela chave, com o rótulo PT como fallback) e da
+    altitude do Sol — as duas últimas linhas do bloco de sucesso."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "m31",
+                    ra: "00h42m",
+                    dec: "41°16'",
+                    alt: "60.0000°",
+                    az: "120.0000°",
+                    sky_alt: "-25.0°",
+                    sky_label: "Noite Astronómica",
+                    sky_key: "eph_sky_night",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return __serialize(__nodes["results"].children[0]);
+            })()""",
+        },
+        tmp_path,
+    )
+    rows = result["children"][0]["children"]
+    assert len(rows) == 7
+    # As duas últimas linhas são o estado do céu e a altitude do Sol.
+    sky_row, sun_row = rows[-2], rows[-1]
+    assert sky_row["children"][0]["children"][0]["text"] == "Estado do Céu"
+    assert sky_row["children"][1]["text"] == "Noite Astronómica"
+    assert sun_row["children"][0]["children"][0]["text"] == "Altitude do Sol"
+    assert sun_row["children"][1]["text"] == "-25.0°"
+
+
+def test_sucesso_sem_estado_do_ceu_omite_linhas(node, tmp_path):
+    """Payload sem sky_key (satélites ou falha de cálculo): as linhas do estado
+    do céu ficam de fora e a tabela mantém o número base de linhas."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "iss",
+                    ra: "05h00m",
+                    dec: "-10°00'",
+                    alt: "30.0000°",
+                    az: "180.0000°",
+                    distance: "420.0 km",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return __serialize(__nodes["results"].children[0]).children[0].children.length;
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == 6
 
 
 def test_sucesso_com_culminacao_adiciona_duas_linhas(node, tmp_path):

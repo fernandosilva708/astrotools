@@ -182,6 +182,15 @@
                         `${data.moon_age} ${t("obs_moon_days_unit")}`
                     );
                 }
+                // Estado do céu no instante calculado (altitude do Sol): dia,
+                // crepúsculo civil/náutico/astronómico ou noite astronómica.
+                // O estado traduz-se pela chave i18n com o rótulo PT como
+                // fallback (t(key, fallback)); omitido sem kernel DE440 ou
+                // para satélites (sem observador topocêntrico).
+                if (data.sky_key) {
+                    appendRow(tbody, t("eph_sky_state"), t(data.sky_key, data.sky_label));
+                    appendRow(tbody, t("eph_sun_altitude"), data.sky_alt);
+                }
                 table.appendChild(tbody);
                 resultsDiv.replaceChildren(table);
             } else if (data.error_key && typeof t === "function") {

@@ -22,6 +22,47 @@ logger = logging.getLogger(__name__)
 # suficientemente escuro para observação de objectos de céu profundo.
 ASTRO_DARKNESS_THRESHOLD = -18.0
 
+# Limiares do estado do céu num instante dado (altitude do Sol em graus).
+# O limiar do horizonte é o aparente (−0,833°, refração incluída); os de
+# crepúsculo civil/náutico/astronómico são os valores standard de alfândega
+# e navegação. As chaves i18n vivem nas constantes abaixo (a guarda de chaves
+# mortas reconhece-as como consumidoras).
+SUN_UP_THRESHOLD = -0.833
+CIVIL_TWILIGHT_THRESHOLD = -6.0
+NAUTICAL_TWILIGHT_THRESHOLD = -12.0
+
+# Estado do céu → (rótulo PT, chave i18n). O rótulo PT é o fallback visível
+# quando o cliente não consegue traduzir a chave (mesmo padrão da fase lunar).
+SKY_STATE_KEYS = {
+    "day": ("Dia", "eph_sky_day"),
+    "civil": ("Crepúsculo Civil", "eph_sky_civil"),
+    "nautical": ("Crepúsculo Náutico", "eph_sky_nautical"),
+    "astronomical": ("Crepúsculo Astronómico", "eph_sky_astronomical"),
+    "night": ("Noite Astronómica", "eph_sky_night"),
+}
+
+
+def twilight_state(altitude_deg: float) -> tuple[str, str]:
+    """Estado do céu à altitude do Sol dada: ``(rótulo PT, chave i18n)``.
+
+    Bandas (da mais clara para a mais escura): Dia (Sol acima do horizonte
+    aparente), Crepúsculo Civil (−6° a −0,833°), Crepúsculo Náutico (−12° a
+    −6°), Crepúsculo Astronómico (−18° a −12°) e Noite Astronómica (abaixo de
+    −18°, céu suficientemente escuro para céu profundo). Exactamente num
+    limiar conta a banda mais clara (``>=``), coerente com a janela escura
+    (escuridão é Sol < −18° stricto; a −18° exacta ainda é crepúsculo
+    astronómico, não noite).
+    """
+    if altitude_deg > SUN_UP_THRESHOLD:
+        return SKY_STATE_KEYS["day"]
+    if altitude_deg >= CIVIL_TWILIGHT_THRESHOLD:
+        return SKY_STATE_KEYS["civil"]
+    if altitude_deg >= NAUTICAL_TWILIGHT_THRESHOLD:
+        return SKY_STATE_KEYS["nautical"]
+    if altitude_deg >= ASTRO_DARKNESS_THRESHOLD:
+        return SKY_STATE_KEYS["astronomical"]
+    return SKY_STATE_KEYS["night"]
+
 
 def hours_between(t1, t2) -> float:
     """Diferença em horas entre dois ``Time`` de Skyfield."""

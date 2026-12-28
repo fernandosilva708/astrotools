@@ -889,6 +889,121 @@ def test_ephemeris_calculate_alvo_lua_falha_fase_omite_campos(
     mock_moon_altaz.assert_not_called()
 
 
+# -- estado do céu (altitude do Sol) nos resultados do /calculate ----------------
+
+
+@patch("app.ephemeris.routes.moon_rise_set", return_value=(None, None))
+@patch("app.ephemeris.routes.moon_altaz", return_value=(35.5, 210.25))
+@patch("app.ephemeris.routes.altitude_of", return_value=-25.0)
+@patch("app.ephemeris.routes.planets")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_inclui_estado_do_ceu(
+    mock_earth,
+    mock_ts,
+    mock_get_body,
+    mock_planets,
+    mock_altitude_of,
+    mock_moon_altaz,
+    mock_moon_rise_set,
+    auth_client,
+):
+    """Quando há kernel, o payload inclui a altitude do Sol e o estado do céu
+    (noite astronómica a −25°), com rótulo PT e chave i18n traduzível."""
+    mock_get_body.return_value = (MagicMock(), "star")
+    mock_ts.utc.return_value = MagicMock()
+    mock_planets.__getitem__.return_value = MagicMock()  # planets["sun"]/["moon"]
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 45.0
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=1.5))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "m42"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["sky_alt"] == "-25.0°"
+    assert data["sky_label"] == "Noite Astronómica"
+    assert data["sky_key"] == "eph_sky_night"
+
+
+@patch("app.ephemeris.routes.moon_rise_set", return_value=(None, None))
+@patch("app.ephemeris.routes.moon_altaz", return_value=(35.5, 210.25))
+@patch("app.ephemeris.routes.altitude_of", side_effect=RuntimeError("falha simulada"))
+@patch("app.ephemeris.routes.planets")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_falha_sol_omite_estado_do_ceu(
+    mock_earth,
+    mock_ts,
+    mock_get_body,
+    mock_planets,
+    mock_altitude_of,
+    mock_moon_altaz,
+    mock_moon_rise_set,
+    auth_client,
+):
+    """Falha no cálculo solar: os campos sky_* são omitidos sem rebentar a
+    rota (degradação graciosa, mesmo padrão do bloco da Lua)."""
+    mock_get_body.return_value = (MagicMock(), "star")
+    mock_ts.utc.return_value = MagicMock()
+    mock_planets.__getitem__.return_value = MagicMock()
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 45.0
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=1.5))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "m42"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert "sky_alt" not in data
+    assert "sky_key" not in data
+
+
+@patch("app.ephemeris.routes.altitude_of")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.get_body_object")
+def test_ephemeris_calculate_satelite_omite_estado_do_ceu(
+    mock_get_body, mock_ts, mock_altitude_of, auth_client
+):
+    """Satélites não têm observador topocêntrico no ramo próprio: o estado do
+    céu fica de fora (tal como a culminação), sem calcular a altitude do Sol."""
+    mock_ts.utc.return_value = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 30.0
+    mock_dist = MagicMock()
+    mock_dist.km = 420.0
+    mock_topo = MagicMock()
+    mock_topo.altaz.return_value = (mock_alt, mock_alt, mock_dist)
+    mock_topo.radec.return_value = (MagicMock(hours=5.0), MagicMock(degrees=-10.0), None)
+    mock_body = MagicMock()
+    mock_body.__sub__.return_value.at.return_value = mock_topo
+    mock_get_body.return_value = (mock_body, "satellite")
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "iss"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert "sky_key" not in data
+    assert "sky_alt" not in data
+    mock_altitude_of.assert_not_called()
+
+
 @patch("app.ephemeris.routes.planets")
 @patch("app.ephemeris.routes.get_body_object")
 @patch("app.ephemeris.routes.ts")
