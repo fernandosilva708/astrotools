@@ -333,46 +333,230 @@ def _sample_target_curve(body, observer, window_start, window_end) -> tuple[floa
     return best_alt, best_time, points
 
 
+def _curve_minutes(window_start, window_end) -> list[float]:
+    """Instantes (minutos desde o início da janela escura) do mini gráfico."""
+    if window_start is None or window_end is None:
+        return []
+    total_minutes = _hours_between(window_start, window_end) * 60.0
+    minutes: list[float] = []
+    elapsed = 0.0
+    while elapsed <= total_minutes:
+        minutes.append(elapsed)
+        elapsed += CHART_STEP_MINUTES
+    return minutes
+
+
+def _target_entry(
+    name,
+    is_planet,
+    magnitude,
+    size_arcmin,
+    alt_now_deg,
+    az_now_deg,
+    max_alt,
+    culmination,
+    chart,
+    local_tz,
+) -> dict | None:
+    """Monta o dicionário de um alvo (ou ``None`` se estiver demasiado baixo)."""
+    if max_alt < MIN_TARGET_ALTITUDE and alt_now_deg < MIN_TARGET_ALTITUDE:
+        return None
+    # Fotografável: planetas e objetos com tamanho dentro do campo do Seestar.
+    photographable = is_planet or (size_arcmin is not None and size_arcmin <= 90)
+    return {
+        "name": name,
+        "is_planet": is_planet,
+        "magnitude": magnitude,
+        "size_arcmin": size_arcmin,
+        "class": "planeta" if is_planet else classify_target(magnitude),
+        "photographable": photographable,
+        "alt_now": round(float(alt_now_deg), 1),
+        "az_now": round(float(az_now_deg), 1),
+        "max_alt": round(float(max_alt), 1),
+        "culmination": _fmt_hm(culmination, local_tz) if culmination is not None else "—",
+        "chart": chart,
+        "photographed": False,
+    }
+
+
+def _build_targets_batch(
+    observer, window_start, window_end, local_tz, planet_specs, star_specs, now
+) -> list[dict] | None:
+    """Caminho vectorizado: pilha de ``Star`` e vector de instantes por planeta.
+
+    Devolve ``None`` se a avaliação empilhada falhar (observadores simulados
+    com formas inesperadas, falha de cálculo), para o chamador usar o caminho
+    escalar — a degradação graciosa mantém-se exactamente igual.
+    """
+    import numpy as np
+
+    from app.ephemeris.catalog_plan import catalog_altitude_series, catalog_altitudes
+    from app.ephemeris.planet_plan import body_altitudes_over
+
+    minutes = _curve_minutes(window_start, window_end)
+    try:
+        sample_times = [window_start + timedelta(minutes=m) for m in minutes] if minutes else []
+    except Exception:
+        logger.debug("Falha ao construir os instantes do mini gráfico.", exc_info=True)
+        return None
+
+    targets: list[dict] = []
+
+    # Estrelas do catálogo/BD: uma avaliação empilhada por instante.
+    if star_specs:
+        star_dicts = [{"name": name, "ra": ra, "dec": dec} for name, ra, dec, _m, _s in star_specs]
+        alt_nows, az_nows = catalog_altitudes(observer, star_dicts, now)
+        if alt_nows is None or az_nows is None:
+            return None
+        if sample_times:
+            series = catalog_altitude_series(observer, star_dicts, sample_times)
+            if series is None or series.shape != (len(minutes), len(star_specs)):
+                return None
+        else:
+            series = np.zeros((0, len(star_specs)))
+        for j, (name, _ra, _dec, magnitude, size_arcmin) in enumerate(star_specs):
+            if minutes:
+                column = series[:, j]
+                best_idx = int(np.argmax(column))
+                max_alt = float(column[best_idx])
+                culmination = sample_times[best_idx]
+                chart = [
+                    [round(minute), round(float(alt), 1)]
+                    for minute, alt in zip(minutes, column.tolist(), strict=True)
+                ]
+            else:
+                max_alt, culmination, chart = -90.0, None, []
+            entry = _target_entry(
+                name,
+                False,
+                magnitude,
+                size_arcmin,
+                float(alt_nows[j]),
+                float(az_nows[j]),
+                max_alt,
+                culmination,
+                chart,
+                local_tz,
+            )
+            if entry is not None:
+                targets.append(entry)
+
+    # Planetas: um vector de instantes por planeta (o corpo não é empilhável).
+    for name, body, _magnitude, _size in planet_specs:
+        try:
+            alt_now, az_now, _ = observer.at(now).observe(body).apparent().altaz()
+        except Exception:
+            logger.debug("Falha ao calcular alvo %s.", name, exc_info=True)
+            continue
+        if minutes:
+            try:
+                alts = body_altitudes_over(observer, body, window_start, [int(m) for m in minutes])
+                column = np.asarray(alts, dtype=float)
+                if column.shape != (len(minutes),):
+                    raise ValueError("série de altitudes com forma inesperada")
+                best_idx = int(np.argmax(column))
+                max_alt = float(column[best_idx])
+                culmination = sample_times[best_idx]
+                chart = [
+                    [round(minute), round(float(alt), 1)]
+                    for minute, alt in zip(minutes, column.tolist(), strict=True)
+                ]
+            except Exception:
+                # Desalinhamento improvável: caminho escalar só para este alvo.
+                max_alt, culmination, chart = _sample_target_curve(
+                    body, observer, window_start, window_end
+                )
+        else:
+            max_alt, culmination, chart = -90.0, None, []
+        entry = _target_entry(
+            name,
+            True,
+            None,
+            None,
+            float(alt_now.degrees),
+            float(az_now.degrees),
+            max_alt,
+            culmination,
+            chart,
+            local_tz,
+        )
+        if entry is not None:
+            targets.append(entry)
+
+    return targets
+
+
+def _build_targets_scalar(observer, window_start, window_end, local_tz, bodies) -> list[dict]:
+    """Caminho escalar de referência (também fallback da avaliação em lote)."""
+    from datetime import UTC, datetime
+
+    now_datetime = datetime.now(UTC)
+    now = ts.utc(
+        now_datetime.year,
+        now_datetime.month,
+        now_datetime.day,
+        now_datetime.hour,
+        now_datetime.minute,
+    )
+    targets: list[dict] = []
+    for name, body, magnitude, size_arcmin, is_planet in bodies:
+        try:
+            alt_now, az_now, _ = observer.at(now).observe(body).apparent().altaz()
+            max_alt, culmination, chart = _sample_target_curve(
+                body, observer, window_start, window_end
+            )
+        except Exception:
+            logger.debug("Falha ao calcular alvo %s.", name, exc_info=True)
+            continue
+        entry = _target_entry(
+            name,
+            is_planet,
+            magnitude,
+            size_arcmin,
+            float(alt_now.degrees),
+            float(az_now.degrees),
+            max_alt,
+            culmination,
+            chart,
+            local_tz,
+        )
+        if entry is not None:
+            targets.append(entry)
+    return targets
+
+
 def _build_targets(observer, window_start, window_end, local_tz) -> list[dict]:
     """Lista planetas e objetos Messier observáveis na janela escura."""
     from skyfield.api import Star
 
     from app.models import CelestialObject
 
-    targets: list[dict] = []
-
     # Fontes: planetas do kernel DE440 + catálogo da BD (ou Messier em memória).
-    bodies: list[tuple[str, object, float | None, float | None, bool]] = []
+    planet_specs: list[tuple[str, object, float | None, float | None]] = []
     try:
         for name, key in PLANET_TARGETS:
-            bodies.append((name, planets[key], None, None, True))
+            planet_specs.append((name, planets[key], None, None))
     except Exception:
         logger.warning("Falha ao aceder aos planetas do kernel DE440.", exc_info=True)
+        planet_specs = []
 
+    star_specs: list[tuple[str, float, float, float | None, float | None]] = []
     try:
         db_objects = CelestialObject.query.all()
     except Exception:
         db_objects = []
     if db_objects:
         for obj in db_objects:
-            bodies.append(
-                (
-                    obj.name,
-                    Star(ra_hours=obj.ra, dec_degrees=obj.dec),
-                    obj.magnitude,
-                    obj.size_arcmin,
-                    False,
-                )
-            )
+            star_specs.append((obj.name, obj.ra, obj.dec, obj.magnitude, obj.size_arcmin))
     else:
         for entry in messier_entries():
-            bodies.append(
+            star_specs.append(
                 (
                     entry["name"],
-                    Star(ra_hours=entry["ra"], dec_degrees=entry["dec"]),
+                    entry["ra"],
+                    entry["dec"],
                     entry["magnitude"],
                     entry["size_arcmin"],
-                    False,
                 )
             )
 
@@ -385,35 +569,25 @@ def _build_targets(observer, window_start, window_end, local_tz) -> list[dict]:
         now_datetime.minute,
     )
 
-    for name, body, magnitude, size_arcmin, is_planet in bodies:
-        try:
-            alt_now, az_now, _ = observer.at(now).observe(body).apparent().altaz()
-            max_alt, culmination, chart = _sample_target_curve(
-                body, observer, window_start, window_end
+    targets = _build_targets_batch(
+        observer, window_start, window_end, local_tz, planet_specs, star_specs, now
+    )
+    if targets is None:
+        # Degradação: caminho escalar original, alvo a alvo.
+        bodies: list[tuple[str, object, float | None, float | None, bool]] = [
+            (name, body, magnitude, size_arcmin, True)
+            for name, body, magnitude, size_arcmin in planet_specs
+        ] + [
+            (
+                name,
+                Star(ra_hours=ra, dec_degrees=dec),
+                magnitude,
+                size_arcmin,
+                False,
             )
-        except Exception:
-            logger.debug("Falha ao calcular alvo %s.", name, exc_info=True)
-            continue
-        if max_alt < MIN_TARGET_ALTITUDE and alt_now.degrees < MIN_TARGET_ALTITUDE:
-            continue
-        # Fotografável: planetas e objetos com tamanho dentro do campo do Seestar.
-        photographable = is_planet or (size_arcmin is not None and size_arcmin <= 90)
-        targets.append(
-            {
-                "name": name,
-                "is_planet": is_planet,
-                "magnitude": magnitude,
-                "size_arcmin": size_arcmin,
-                "class": "planeta" if is_planet else classify_target(magnitude),
-                "photographable": photographable,
-                "alt_now": round(float(alt_now.degrees), 1),
-                "az_now": round(float(az_now.degrees), 1),
-                "max_alt": round(float(max_alt), 1),
-                "culmination": _fmt_hm(culmination, local_tz) if culmination is not None else "—",
-                "chart": chart,
-                "photographed": False,
-            }
-        )
+            for name, ra, dec, magnitude, size_arcmin in star_specs
+        ]
+        targets = _build_targets_scalar(observer, window_start, window_end, local_tz, bodies)
 
     # Planetas primeiro, depois por altitude máxima na janela (mais observáveis).
     targets.sort(key=lambda t: (not t["is_planet"], -t["max_alt"]))

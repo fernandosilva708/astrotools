@@ -92,7 +92,7 @@ def _times_from_minutes(t_start, minutes: Sequence[int]):
     )
 
 
-def _altitudes_over(observer, body, t_start, minutes: Sequence[int]) -> np.ndarray:
+def body_altitudes_over(observer, body, t_start, minutes: Sequence[int]) -> np.ndarray:
     """Altitudes (graus) do corpo nos minutos dados — uma avaliação vectorizada.
 
     Resultados escalares (observadores simulados nos testes) são distribuídos
@@ -156,7 +156,7 @@ def planet_transits(
         results: dict[str, datetime | None] = {}
         for name, short_key in PLANNER_PLANETS:
             body = planets[PLANET_KEYS[short_key]]
-            coarse = _altitudes_over(observer, body, t_start, coarse_minutes)
+            coarse = body_altitudes_over(observer, body, t_start, coarse_minutes)
             if len(coarse) != len(coarse_minutes):
                 return None
             best_idx = int(np.argmax(coarse))
@@ -164,7 +164,7 @@ def planet_transits(
             lo = max(0, peak_minute - coarse_step_minutes)
             hi = min(total_minutes, peak_minute + coarse_step_minutes)
             fine_minutes = list(range(lo, hi + 1, fine_step_minutes))
-            fine = _altitudes_over(observer, body, t_start, fine_minutes)
+            fine = body_altitudes_over(observer, body, t_start, fine_minutes)
             best_alt = float(coarse[best_idx])
             best_minute = peak_minute
             for minute, alt in zip(fine_minutes, fine.tolist(), strict=True):
@@ -212,7 +212,7 @@ def planet_object_windows(
         results: dict[str, dict | None] = {}
         for name, short_key in PLANNER_PLANETS:
             body = planets[PLANET_KEYS[short_key]]
-            alts = _altitudes_over(observer, body, t_start, minutes)
+            alts = body_altitudes_over(observer, body, t_start, minutes)
             if len(alts) != len(minutes):
                 return None
             segments = _high_intervals_minutes(alts, total_minutes, step, min_altitude_deg)

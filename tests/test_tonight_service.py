@@ -559,6 +559,75 @@ def test_build_targets_alvo_com_falha_e_saltado(app):
     assert targets == []
 
 
+# -- _curve_minutes / caminho em lote ------------------------------------------------
+
+
+def test_curve_minutes_sem_janela_devolve_lista_vazia():
+    from app.tonight.service import _curve_minutes
+
+    assert _curve_minutes(None, None) == []
+
+
+def test_curve_minutes_passo_de_15_minutos(app):
+    """A grelha (0, 15, ..., 90) tem 7 pontos, igual à amostragem escalar."""
+    from datetime import timedelta
+
+    from app.ephemeris.service import ts
+    from app.tonight.service import _curve_minutes
+
+    with app.app_context():
+        t0 = ts.utc(2026, 12, 25, 0, 0)
+        minutes = _curve_minutes(t0, t0 + timedelta(minutes=90))
+    assert minutes == [0.0, 15.0, 30.0, 45.0, 60.0, 75.0, 90.0]
+
+
+def test_build_targets_usa_caminho_escalar_quando_serie_empilhada_falha(app):
+    """Se a série empilhada não vier, o caminho escalar (com _sample_target_curve) corre."""
+    from datetime import timedelta
+    from unittest.mock import patch
+
+    import app.tonight.service as tonight
+    from app.ephemeris.service import ts
+
+    called = {"scalar": 0}
+
+    def fake_scalar(body, observer, ws, we):
+        called["scalar"] += 1
+        return 50.0, None, [[0, 50.0]]
+
+    with app.app_context():
+        t0 = ts.utc(2026, 12, 25, 0, 0)
+        t1 = t0 + timedelta(minutes=90)
+        with patch.object(tonight, "planets", {}):
+            with patch.object(tonight, "ts", ts):
+                with patch("app.models.CelestialObject.query") as q:
+                    q.all.side_effect = RuntimeError("sem BD")
+                    with patch.object(
+                        tonight,
+                        "messier_entries",
+                        return_value=[
+                            {
+                                "name": "M31",
+                                "ra": 0.712,
+                                "dec": 41.269,
+                                "magnitude": 3.4,
+                                "size_arcmin": 178.0,
+                            }
+                        ],
+                    ):
+                        with patch(
+                            "app.ephemeris.catalog_plan.catalog_altitude_series",
+                            return_value=None,
+                        ):
+                            with patch.object(
+                                tonight, "_sample_target_curve", side_effect=fake_scalar
+                            ):
+                                targets = tonight._build_targets(_FakeObserver(), t0, t1, UTC)
+    assert called["scalar"] == 1
+    assert len(targets) == 1
+    assert targets[0]["name"] == "M31"
+
+
 # -- _photographed_messier_names ----------------------------------------------------
 
 

@@ -88,6 +88,39 @@ def catalog_altitudes(observer, objects: Sequence[dict], moment):
         return None, None
 
 
+def catalog_altitude_series(
+    observer, objects: Sequence[dict], moments: Sequence
+) -> np.ndarray | None:
+    """Matriz de altitudes (instantes × objetos) por pilha de ``Star``.
+
+    Uma avaliação empilhada por instante (em vez de uma por objeto/instante):
+    com o catálogo completo e ~50 instantes da noite, o painel "Esta Noite"
+    despacha ~5000 avaliações escalares em ~50 empilhadas. Devolve um array
+    2-D ou ``None`` em falha de cálculo (o chamador usa o caminho escalar).
+    Resultados escalares (observadores simulados nos testes) são distribuídos
+    por todos os objetos.
+    """
+    try:
+        if not objects:
+            return np.zeros((len(moments), 0))
+        if not moments:
+            return np.zeros((0, len(objects)))
+        star = _stacked_star(objects)
+        rows: list[np.ndarray] = []
+        for moment in moments:
+            alt, _, _ = observer.at(moment).observe(star).apparent().altaz()
+            alts = np.asarray(alt.degrees, dtype=float)
+            if alts.ndim == 0:
+                alts = np.full(len(objects), float(alts))
+            elif alts.shape[0] != len(objects):
+                return None
+            rows.append(alts)
+        return np.array(rows)
+    except Exception:
+        logger.warning("Falha ao calcular as séries de altitudes do catálogo.", exc_info=True)
+        return None
+
+
 def catalog_transits(
     observer,
     objects: Sequence[dict],
