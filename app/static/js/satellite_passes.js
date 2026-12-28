@@ -73,14 +73,17 @@
     }
 
     btn.addEventListener("click", async function () {
-        const satellite = document.getElementById("satellite").value;
+        // Na página de satélites o satélite vem do <select>; na página da ISS
+        // não há select e o endpoint usa a ISS por omissão (payload vazio).
+        const select = document.getElementById("satellite");
+        const payload = select ? { satellite: select.value } : {};
         const results = document.getElementById("passes-results");
         btn.setAttribute("aria-busy", "true");
         try {
             const res = await fetch(btn.getAttribute("data-passes-url"), {
                 method: "POST",
                 headers: { "Content-Type": "application/json", "X-CSRFToken": getCsrfToken() },
-                body: JSON.stringify({ satellite: satellite }),
+                body: JSON.stringify(payload),
             });
             const data = await res.json();
             // error_key permite traduzir os erros fixos do servidor; sem ele

@@ -436,6 +436,25 @@ def test_passes_sem_passagens_mostra_aviso(node, tmp_path):
     assert result["text"] == "Sem passagens acima do limiar neste período."
 
 
+def test_passes_pagina_iss_sem_select_envia_payload_vazio(node, tmp_path):
+    """Na página da ISS não há <select> de satélite: o payload vai vazio e o
+    endpoint usa a ISS por omissão."""
+    result = _run_js(
+        node,
+        SATELLITES_PASSES_JS,
+        _passes_setup().replace(
+            '__nodes["satellite"] = { value: "ISS (ZARYA)" };', ""
+        ),
+        """(async () => {
+            await __nodes["btn-calc-passes"].listeners.click();
+            const call = __fetchCalls[0] || {};
+            return { body: call.body ? JSON.parse(call.body) : null };
+        })()""",
+        tmp_path,
+    )
+    assert result["body"] == {}
+
+
 def test_passes_erro_traduz_error_key(node, tmp_path):
     """Erro do servidor com error_key é traduzido pelo motor t()."""
     result = _run_js(

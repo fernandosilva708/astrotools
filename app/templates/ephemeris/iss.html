@@ -26,8 +26,18 @@
         Aguardando cálculo...
     </div>
 </article>
+
+<article>
+    <h2 data-i18n="sat_pass_title">Próximas Passagens</h2>
+    <p data-i18n="sat_pass_desc">Passagens do satélite acima de 10° de altitude nas próximas 24 horas, na sua localização.</p>
+    <button type="button" id="btn-calc-passes" data-passes-url="{{ url_for('ephemeris.calculate_passes') }}" data-i18n="sat_pass_button">Calcular Passagens</button>
+    <div id="passes-results" role="status" aria-live="polite">
+        <p data-i18n="iss_pass_hint">Calcule as próximas passagens da ISS sobre a sua localização.</p>
+    </div>
+</article>
 {% endblock %}
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/iss.js') }}"></script>
+<script src="{{ url_for('static', filename='js/satellite_passes.js') }}"></script>
 {% endblock %}

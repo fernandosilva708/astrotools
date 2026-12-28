@@ -58,6 +58,9 @@ def test_ephemeris_pages_load(auth_client):
     response = auth_client.get("/ephemeris/iss")
     assert response.status_code == 200
     assert b"ISS" in response.data
+    # Cartão de passagens da ISS (ciclo 29): botão e contentor de resultados.
+    assert b"btn-calc-passes" in response.data
+    assert b"passes-results" in response.data
 
 
 @patch("app.ephemeris.routes.earth")
