@@ -9,6 +9,7 @@ from app.catalog import (
     messier_entries,
     messier_lookup,
     normalize_target_name,
+    resolve_messier,
 )
 
 
@@ -58,3 +59,34 @@ def test_messier_lookup_cruza_nomes_normalizados():
     # Designações com prefixo redundante convergem para a mesma entrada.
     assert normalize_target_name("Messier 31") in lookup
     assert lookup[normalize_target_name("Messier 31")] is lookup["31"]
+
+
+def test_resolve_messier_formas_canonicas():
+    """As formas "M<n>", "m <n>" e "messier <n>" resolvem a mesma entrada."""
+    casos = (
+        ("M13", "M13"),
+        ("m 31", "M31"),
+        ("Messier 42", "M42"),
+        ("M 110", "M110"),
+        # Texto adicional depois do número não impede a correspondência.
+        ("M42 Orion Nebula", "M42"),
+    )
+    for alvo, esperado in casos:
+        entrada = resolve_messier(alvo)
+        assert entrada is not None, alvo
+        assert entrada["name"] == esperado
+
+
+def test_resolve_messier_exige_prefixo_e_limite():
+    """Sem o prefixo Messier (ou fora de 1–110) não há correspondência.
+
+    Evita colisões com designações de asteroides ("1 Ceres") e números soltos,
+    que devem continuar a fluir para o catálogo MPC.
+    """
+    assert resolve_messier("13") is None
+    assert resolve_messier("1 Ceres") is None
+    assert resolve_messier("2024 AB") is None
+    assert resolve_messier("M134") is None
+    assert resolve_messier("M0") is None
+    assert resolve_messier("Merope") is None
+    assert resolve_messier("") is None

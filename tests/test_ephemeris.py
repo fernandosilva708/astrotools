@@ -1,5 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import math
+import re
 from datetime import UTC, datetime
 from unittest.mock import MagicMock, patch
 
@@ -75,7 +76,9 @@ def test_ephemeris_index_datalist_sugestoes(auth_client, app):
         assert user is not None
         # Alvo já observado: tem de aparecer no datalist.
         db.session.add(
-            Observation(target="NGC 7000", observed_at=datetime(2026, 12, 1, 22, 0), user_id=user.id)
+            Observation(
+                target="NGC 7000", observed_at=datetime(2026, 12, 1, 22, 0), user_id=user.id
+            )
         )
         # Alvo duplicado (diferença de maiúsculas): não deve duplicar.
         db.session.add(
@@ -92,6 +95,21 @@ def test_ephemeris_index_datalist_sugestoes(auth_client, app):
     assert b'<option value="NGC 7000">' in response.data
     # "m42" observado colapsa com a sugestão canónica "M42" (uma só vez).
     assert response.data.count(b'<option value="M42">') == 1
+
+
+def test_ephemeris_index_datalist_inclui_catalogo_messier(auth_client):
+    """O datalist sugere os 110 objetos Messier (catálogo partilhado ``app.catalog``),
+    além dos corpos do kernel e da ISS — cada um uma única vez (ciclo 37)."""
+    response = auth_client.get("/ephemeris/")
+    assert response.status_code == 200
+    html = response.data.decode()
+    # Amostras do catálogo Messier presentes no datalist.
+    for nome in ("M1", "M13", "M42", "M110"):
+        assert f'<option value="{nome}">' in html
+    # Todos os 110 Messier sugeridos, sem duplicados (padrão "M<digit>").
+    messier_opts = re.findall(r'<option value="(M\d+)">', html)
+    assert len(messier_opts) == 110
+    assert len(set(messier_opts)) == 110
 
 
 @patch("app.ephemeris.routes.earth")

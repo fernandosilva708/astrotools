@@ -16,6 +16,7 @@ from typing import Any
 
 from skyfield.api import Loader, Star
 
+from app.catalog import resolve_messier
 from app.models import CelestialObject
 
 logger = logging.getLogger(__name__)
@@ -70,22 +71,13 @@ PLANET_ALIASES: dict[str, str] = {
 # alvo é a própria Lua, e omite o bloco de posição da Lua (redundante — a
 # altitude/azimute/nascer/pôr da Lua já são os resultados principais).
 MOON_TARGET_NAMES: frozenset[str] = frozenset(
-    name
-    for name, key in (*PLANET_KEYS.items(), *PLANET_ALIASES.items())
-    if key == "moon"
+    name for name, key in (*PLANET_KEYS.items(), *PLANET_ALIASES.items()) if key == "moon"
 )
 
-# Catálogo estático de reserva para alvos frequentes quando não há registo na
-# base de dados (consultado por nome normalizado, com ou sem espaços internos).
-STATIC_TARGET_CATALOG: dict[str, dict[str, float]] = {
-    "m31": {"ra": 0.712, "dec": 41.269},
-    "m42": {"ra": 5.583, "dec": -5.391},
-    "m45": {"ra": 3.784, "dec": 24.116},
-}
-
 # Sugestões para o datalist do campo alvo da página de efemérides: corpos do
-# kernel DE440 (grafia PT), a ISS e o catálogo estático de reserva. São dados,
-# não rótulos de interface — não precisam de chaves i18n.
+# kernel DE440 (grafia PT) e a ISS. Os objetos de céu profundo Messier são
+# sugeridos a partir do catálogo partilhado ``app.catalog`` (fonte única), não
+# listados aqui. São dados, não rótulos de interface — sem chaves i18n.
 SUGGESTED_TARGET_NAMES: tuple[str, ...] = (
     "Sol",
     "Lua",
@@ -98,9 +90,6 @@ SUGGESTED_TARGET_NAMES: tuple[str, ...] = (
     "Úrano",
     "Neptuno",
     "ISS",
-    "M31",
-    "M42",
-    "M45",
 )
 
 
@@ -592,10 +581,13 @@ def get_body_object(target_name: str) -> tuple[Any, str] | tuple[None, None]:
     if db_obj:
         return Star(ra_hours=db_obj.ra, dec_degrees=db_obj.dec), "star"
 
-    # Catálogo estático básico de reserva
-    coords = STATIC_TARGET_CATALOG.get(target_clean) or STATIC_TARGET_CATALOG.get(target_collapsed)
-    if coords:
-        return Star(ra_hours=coords["ra"], dec_degrees=coords["dec"]), "star"
+    # Catálogo Messier (110 objetos de céu profundo): resolvido por número
+    # ("M13", "M 31", "messier 42") antes do recurso ao catálogo MPC, para que
+    # um objeto Messier não escorregue para o download de ~91 MB do MPCORB.DAT.
+    # Subsume o antigo catálogo estático de reserva (M31/M42/M45).
+    messier = resolve_messier(target_name)
+    if messier is not None:
+        return Star(ra_hours=messier["ra"], dec_degrees=messier["dec"]), "star"
 
     # Tentativa de correspondência com asteroide no catálogo MPC (MPCORB)
     body, body_type = get_mpc_minor_planet(target_clean)

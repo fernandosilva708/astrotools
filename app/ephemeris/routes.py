@@ -7,6 +7,7 @@ from flask import Blueprint, jsonify, render_template, request
 from flask_login import current_user, login_required
 from skyfield.api import wgs84
 
+from app.catalog import messier_entries
 from app.decorators import admin_required
 from app.ephemeris.airmass import airmass
 from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set
@@ -75,10 +76,15 @@ def index():
     # observações: /ephemeris/?target=M31). Limitado para não inflar o DOM.
     prefill_target = request.args.get("target", "").strip()[:80]
     # Sugestões para o datalist do campo alvo: primeiro os corpos suportados
-    # pelo cálculo, depois os alvos já observados pelo utilizador (mesma fonte
-    # do diário), sem duplicar nomes já sugeridos (comparação sem maiúsculas).
+    # pelo cálculo, depois o catálogo Messier completo (fonte única partilhada)
+    # e por fim os alvos já observados pelo utilizador (mesma fonte do diário),
+    # sem duplicar nomes já sugeridos (comparação sem maiúsculas).
     suggestions = list(SUGGESTED_TARGET_NAMES)
     seen = {name.lower() for name in suggestions}
+    for entry in messier_entries():
+        if entry["name"].lower() not in seen:
+            seen.add(entry["name"].lower())
+            suggestions.append(entry["name"])
     for name in user_target_suggestions(current_user.id):
         if name.lower() not in seen:
             seen.add(name.lower())
@@ -255,9 +261,7 @@ def calculate():
                 payload["moon_alt"] = f"{moon_alt_deg:.2f}°"
                 payload["moon_az"] = f"{moon_az_deg:.2f}°"
                 user_tz = get_user_timezone(current_user)
-                moon_rise, moon_set = moon_rise_set(
-                    moon, moon_observer, t, t + timedelta(hours=24)
-                )
+                moon_rise, moon_set = moon_rise_set(moon, moon_observer, t, t + timedelta(hours=24))
                 if moon_rise is not None:
                     payload["moon_rise"] = format_hm_local(moon_rise, user_tz)
                 if moon_set is not None:
@@ -470,7 +474,9 @@ def calculate_passes():
     # /ephemeris/calculate): satélite - local do observador.
     topos = wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev)
     observer = satellite - topos
-    passes = find_passes(observer, datetime.now(UTC), hours=hours, min_altitude_degrees=min_altitude)
+    passes = find_passes(
+        observer, datetime.now(UTC), hours=hours, min_altitude_degrees=min_altitude
+    )
 
     user_tz = get_user_timezone(current_user)
     payload_passes = []

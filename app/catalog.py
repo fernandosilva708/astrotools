@@ -214,3 +214,28 @@ def normalize_target_name(name: str) -> str:
 def messier_lookup() -> dict[str, dict]:
     """Mapa de nome normalizado -> entrada Messier para cruzamento rápido."""
     return {normalize_target_name(entry["name"]): entry for entry in messier_entries()}
+
+
+# Extração do número Messier a partir de um nome de alvo: exige o prefixo
+# "M"/"messier" (com espaço opcional) para não colidir com designações de
+# asteroides ("1 Ceres") ou com números soltos. Aceita texto adicional
+# ("M42 Orion Nebula") e a forma com espaço interno ("M 31").
+_MESSIER_DESIGNATION_RE = re.compile(r"^\s*(?:messier|m)\s*(\d{1,3})\b", re.IGNORECASE)
+
+
+def resolve_messier(target: str) -> dict | None:
+    """Resolve um nome de alvo para uma entrada do catálogo Messier.
+
+    Devolve a entrada normalizada (``name``/``ra``/``dec``/``magnitude``/...)
+    ou ``None`` quando o alvo não corresponde a um dos 110 objetos Messier.
+    É a fonte única usada pelo resolver das efemérides para objetos de céu
+    profundo fixos, evitando que um "M13" escorregue para o download de 91 MB
+    do catálogo MPC.
+    """
+    match = _MESSIER_DESIGNATION_RE.match((target or "").strip())
+    if match is None:
+        return None
+    number = int(match.group(1))
+    if not 1 <= number <= 110:
+        return None
+    return messier_lookup().get(str(number))

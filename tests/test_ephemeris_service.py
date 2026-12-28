@@ -7,6 +7,7 @@ com mocks e directórios temporários, sem tocar na rede.
 
 import threading
 import time
+from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -14,6 +15,10 @@ import pytest
 import app.ephemeris.service as service
 from app import db
 from app.models import CelestialObject
+
+# Kernel DE440 local para validação numérica (mesmo padrão dos testes de
+# visibilidade); os testes com ``skipif`` correm só quando está disponível.
+_DE440 = Path(__file__).resolve().parent.parent / "instance" / "ephem_data" / "de440.bsp"
 
 
 @pytest.fixture
@@ -514,11 +519,61 @@ def test_get_body_object_catalogo_db(app):
         assert body is not None
 
 
-def test_get_body_object_catalogo_estatico(app):
+def test_get_body_object_catalogo_messier(app):
+    """M31 (e os demais Messier) resolvem pelo catálogo partilhado, não por um
+    catálogo estático próprio — o antigo STATIC_TARGET_CATALOG foi substituído
+    pelo catálogo Messier completo (ciclo 37)."""
     with app.app_context():
         body, kind = service.get_body_object("M31")
         assert kind == "star"
         assert body is not None
+
+
+def test_get_body_object_messier_completo_sem_tocar_no_mpc(app):
+    """Os 110 objetos Messier resolvem como estrelas fixas sem escorregar para o
+    catálogo MPC (que aciona o download de ~91 MB do MPCORB.DAT)."""
+    from app.catalog import messier_entries
+
+    with app.app_context():
+        with (
+            patch.object(
+                service, "get_mpc_minor_planet", side_effect=AssertionError("não deve ir ao MPC")
+            ),
+            patch.object(service, "get_mpc_body", side_effect=AssertionError("não deve ir ao MPC")),
+        ):
+            for entrada in messier_entries():
+                body, kind = service.get_body_object(entrada["name"])
+                assert kind == "star", entrada["name"]
+                assert body is not None, entrada["name"]
+                # As coordenadas materializadas coincidem com o catálogo.
+                assert round(body.ra.hours, 3) == round(entrada["ra"], 3)
+                assert round(body.dec.degrees, 3) == round(entrada["dec"], 3)
+
+
+@pytest.mark.skipif(not _DE440.exists(), reason="kernel DE440 não disponível")
+def test_get_body_object_messier_kernel_real_m13(app):
+    """Kernel real: M13 resolvido pelo catálogo Messier é observável e as suas
+    coordenadas materializadas coincidem com o catálogo (validação numérica)."""
+    from skyfield.api import wgs84
+
+    from app.catalog import resolve_messier
+    from app.ephemeris.service import earth, ts
+
+    body, kind = service.get_body_object("M13")
+    assert kind == "star"
+    assert body is not None
+    entrada = resolve_messier("M13")
+    assert entrada is not None
+    assert round(body.ra.hours, 3) == round(entrada["ra"], 3)
+    assert round(body.dec.degrees, 3) == round(entrada["dec"], 3)
+
+    # Posição topocêntrica desde Lisboa num instante concreto: altitude e
+    # azimute válidos (a culminação de M13, dec +36°, é alta para o inverno).
+    observer = earth + wgs84.latlon(latitude_degrees=38.7, longitude_degrees=-9.1)
+    t = ts.utc(2026, 12, 28, 23, 30)
+    alt, az, _ = observer.at(t).observe(body).apparent().altaz()
+    assert -90.0 <= alt.degrees <= 90.0
+    assert 0.0 <= az.degrees < 360.0
 
 
 def test_get_body_object_asteroide_mpc(app):
