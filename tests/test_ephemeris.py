@@ -677,6 +677,21 @@ def test_ephemeris_index_prefill_target(auth_client):
     assert 'value="a&#34;b"' in response3.data.decode()
 
 
+def test_ephemeris_index_campo_hora(auth_client):
+    """O formulário tem campo de hora opcional traduzível (ciclo 33).
+
+    Sem hora o servidor assume 00:00 UTC; com hora o cliente converte do fuso
+    local para UTC ISO antes de enviar (ver ``ephemeris.js``).
+    """
+    response = auth_client.get("/ephemeris/")
+    assert response.status_code == 200
+    body = response.data.decode()
+    assert 'id="time"' in body
+    assert 'type="time"' in body
+    # O rótulo é traduzível e reutiliza a chave existente eph_time.
+    assert 'data-i18n="eph_time"' in body
+
+
 # -- posição da Lua nos resultados do /calculate ---------------------------------
 
 

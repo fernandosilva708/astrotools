@@ -10,6 +10,7 @@ via Node (mesmo padrão de ``tests/test_weather_js.py``).
 """
 
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
@@ -58,8 +59,14 @@ def node():
     return shutil.which("node")
 
 
-def _run_ephemeris_js(node: str, script: dict[str, object], tmp_path) -> dict:
-    """Executa ``script`` num DOM simulado com ephemeris.js carregado."""
+def _run_ephemeris_js(
+    node: str, script: dict[str, object], tmp_path, env: dict[str, str] | None = None
+) -> dict:
+    """Executa ``script`` num DOM simulado com ephemeris.js carregado.
+
+    ``env`` permite fixar variáveis de ambiente (ex.: ``TZ``) no processo
+    Node — necessário para testes determinísticos de conversão de fuso.
+    """
     harness = f"""
 class FakeNode {{
     constructor(tag) {{
@@ -164,6 +171,7 @@ require({json.dumps(str(EPHEMERIS_JS))});
         text=True,
         encoding="utf-8",
         timeout=30,
+        env={**os.environ, **(env or {})},
     )
     assert proc.returncode == 0, f"ephemeris.js falhou no harness: {proc.stderr}"
     assert proc.stdout and proc.stdout.strip(), f"harness sem stdout; stderr: {proc.stderr}"
@@ -186,6 +194,7 @@ __nodes["lat"] = Object.assign(new FakeNode("INPUT"), {value: "41.1"});
 __nodes["lon"] = Object.assign(new FakeNode("INPUT"), {value: "-8.6"});
 __nodes["elevation"] = Object.assign(new FakeNode("INPUT"), {value: "100"});
 __nodes["date"] = Object.assign(new FakeNode("INPUT"), {value: "2026-12-25"});
+__nodes["time"] = Object.assign(new FakeNode("INPUT"), {value: ""});
 __nodes["results"] = new FakeNode("DIV");"""
         )
     if with_bsp:
@@ -241,12 +250,18 @@ def test_data_de_hoje_predefinida_no_campo_date(node, tmp_path):
 
 
 def test_submit_envia_payload_e_csrf(node, tmp_path):
-    """O submit faz POST JSON com URL, headers e corpo correctos."""
+    """O submit faz POST JSON com URL, headers e corpo correctos.
+
+    Sem hora no campo (utilizador limpa o prefill), o payload envia só a data
+    e o servidor assume 00:00 UTC — comportamento anterior mantido como
+    alternativa.
+    """
     result = _run_ephemeris_js(
         node,
         {
             "extra_setup": _setup(),
             "evaluate": """(async () => {
+                __nodes["time"].value = "";  // caminho "só data" (sem hora)
                 __fetchData = {status: "success", target: "m42"};
                 let prevented = false;
                 __nodes["ephemerisForm"].listeners.submit({
@@ -280,6 +295,71 @@ def test_submit_envia_payload_e_csrf(node, tmp_path):
             "date": "2026-12-25",
         },
     }
+
+
+def test_campo_time_predefinido_com_hora_actual(node, tmp_path):
+    """O campo de hora recebe a hora local (HH:MM) no carregamento."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                const time = __nodes["time"];
+                return {value: time.value, ok: /^\\d{2}:\\d{2}$/.test(time.value || "")};
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result["ok"] is True, f"hora predefinida fora do formato HH:MM: {result['value']!r}"
+
+
+def test_submit_com_hora_converte_para_utc(node, tmp_path):
+    """Com hora, o payload combina data+hora no fuso local e envia UTC ISO.
+
+    O fuso é fixado em ``JST-9`` (UTC+9, sem horário de verão) para a
+    conversão ser determinística e não-identity: as 14:30 locais de 25/12
+    são as 05:30 UTC do mesmo dia.
+    """
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __nodes["time"].value = "14:30";
+                __fetchData = {status: "success", target: "mars"};
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return {body: JSON.parse(__fetchCalls[0].body)};
+            })()""",
+        },
+        tmp_path,
+        env={"TZ": "JST-9"},
+    )
+    assert result["body"]["date"] == "2026-12-25T05:30+00:00"
+
+
+def test_submit_com_hora_invalida_recorre_a_so_data(node, tmp_path):
+    """Hora não combinável (Date inválido) recorre à data sem hora.
+
+    O guard ``isNaN`` evita enviar string inválida: mantém a data limpa e o
+    servidor assume 00:00 UTC.
+    """
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __nodes["time"].value = "99:99";  // hora inválida -> Date inválido
+                __fetchData = {status: "success", target: "mars"};
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return {body: JSON.parse(__fetchCalls[0].body)};
+            })()""",
+        },
+        tmp_path,
+    )
+    # Combinação inválida: mantém a data sem hora (servidor assume 00:00 UTC).
+    assert result["body"]["date"] == "2026-12-25"
 
 
 def test_payload_com_campos_vacios_usa_zero(node, tmp_path):

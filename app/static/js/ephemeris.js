@@ -15,6 +15,15 @@
         dateInput.valueAsDate = new Date();
     }
 
+    // Hora opcional predefinida com a hora local actual (HH:MM): o cálculo por
+    // defeito passa a ser "agora" em vez de 00:00 UTC.
+    const timeInput = document.getElementById("time");
+    if (timeInput) {
+        const now = new Date();
+        const pad = (n) => String(n).padStart(2, "0");
+        timeInput.value = `${pad(now.getHours())}:${pad(now.getMinutes())}`;
+    }
+
     function getCsrfToken() {
         const meta = document.querySelector('meta[name="csrf-token"]');
         return meta ? meta.getAttribute("content") : "";
@@ -42,12 +51,24 @@
 
     form.addEventListener("submit", async (e) => {
         e.preventDefault();
+        // Data+hora: com hora, combina no fuso local do browser e converte para
+        // UTC ISO ("AAAA-MM-DDTHH:MM+00:00") — sem hora, envia só a data e o
+        // servidor assume 00:00 UTC (comportamento anterior).
+        const dateValue = document.getElementById("date").value;
+        let datePayload = dateValue;
+        const timeValue = timeInput ? timeInput.value : "";
+        if (dateValue && timeValue) {
+            const local = new Date(`${dateValue}T${timeValue}`);
+            if (!isNaN(local.getTime())) {
+                datePayload = local.toISOString().slice(0, 16) + "+00:00";
+            }
+        }
         const body = {
             target: document.getElementById("target").value,
             lat: parseFloat(document.getElementById("lat").value) || 0,
             lon: parseFloat(document.getElementById("lon").value) || 0,
             elevation: parseFloat(document.getElementById("elevation").value) || 0,
-            date: document.getElementById("date").value,
+            date: datePayload,
         };
 
         const resultsDiv = document.getElementById("results");

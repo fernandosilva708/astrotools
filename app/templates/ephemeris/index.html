@@ -41,6 +41,14 @@
                     <span data-i18n="eph_date">Data</span>
                     <input type="date" id="date">
                 </label>
+                {# Hora opcional predefinida com a hora local actual: o cálculo
+                   por defeito passa a ser "agora" em vez de 00:00 UTC. O
+                   cliente combina data+hora no fuso local e converte para UTC
+                   antes de enviar; sem hora, o servidor assume 00:00 UTC. #}
+                <label>
+                    <span data-i18n="eph_time">Hora</span>
+                    <input type="time" id="time">
+                </label>
             </div>
             <button type="submit" data-i18n="eph_calculate">Calcular</button>
         </form>
