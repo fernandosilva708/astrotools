@@ -195,6 +195,49 @@ def test_details_alt_and_title_fall_back_to_filename(client, app):
     assert "<title>nebulosa_orion.jpg — AstroTools</title>" in body
 
 
+def test_details_target_linka_efemerides(client, app):
+    """Com alvo nomeado, os detalhes da galeria ligam às efemérides (ciclo 32).
+
+    Sem alvo, o campo mostra o título como texto simples — títulos não são
+    alvos fiáveis (podem ser nomes de ficheiro ou descrições livres).
+    """
+    create_user(app, "alvo_eph", "alvo_eph@example.com")
+    client.post("/auth/login", data={"username": "alvo_eph", "password": "password123"})
+
+    with app.app_context():
+        owner = User.query.filter_by(username="alvo_eph").first()
+        assert owner is not None
+        com_alvo = GalleryImage(
+            filename="andromeda.jpg",
+            title="M31",
+            filepath="/tmp/andromeda.jpg",
+            target_name="M31",
+            user_id=owner.id,
+        )
+        sem_alvo = GalleryImage(
+            filename="por_do_sol.jpg",
+            title="Por do sol",
+            filepath="/tmp/por_do_sol.jpg",
+            target_name=None,
+            user_id=owner.id,
+        )
+        db.session.add_all([com_alvo, sem_alvo])
+        db.session.commit()
+        id_com, id_sem = com_alvo.id, sem_alvo.id
+
+    resp = client.get(f"/gallery/details/{id_com}")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert '/ephemeris/?target=M31' in body
+
+    resp = client.get(f"/gallery/details/{id_sem}")
+    assert resp.status_code == 200
+    body = resp.get_data(as_text=True)
+    assert "/ephemeris/?target=" not in body
+    # O título aparece como texto simples no campo alvo.
+    assert "Por do sol" in body
+
+
 def test_upload_triggers_auto_solve(client, app, tmp_path, monkeypatch):
     """O upload manual enfileira plate solving automático quando configurado."""
     import io

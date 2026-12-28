@@ -37,7 +37,17 @@
             <div class="card-body">
                 <h2 data-i18n="gallery_tech_data">Dados Técnicos</h2>
                 <ul>
-                    <li><strong data-i18n="gallery_target">Alvo:</strong> {{ image.target_name or image.title or '—' }}</li>
+                    <li>
+                        <strong data-i18n="gallery_target">Alvo:</strong>
+                        {# Com alvo nomeado, liga às efemérides do objecto (mesmo
+                           padrão do índice do diário); sem alvo, mostra o título
+                           como texto simples (títulos não são alvos fiáveis). #}
+                        {% if image.target_name %}
+                            <a href="{{ url_for('ephemeris.index', target=image.target_name) }}">{{ image.target_name }}</a>
+                        {% else %}
+                            {{ image.title or '—' }}
+                        {% endif %}
+                    </li>
                     <li><strong data-i18n="gallery_exposure">Exposição:</strong> {{ image.exposure_time or '—' }}s</li>
                     <li><strong data-i18n="gallery_gain">Ganho:</strong> {{ image.gain or '—' }}</li>
                     <li><strong data-i18n="gallery_captured">Capturada em:</strong> {{ image.captured_at|localdt('%Y-%m-%d %H:%M:%S') if image.captured_at else '—' }}</li>

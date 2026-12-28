@@ -14,7 +14,9 @@
 <div class="grid">
     <section>
         <article>
-            <h2>{{ obs.target }}</h2>
+            {# O alvo liga às efemérides do objecto (mesmo padrão do índice do
+               diário) — permite calcular a visibilidade a partir do registo. #}
+            <h2><a href="{{ url_for('ephemeris.index', target=obs.target) }}">{{ obs.target }}</a></h2>
             <ul>
                 <li>
                     <strong data-i18n="eph_date">Data e Hora:</strong>

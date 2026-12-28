@@ -156,6 +156,8 @@ def test_observation_details_pagina_completa(client, app):
     # A imagem associada aparece com link para a ficha da galeria.
     assert "M42 Light" in body
     assert "/gallery/details/" in body
+    # O alvo no cabeçalho liga às efemérides do objecto (ciclo 32).
+    assert '/ephemeris/?target=M42' in body
 
 
 def test_observation_details_sem_imagens(client, app):
