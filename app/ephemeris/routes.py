@@ -14,6 +14,7 @@ from app.ephemeris.passes import PASS_MIN_ALTITUDE_DEGREES, find_passes
 from app.ephemeris.service import (
     ISS_NAME,
     PLANET_KEYS,
+    SUGGESTED_TARGET_NAMES,
     EphemerisDataUnavailable,
     calculate_iss_distance_au,
     earth,
@@ -28,6 +29,7 @@ from app.ephemeris.service import (
     update_mpc_data,
 )
 from app.ephemeris.visibility import find_rise_set, find_transit
+from app.observations.suggestions import user_target_suggestions
 from app.timezone_utils import format_hm_local, format_phase_when, get_user_timezone
 from app.utils import LocationService, format_exposure
 
@@ -70,7 +72,21 @@ def index():
     # Pré-preenche o alvo quando chega de um link externo (ex.: diário de
     # observações: /ephemeris/?target=M31). Limitado para não inflar o DOM.
     prefill_target = request.args.get("target", "").strip()[:80]
-    return render_template("ephemeris/index.html", loc=loc, prefill_target=prefill_target)
+    # Sugestões para o datalist do campo alvo: primeiro os corpos suportados
+    # pelo cálculo, depois os alvos já observados pelo utilizador (mesma fonte
+    # do diário), sem duplicar nomes já sugeridos (comparação sem maiúsculas).
+    suggestions = list(SUGGESTED_TARGET_NAMES)
+    seen = {name.lower() for name in suggestions}
+    for name in user_target_suggestions(current_user.id):
+        if name.lower() not in seen:
+            seen.add(name.lower())
+            suggestions.append(name)
+    return render_template(
+        "ephemeris/index.html",
+        loc=loc,
+        prefill_target=prefill_target,
+        target_suggestions=suggestions,
+    )
 
 
 @ephemeris_bp.route("/iss")

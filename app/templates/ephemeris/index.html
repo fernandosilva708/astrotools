@@ -12,7 +12,15 @@
         <form id="ephemerisForm" data-calculate-url="{{ url_for('ephemeris.calculate') }}">
             <label>
                 <span data-i18n="eph_target">Objeto Alvo</span>
-                <input type="text" id="target" data-i18n="eph_target_placeholder" placeholder="ex.: Marte, M42, 1P/Halley, Ceres" value="{{ prefill_target or '' }}" required>
+                <input type="text" id="target" data-i18n="eph_target_placeholder" placeholder="ex.: Marte, M42, 1P/Halley, Ceres" value="{{ prefill_target or '' }}" list="eph-target-suggestions" required>
+                {# Sugestões com os corpos suportados e os alvos já observados
+                   (datalist nativo do browser, sem JavaScript — mesmo padrão do
+                   diário de observações). #}
+                <datalist id="eph-target-suggestions">
+                    {% for t in target_suggestions %}
+                    <option value="{{ t }}"></option>
+                    {% endfor %}
+                </datalist>
             </label>
             <div class="grid">
                 <label>

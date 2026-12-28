@@ -441,6 +441,48 @@ def test_get_body_object_planeta(app):
         assert kind == "planet"
 
 
+@pytest.mark.parametrize(
+    ("alias", "kernel_key"),
+    [
+        ("Marte", "mars barycenter"),
+        ("lua", "moon"),
+        ("Sol", "sun"),
+        ("Mercúrio", "mercury barycenter"),
+        ("mercurio", "mercury barycenter"),
+        ("Júpiter", "jupiter barycenter"),
+        ("Terra", "earth"),
+        ("Saturno", "saturn barycenter"),
+        ("Urano", "uranus barycenter"),
+        ("Neptuno", "neptune barycenter"),
+    ],
+)
+def test_get_body_object_alias_pt(app, alias, kernel_key):
+    """A grafia em português resolve o mesmo alvo que o nome inglês do kernel.
+
+    O placeholder da página de efemérides prometia "Marte" mas o mapeamento
+    estrito só conhecia os nomes ingleses do DE440 (ciclo 31).
+    """
+    with app.app_context():
+        with patch.object(service, "planets", {kernel_key: f"FAKE_{kernel_key}"}):
+            body, kind = service.get_body_object(alias)
+        assert body == f"FAKE_{kernel_key}"
+        assert kind == "planet"
+
+
+def test_get_body_object_alias_pt_nao_toca_no_mpc(app):
+    """Um alias PT nunca deve escorregar para a consulta ao catálogo MPC."""
+    with app.app_context():
+        with (
+            patch.object(service, "planets", {"moon": "FAKE_MOON"}),
+            patch.object(
+                service, "get_mpc_minor_planet", side_effect=AssertionError("não deve ir ao MPC")
+            ),
+        ):
+            body, kind = service.get_body_object("Lua")
+        assert body == "FAKE_MOON"
+        assert kind == "planet"
+
+
 def test_get_body_object_iss(app):
     with app.app_context():
         with patch.object(service, "get_iss", return_value="FAKE_ISS"):

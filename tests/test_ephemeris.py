@@ -6,7 +6,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from app import db
-from app.models import User
+from app.models import Observation, User
 
 
 @pytest.fixture
@@ -61,6 +61,37 @@ def test_ephemeris_pages_load(auth_client):
     # Cartão de passagens da ISS (ciclo 29): botão e contentor de resultados.
     assert b"btn-calc-passes" in response.data
     assert b"passes-results" in response.data
+
+
+def test_ephemeris_index_datalist_sugestoes(auth_client, app):
+    """O campo alvo sugere corpos suportados e alvos já observados (ciclo 31).
+
+    O datalist mistura os nomes canónicos de SUGGESTED_TARGET_NAMES (grafia PT,
+    que o resolver passou a aceitar via PLANET_ALIASES) com os alvos das
+    observações anteriores do utilizador, sem duplicados.
+    """
+    with app.app_context():
+        user = User.query.filter_by(username="testuser").first()
+        assert user is not None
+        # Alvo já observado: tem de aparecer no datalist.
+        db.session.add(
+            Observation(target="NGC 7000", observed_at=datetime(2026, 12, 1, 22, 0), user_id=user.id)
+        )
+        # Alvo duplicado (diferença de maiúsculas): não deve duplicar.
+        db.session.add(
+            Observation(target="m42", observed_at=datetime(2026, 11, 1, 22, 0), user_id=user.id)
+        )
+        db.session.commit()
+
+    response = auth_client.get("/ephemeris/")
+    assert response.status_code == 200
+    assert b'list="eph-target-suggestions"' in response.data
+    assert b'id="eph-target-suggestions"' in response.data
+    # Corpo canónico sugerido e alvo já observado.
+    assert b'<option value="Marte">' in response.data
+    assert b'<option value="NGC 7000">' in response.data
+    # "m42" observado colapsa com a sugestão canónica "M42" (uma só vez).
+    assert response.data.count(b'<option value="M42">') == 1
 
 
 @patch("app.ephemeris.routes.earth")

@@ -46,6 +46,53 @@ PLANET_KEYS: dict[str, str] = {
 
 REQUIRED_DE440_KEYS: tuple[str, ...] = tuple(dict.fromkeys(PLANET_KEYS.values()))
 
+# Grafias em português para as chaves do kernel DE440: o campo alvo da página
+# de efemérides aceita a grafia local ("Marte", "Lua") para além do nome
+# inglês usado pelo kernel — o placeholder da página já prometia "Marte".
+# Inclui as variantes sem acento de "Mercúrio"/"Júpiter" por tolerância à
+# escrita sem acentuação. "Vénus" e "Júpiter" sem acento coincidem com as
+# chaves inglesas e não precisam de entrada.
+PLANET_ALIASES: dict[str, str] = {
+    "sol": "sun",
+    "lua": "moon",
+    "mercurio": "mercury",
+    "mercúrio": "mercury",
+    "terra": "earth",
+    "marte": "mars",
+    "júpiter": "jupiter",
+    "saturno": "saturn",
+    "urano": "uranus",
+    "neptuno": "neptune",
+}
+
+# Catálogo estático de reserva para alvos frequentes quando não há registo na
+# base de dados (consultado por nome normalizado, com ou sem espaços internos).
+STATIC_TARGET_CATALOG: dict[str, dict[str, float]] = {
+    "m31": {"ra": 0.712, "dec": 41.269},
+    "m42": {"ra": 5.583, "dec": -5.391},
+    "m45": {"ra": 3.784, "dec": 24.116},
+}
+
+# Sugestões para o datalist do campo alvo da página de efemérides: corpos do
+# kernel DE440 (grafia PT), a ISS e o catálogo estático de reserva. São dados,
+# não rótulos de interface — não precisam de chaves i18n.
+SUGGESTED_TARGET_NAMES: tuple[str, ...] = (
+    "Sol",
+    "Lua",
+    "Mercúrio",
+    "Vénus",
+    "Terra",
+    "Marte",
+    "Júpiter",
+    "Saturno",
+    "Úrano",
+    "Neptuno",
+    "ISS",
+    "M31",
+    "M42",
+    "M45",
+)
+
 
 class EphemerisDataUnavailable(RuntimeError):
     """Erro controlado quando o kernel de efemérides não está disponível ou é inválido."""
@@ -522,6 +569,9 @@ def get_body_object(target_name: str) -> tuple[Any, str] | tuple[None, None]:
     # Mapeamento estrito para chaves existentes no kernel DE440
     if target_clean in PLANET_KEYS:
         return planets[PLANET_KEYS[target_clean]], "planet"
+    # Grafia em português ("Marte", "Lua") para além do nome inglês do kernel.
+    if target_clean in PLANET_ALIASES:
+        return planets[PLANET_KEYS[PLANET_ALIASES[target_clean]]], "planet"
     if target_clean == "iss":
         return get_iss(), "satellite"
 
@@ -533,12 +583,7 @@ def get_body_object(target_name: str) -> tuple[Any, str] | tuple[None, None]:
         return Star(ra_hours=db_obj.ra, dec_degrees=db_obj.dec), "star"
 
     # Catálogo estático básico de reserva
-    static_catalog = {
-        "m31": {"ra": 0.712, "dec": 41.269},
-        "m42": {"ra": 5.583, "dec": -5.391},
-        "m45": {"ra": 3.784, "dec": 24.116},
-    }
-    coords = static_catalog.get(target_clean) or static_catalog.get(target_collapsed)
+    coords = STATIC_TARGET_CATALOG.get(target_clean) or STATIC_TARGET_CATALOG.get(target_collapsed)
     if coords:
         return Star(ra_hours=coords["ra"], dec_degrees=coords["dec"]), "star"
 
