@@ -10,6 +10,7 @@ from skyfield.api import wgs84
 from app.decorators import admin_required
 from app.ephemeris.airmass import airmass
 from app.ephemeris.moon import moon_altaz
+from app.ephemeris.passes import PASS_MIN_ALTITUDE_DEGREES, find_passes
 from app.ephemeris.service import (
     ISS_NAME,
     PLANET_KEYS,
@@ -27,8 +28,8 @@ from app.ephemeris.service import (
     update_mpc_data,
 )
 from app.ephemeris.visibility import find_rise_set, find_transit
-from app.timezone_utils import format_hm_local, get_user_timezone
-from app.utils import LocationService
+from app.timezone_utils import format_hm_local, format_phase_when, get_user_timezone
+from app.utils import LocationService, format_exposure
 
 logger = logging.getLogger(__name__)
 
@@ -140,8 +141,14 @@ def calculate():
 
         observer = None
         if body_type == "satellite":
-            topocentric = (body - topos).at(t).apparent()
-            alt, az, distance = topocentric.altaz()
+            # Vector topocêntrico directo: ``satelite - topos`` devolve um ICRF
+            # (sem correção de aberração/luz — irrelevante a centenas de km) e
+            # o seu método ``altaz`` aplica refacção padrão. NÃO usar
+            # ``.apparent()``: só existe em posições astrométricas (resultados
+            # de ``observe()``), pelo que rebentava com satélites reais no
+            # skyfield 1.55 (os testes simulados mascaravam o bug).
+            topocentric = (body - topos).at(t)
+            alt, az, distance = topocentric.altaz(temperature_C="standard")
             ra, dec, _ = topocentric.radec()
         else:
             observer = earth + topos
@@ -324,6 +331,102 @@ def calculate_satellite():
             ),
             500,
         )
+
+
+# Direcções cardeais/intercardeais para o azimute das passagens (±22,5° cada).
+# As chaves são constantes Python: a guarda de chaves mortas de i18n recolhe
+# todas as constantes string (mesmo padrão de PLATE_SOLVE_STATUS_KEYS).
+_AZIMUTH_LABELS = ("N", "NE", "E", "SE", "S", "SW", "W", "NW")
+AZIMUTH_DIRECTION_KEYS: dict[str, str] = {
+    "N": "sat_dir_n",
+    "NE": "sat_dir_ne",
+    "E": "sat_dir_e",
+    "SE": "sat_dir_se",
+    "S": "sat_dir_s",
+    "SW": "sat_dir_sw",
+    "W": "sat_dir_w",
+    "NW": "sat_dir_nw",
+}
+
+
+def _azimuth_direction_key(azimuth_deg: float) -> str:
+    """Chave i18n da direcção cardeal correspondente a um azimute (graus)."""
+    index = int(((azimuth_deg + 22.5) % 360.0) // 45.0) % 8
+    return AZIMUTH_DIRECTION_KEYS[_AZIMUTH_LABELS[index]]
+
+
+@ephemeris_bp.route("/passes", methods=["POST"])
+@login_required
+def calculate_passes():
+    """Calcula as próximas passagens de um satélite acima do limiar de altitude.
+
+    Aceita ``satellite`` (nome no grupo stations da Celestrak; predefinição: a
+    ISS), ``hours`` (janela de previsão, 1–48 h, predefinição 24) e
+    ``min_altitude`` (limiar em graus, 0–80, predefinição 10). As coordenadas
+    vêm do pedido (``lat``/``lon``/``elevation``) ou da localização padrão do
+    utilizador. Os instantes são formatados ``DD/MM HH:MM`` no fuso da
+    localização; a duração usa o formatador neutro em idioma.
+    """
+    data = request.get_json(silent=True) or {}
+    satellite_name = str(data.get("satellite") or ISS_NAME).strip()
+    satellite = get_satellite(satellite_name)
+    if not satellite:
+        return (
+            jsonify(
+                {
+                    "status": "error",
+                    "message": "Satélite não encontrado.",
+                    "error_key": "eph_satellite_not_found",
+                }
+            ),
+            400,
+        )
+
+    loc = LocationService.get_current_location()
+    try:
+        lat, lon, elev = _get_request_coordinates(data, loc)
+    except ValueError as exc:
+        # Mensagens de validação de coordenadas mantêm-se em PT por desenho
+        # (rótulos fornecidos pelo chamador, como nas restantes rotas).
+        return jsonify({"status": "error", "message": str(exc)}), 400
+
+    # Janela de previsão limitada: 1–48 h (a varredura vectorizada de 48 h a
+    # 1 minuto custa ~120 ms, barato no Raspberry Pi).
+    try:
+        hours = int(data.get("hours", 24))
+    except (TypeError, ValueError):
+        hours = 24
+    hours = max(1, min(hours, 48))
+
+    # Limiar de altitude: 0–80° (acima de 80° só passagens quase verticais).
+    try:
+        min_altitude = float(data.get("min_altitude", PASS_MIN_ALTITUDE_DEGREES))
+    except (TypeError, ValueError):
+        min_altitude = PASS_MIN_ALTITUDE_DEGREES
+    min_altitude = max(0.0, min(min_altitude, 80.0))
+
+    # Vector topocêntrico directo (mesmo padrão do ramo satélite de
+    # /ephemeris/calculate): satélite - local do observador.
+    topos = wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev)
+    observer = satellite - topos
+    passes = find_passes(observer, datetime.now(UTC), hours=hours, min_altitude_degrees=min_altitude)
+
+    user_tz = get_user_timezone(current_user)
+    payload_passes = []
+    for item in passes:
+        duration_seconds = (item["end"] - item["start"]).total_seconds()
+        payload_passes.append(
+            {
+                "start": format_phase_when(item["start"], user_tz),
+                "peak": format_phase_when(item["peak"], user_tz),
+                "end": format_phase_when(item["end"], user_tz),
+                "duration": format_exposure(duration_seconds),
+                "max_altitude": f"{item['max_altitude']:.1f}°",
+                "azimuth": f"{item['azimuth']:.0f}°",
+                "az_key": _azimuth_direction_key(item["azimuth"]),
+            }
+        )
+    return jsonify({"status": "success", "satellite": satellite.name, "passes": payload_passes})
 
 
 @ephemeris_bp.route("/update_ephemeris", methods=["POST"])

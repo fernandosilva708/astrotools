@@ -37,8 +37,20 @@
     <p data-i18n="eph_satellites_empty">Dados de satélites indisponíveis. Atualize os dados de efemérides na página principal.</p>
     {% endif %}
 </article>
+
+<article>
+    <h2 data-i18n="sat_pass_title">Próximas Passagens</h2>
+    <p data-i18n="sat_pass_desc">Passagens do satélite acima de 10° de altitude nas próximas 24 horas, na sua localização.</p>
+    {% if satellites %}
+    <button type="button" id="btn-calc-passes" data-passes-url="{{ url_for('ephemeris.calculate_passes') }}" data-i18n="sat_pass_button">Calcular Passagens</button>
+    <div id="passes-results" role="status" aria-live="polite">
+        <p data-i18n="sat_pass_hint">Escolha um satélite e calcule as próximas passagens.</p>
+    </div>
+    {% endif %}
+</article>
 {% endblock %}
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/satellites.js') }}"></script>
+<script src="{{ url_for('static', filename='js/satellite_passes.js') }}"></script>
 {% endblock %}

@@ -408,22 +408,28 @@ def test_ephemeris_calculate_ephemeris_indisponivel(mock_get_body, auth_client):
 def test_ephemeris_calculate_satelite_usa_distancia_km(
     mock_get_body, mock_ts, mock_earth, auth_client
 ):
-    """Satélites reportam distância em km (não em AU)."""
-    mock_get_body.return_value = (MagicMock(), "satellite")
+    """Satélites reportam distância em km (não em AU).
+
+    O vector topocêntrico ``(body - topos).at(t)`` é um ICRF do skyfield 1.55:
+    a altitude sai de ``.altaz(temperature_C=...)`` (com refacção) e NÃO de
+    ``.apparent()`` (que só existe em posições astrométricas — ver a regressão
+    em tests/test_satellite_passes.py).
+    """
     mock_ts.utc.return_value = MagicMock()
-    mock_topo = MagicMock()
     mock_alt = MagicMock()
     mock_alt.degrees = 30.0
     mock_dist = MagicMock()
     mock_dist.km = 420.0
-    mock_topo.altaz.return_value = (mock_alt, mock_alt, mock_dist)
     mock_ra = MagicMock()
     mock_ra.hours = 5.0
     mock_dec = MagicMock()
     mock_dec.degrees = -10.0
+    mock_topo = MagicMock()
+    mock_topo.altaz.return_value = (mock_alt, mock_alt, mock_dist)
     mock_topo.radec.return_value = (mock_ra, mock_dec, None)
     mock_body = MagicMock()
-    mock_body.__sub__.return_value.at.return_value.apparent.return_value = mock_topo
+    # Cadeia real: (body - topos).at(t) → ICRF com altaz/radec.
+    mock_body.__sub__.return_value.at.return_value = mock_topo
     mock_get_body.return_value = (mock_body, "satellite")
     resp = auth_client.post("/ephemeris/calculate", json={"target": "iss"})
     assert resp.status_code == 200

@@ -47,4 +47,7 @@ def test_masa_de_aire_decresce_com_a_altitude():
     altitudes = [5.0, 10.0, 20.0, 40.0, 60.0, 80.0, 90.0]
     valores = [airmass(a) for a in altitudes]
     assert all(v is not None for v in valores)
-    assert valores == sorted(valores, reverse=True)
+    # Filtra os None para o tipo ficar fechado em float (o assert acima já o
+    # garante; o filtro satisfaz o verificador estático).
+    numericos = [v for v in valores if v is not None]
+    assert numericos == sorted(numericos, reverse=True)
