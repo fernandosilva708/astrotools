@@ -31,6 +31,8 @@ globalThis.t = (key) => {
         eph_distance: "Distância",
         eph_moon_altitude: "Altitude da Lua",
         eph_moon_azimuth: "Azimute da Lua",
+        eph_moon_rise: "Nascer da Lua",
+        eph_moon_set: "Pôr da Lua",
         eph_transit_time: "Culminação (hora local)",
         eph_transit_altitude: "Altitude máxima",
         eph_airmass: "Masa de aire",
@@ -403,6 +405,75 @@ def test_sucesso_com_posicao_da_lua_adiciona_duas_linhas(node, tmp_path):
     assert moon_alt_row["children"][1]["text"] == "35.50°"
     assert moon_az_row["children"][0]["children"][0]["text"] == "Azimute da Lua"
     assert moon_az_row["children"][1]["text"] == "210.25°"
+
+
+def test_sucesso_com_naser_por_da_lua_adiciona_duas_linhas(node, tmp_path):
+    """Quando o servidor devolve moon_rise/moon_set, a tabela ganha as linhas
+    do nascer/pôr da Lua (completa o quadro de contaminação do céu)."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "m31",
+                    ra: "00h42m",
+                    dec: "41°16'",
+                    alt: "60.0000°",
+                    az: "120.0000°",
+                    moon_alt: "35.50°",
+                    moon_az: "210.25°",
+                    moon_rise: "21:30",
+                    moon_set: "09:45",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                return __serialize(__nodes["results"].children[0]);
+            })()""",
+        },
+        tmp_path,
+    )
+    rows = result["children"][0]["children"]
+    assert len(rows) == 9
+    # As duas últimas linhas são o nascer e o pôr da Lua.
+    moon_rise_row, moon_set_row = rows[-2], rows[-1]
+    assert moon_rise_row["children"][0]["children"][0]["text"] == "Nascer da Lua"
+    assert moon_rise_row["children"][1]["text"] == "21:30"
+    assert moon_set_row["children"][0]["children"][0]["text"] == "Pôr da Lua"
+    assert moon_set_row["children"][1]["text"] == "09:45"
+
+
+def test_sucesso_com_apenas_naser_da_lua_omite_por(node, tmp_path):
+    """Lua circumpolar: só moon_rise no payload — a linha do pôr fica de fora."""
+    result = _run_ephemeris_js(
+        node,
+        {
+            "extra_setup": _setup(),
+            "evaluate": """(async () => {
+                __fetchData = {
+                    status: "success",
+                    target: "m31",
+                    ra: "00h42m",
+                    dec: "41°16'",
+                    alt: "60.0000°",
+                    az: "120.0000°",
+                    moon_alt: "35.50°",
+                    moon_az: "210.25°",
+                    moon_rise: "21:30",
+                };
+                __nodes["ephemerisForm"].listeners.submit({preventDefault: () => {}});
+                await __flush();
+                const rows = __serialize(__nodes["results"].children[0]).children[0].children;
+                return {
+                    rowCount: rows.length,
+                    lastLabel: rows[rows.length - 1].children[0].children[0].text,
+                };
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == {"rowCount": 8, "lastLabel": "Nascer da Lua"}
 
 
 def test_sucesso_com_culminacao_adiciona_duas_linhas(node, tmp_path):

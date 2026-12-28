@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: GPL-2.0-only
 import logging
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from flask import Blueprint, jsonify, render_template, request
@@ -9,7 +9,7 @@ from skyfield.api import wgs84
 
 from app.decorators import admin_required
 from app.ephemeris.airmass import airmass
-from app.ephemeris.moon import moon_altaz
+from app.ephemeris.moon import moon_altaz, moon_rise_set
 from app.ephemeris.passes import PASS_MIN_ALTITUDE_DEGREES, find_passes
 from app.ephemeris.service import (
     ISS_NAME,
@@ -211,13 +211,23 @@ def calculate():
 
         # Posição da Lua no mesmo instantâneo (avaliação de contaminação do
         # céu): degradação graciosa — sem kernel DE440 ou em falha de cálculo,
-        # os campos são omitidos e o cliente mostra apenas o alvo.
+        # os campos são omitidos e o cliente mostra apenas o alvo. Inclui o
+        # nascer/pôr da Lua nas 24 h seguintes: cada extremidade pode faltar
+        # (ex.: Lua circumpolar) e é omitida.
         try:
             moon = planets["moon"]
             moon_observer = earth + topos
             moon_alt_deg, moon_az_deg = moon_altaz(moon, moon_observer, t)
             payload["moon_alt"] = f"{moon_alt_deg:.2f}°"
             payload["moon_az"] = f"{moon_az_deg:.2f}°"
+            user_tz = get_user_timezone(current_user)
+            moon_rise, moon_set = moon_rise_set(
+                moon, moon_observer, t, t + timedelta(hours=24)
+            )
+            if moon_rise is not None:
+                payload["moon_rise"] = format_hm_local(moon_rise, user_tz)
+            if moon_set is not None:
+                payload["moon_set"] = format_hm_local(moon_set, user_tz)
         except Exception:
             logger.debug("Sem posição da Lua nas efemérides de %s.", target_name)
         return jsonify(payload)

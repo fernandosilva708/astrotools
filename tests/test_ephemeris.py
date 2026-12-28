@@ -649,15 +649,73 @@ def test_ephemeris_index_prefill_target(auth_client):
 # -- posição da Lua nos resultados do /calculate ---------------------------------
 
 
+@patch("app.ephemeris.routes.moon_rise_set")
 @patch("app.ephemeris.routes.moon_altaz", return_value=(35.5, 210.25))
 @patch("app.ephemeris.routes.planets")
 @patch("app.ephemeris.routes.get_body_object")
 @patch("app.ephemeris.routes.ts")
 @patch("app.ephemeris.routes.earth")
 def test_ephemeris_calculate_inclui_posicao_da_lua(
-    mock_earth, mock_ts, mock_get_body, mock_planets, mock_moon_altaz, auth_client
+    mock_earth,
+    mock_ts,
+    mock_get_body,
+    mock_planets,
+    mock_moon_altaz,
+    mock_moon_rise_set,
+    auth_client,
 ):
-    """Quando há kernel e cálculo possível, o payload inclui moon_alt/moon_az."""
+    """Quando há kernel e cálculo possível, o payload inclui moon_alt/moon_az
+    e o nascer/pôr da Lua no fuso local."""
+    mock_get_body.return_value = (MagicMock(), "star")
+    mock_ts.utc.return_value = MagicMock()
+    mock_planets.__getitem__.return_value = MagicMock()  # planets["moon"]
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_apparent = MagicMock()
+    mock_alt = MagicMock()
+    mock_alt.degrees = 45.0
+    mock_ra = MagicMock()
+    mock_ra.hours = 12.0
+    mock_dec = MagicMock()
+    mock_dec.degrees = 20.0
+    mock_apparent.altaz.return_value = (mock_alt, mock_alt, MagicMock(au=1.5))
+    mock_apparent.radec.return_value = (mock_ra, mock_dec, None)
+    mock_observer.at.return_value.observe.return_value.apparent.return_value = mock_apparent
+    # 2026-01-15 21:30 UTC → Lisboa (UTC+0 no inverno) → "21:30".
+    mock_rise = MagicMock()
+    mock_rise.utc_datetime.return_value = datetime(2026, 1, 15, 21, 30, tzinfo=UTC)
+    mock_set = MagicMock()
+    mock_set.utc_datetime.return_value = datetime(2026, 1, 15, 9, 45, tzinfo=UTC)
+    mock_moon_rise_set.return_value = (mock_rise, mock_set)
+
+    resp = auth_client.post("/ephemeris/calculate", json={"target": "m42"})
+    assert resp.status_code == 200
+    data = resp.get_json()
+    assert data["moon_alt"] == "35.50°"
+    assert data["moon_az"] == "210.25°"
+    assert data["moon_rise"] == "21:30"
+    assert data["moon_set"] == "09:45"
+    mock_moon_altaz.assert_called_once()
+    mock_moon_rise_set.assert_called_once()
+
+
+@patch("app.ephemeris.routes.moon_rise_set", return_value=(None, None))
+@patch("app.ephemeris.routes.moon_altaz", return_value=(35.5, 210.25))
+@patch("app.ephemeris.routes.planets")
+@patch("app.ephemeris.routes.get_body_object")
+@patch("app.ephemeris.routes.ts")
+@patch("app.ephemeris.routes.earth")
+def test_ephemeris_calculate_lua_circumpolar_omite_naser_por(
+    mock_earth,
+    mock_ts,
+    mock_get_body,
+    mock_planets,
+    mock_moon_altaz,
+    mock_moon_rise_set,
+    auth_client,
+):
+    """Lua sem cruzamento no período (circumpolar): position incluída, mas
+    moon_rise/moon_set omitidos sem erro."""
     mock_get_body.return_value = (MagicMock(), "star")
     mock_ts.utc.return_value = MagicMock()
     mock_planets.__getitem__.return_value = MagicMock()  # planets["moon"]
@@ -678,8 +736,8 @@ def test_ephemeris_calculate_inclui_posicao_da_lua(
     assert resp.status_code == 200
     data = resp.get_json()
     assert data["moon_alt"] == "35.50°"
-    assert data["moon_az"] == "210.25°"
-    mock_moon_altaz.assert_called_once()
+    assert "moon_rise" not in data
+    assert "moon_set" not in data
 
 
 @patch("app.ephemeris.routes.planets")

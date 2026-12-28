@@ -117,6 +117,15 @@
                     appendRow(tbody, t("eph_moon_altitude"), data.moon_alt);
                     appendRow(tbody, t("eph_moon_azimuth"), data.moon_az);
                 }
+                // Nascer/pôr da Lua nas 24 h seguintes: cada linha só aparece
+                // quando o servidor devolveu o cruzamento (pode faltar um para
+                // a Lua circumpolar); omite-se sem kernel DE440.
+                if (data.moon_rise) {
+                    appendRow(tbody, t("eph_moon_rise"), data.moon_rise);
+                }
+                if (data.moon_set) {
+                    appendRow(tbody, t("eph_moon_set"), data.moon_set);
+                }
                 // Culminação (transito): melhor instante nas próximas 24 h.
                 // Omitida para satélites ou quando o cálculo falhou.
                 if (data.transit_time) {
