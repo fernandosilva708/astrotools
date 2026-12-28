@@ -9,6 +9,7 @@ from app.catalog import (
     messier_entries,
     messier_lookup,
     normalize_target_name,
+    planner_catalog,
     resolve_messier,
 )
 
@@ -75,6 +76,23 @@ def test_resolve_messier_formas_canonicas():
         entrada = resolve_messier(alvo)
         assert entrada is not None, alvo
         assert entrada["name"] == esperado
+
+
+def test_planner_catalog_tem_110_messier_mais_polaris():
+    """O catálogo do planeador cobre os 110 Messier e a estrela Polaris."""
+    catalogo = planner_catalog()
+    assert len(catalogo) == 111
+    nomes = [entrada["name"] for entrada in catalogo]
+    assert nomes == [entrada["name"] for entrada in messier_entries()] + ["Polaris"]
+    # Coordenadas idênticas às do catálogo Messier (fonte única) e Polaris
+    # circumpolar (Dec ≈ +89,3°).
+    por_nome = {entrada["name"]: entrada for entrada in catalogo}
+    assert por_nome["M31"] == {"name": "M31", "ra": 0.712, "dec": 41.269}
+    assert por_nome["M42"] == {"name": "M42", "ra": 5.588, "dec": -5.391}
+    assert por_nome["Polaris"]["ra"] == 2.530
+    assert por_nome["Polaris"]["dec"] == 89.264
+    for entrada in catalogo:
+        assert set(entrada) == {"name", "ra", "dec"}
 
 
 def test_resolve_messier_exige_prefixo_e_limite():

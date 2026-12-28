@@ -6,15 +6,18 @@ from flask import Blueprint, jsonify, render_template, request
 from flask_login import login_required
 from skyfield.api import Star, wgs84
 
-from app.catalog import CATALOG
+from app.catalog import planner_catalog
 from app.ephemeris.airmass import airmass
+from app.ephemeris.catalog_plan import (
+    catalog_altitudes,
+    catalog_object_windows,
+    catalog_transits,
+)
 from app.ephemeris.moon import moon_altaz, moon_phase_at, moon_rise_set, next_moon_phases
 from app.ephemeris.service import EphemerisDataUnavailable, earth, planets, ts
 from app.ephemeris.sun import solar_dark_window
-from app.ephemeris.visibility import find_transit
 from app.ephemeris.window import (
     best_moonless_window,
-    best_object_window,
     dark_intervals,
     moonless_intervals_for,
 )
@@ -86,10 +89,13 @@ def index():
 
     when_utc = search_dt or datetime.now(UTC)
 
-    # Tenta carregar objetos celestes da base de dados
+    # Tenta carregar objetos celestes da base de dados; sem registos, usa o
+    # catálogo estático completo (110 Messier + Polaris). Em ambos os casos as
+    # efemérides são calculadas em lote (uma avaliação empilhada por instante
+    # para todo o catálogo) — essencial para 111 objetos no Raspberry Pi.
     catalog_objs = CelestialObject.query.all()
     if not catalog_objs:
-        db_catalog = CATALOG
+        db_catalog = planner_catalog()
     else:
         db_catalog = [{"name": obj.name, "ra": obj.ra, "dec": obj.dec} for obj in catalog_objs]
 
@@ -119,52 +125,71 @@ def index():
         except Exception:
             logger.warning("Falha ao calcular as janelas partilhadas no planeador.", exc_info=True)
 
-        for obj in db_catalog:
-            star = Star(ra_hours=obj["ra"], dec_degrees=obj["dec"])
-            alt, az, _ = observer.at(moment).observe(star).apparent().altaz()
+        # Altitude/azimute de todo o catálogo no instante pesquisado numa
+        # única avaliação empilhada (o custo de 111 estrelas ≈ o de uma).
+        alts, azs = catalog_altitudes(observer, db_catalog, moment)
+        if alts is not None and azs is not None:
+            visible_idx: list[int] = []
+            for i, obj in enumerate(db_catalog):
+                alt_deg = float(alts[i])
+                entry = {
+                    "name": obj["name"],
+                    "altitude": f"{alt_deg:.1f}°",
+                    "azimuth": f"{float(azs[i]):.1f}°",
+                    "visible": alt_deg > 10,
+                    "alt_deg": alt_deg,
+                    # Coordenadas para o botão "Registar" pré-preencher o diário.
+                    # O catálogo guarda RA em horas; o diário usa graus decimais.
+                    "ra_deg": float(obj["ra"]) * 15.0,
+                    "dec": obj["dec"],
+                }
+                visible_objects.append(entry)
+                if entry["visible"]:
+                    visible_idx.append(i)
 
-            entry = {
-                "name": obj["name"],
-                "altitude": f"{alt.degrees:.1f}°",
-                "azimuth": f"{az.degrees:.1f}°",
-                "visible": alt.degrees > 10,
-                "alt_deg": alt.degrees,
-                # Coordenadas para o botão "Registar" pré-preencher o diário.
-                # O catálogo guarda RA em horas; o diário usa graus decimais.
-                # ``float`` satisfaz o verificador (o dict é heterogéneo).
-                "ra_deg": float(obj["ra"]) * 15.0,
-                "dec": obj["dec"],
-            }
-            # Culminação nas 24 h seguintes para objetos visíveis: o melhor
-            # instante da sessão. Amostragem mais grosseira (30/5 min) — o
-            # planeador calcula vários objetos e só precisa de granularidade
-            # ao quarto de hora; em falha ou com instantes simulados o campo
-            # é omitido (degradação graciosa).
-            if entry["visible"]:
-                transit_time, _transit_alt = find_transit(
-                    observer, star, moment, coarse_step_minutes=30, fine_step_minutes=5
+            visible_catalog = [db_catalog[i] for i in visible_idx]
+
+            # Culminação nas 24 h seguintes para os objetos visíveis: o melhor
+            # instante da sessão. Amostragem grosseira (30 min) e refinação
+            # fina (5 min) vectorizadas para o conjunto de visíveis; em falha
+            # ou com instantes simulados o campo é omitido (degradação
+            # graciosa).
+            if visible_catalog:
+                transits = catalog_transits(
+                    observer,
+                    visible_catalog,
+                    moment,
+                    coarse_step_minutes=30,
+                    fine_step_minutes=5,
                 )
-                if transit_time is not None:
-                    entry["transit"] = _fmt_hm(transit_time, local_tz)
-                # Melhor janela do objeto: acima de 30°, céu escuro e sem
-                # Lua nas 24 h seguintes (intervalos partilhados acima).
-                # Exige os dois intervalos (sem kernel da Lua não há como
-                # saber "sem Lua"); em falha o campo é omitido.
-                if obj_darks is not None and obj_moonless is not None:
-                    ow = best_object_window(
-                        observer,
-                        star,
-                        when_utc,
-                        darks=obj_darks,
-                        moonless=obj_moonless,
-                    )
-                    if ow is not None and ow["start"] is not None:
-                        entry["object_window"] = {
-                            "start": _fmt_hm(ow["start"], local_tz),
-                            "end": _fmt_hm(ow["end"], local_tz),
-                            "hours": ow["hours"],
-                        }
-            visible_objects.append(entry)
+                if transits is not None:
+                    for k, i in enumerate(visible_idx):
+                        transit_time = transits[k] if k < len(transits) else None
+                        if transit_time is not None:
+                            visible_objects[i]["transit"] = _fmt_hm(transit_time, local_tz)
+
+            # Melhor janela do objeto: acima de 30°, céu escuro e sem Lua nas
+            # 24 h seguintes (intervalos partilhados acima). Exige os dois
+            # intervalos (sem kernel da Lua não há como saber "sem Lua"); o
+            # cálculo é vectorizado para o conjunto de visíveis.
+            if visible_catalog and obj_darks is not None and obj_moonless is not None:
+                windows = catalog_object_windows(
+                    observer,
+                    visible_catalog,
+                    moment,
+                    moment + timedelta(hours=24),
+                    darks=obj_darks,
+                    moonless=obj_moonless,
+                )
+                if windows is not None:
+                    for k, i in enumerate(visible_idx):
+                        ow = windows[k] if k < len(windows) else None
+                        if ow is not None and ow["start"] is not None:
+                            visible_objects[i]["object_window"] = {
+                                "start": _fmt_hm(ow["start"], local_tz),
+                                "end": _fmt_hm(ow["end"], local_tz),
+                                "hours": ow["hours"],
+                            }
     except EphemerisDataUnavailable:
         visible_objects = []
 
@@ -280,9 +305,13 @@ def get_chart_data(object_name):
         ra_val = db_obj.ra
         dec_val = db_obj.dec
     else:
-        # Fallback para o catálogo estático
+        # Fallback para o catálogo estático (110 Messier + Polaris)
         obj_data = next(
-            (item for item in CATALOG if str(item.get("name", "")).lower() == object_name.lower()),
+            (
+                item
+                for item in planner_catalog()
+                if str(item.get("name", "")).lower() == object_name.lower()
+            ),
             None,
         )
         if not obj_data:

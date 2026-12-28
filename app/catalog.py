@@ -4,29 +4,16 @@
 Este módulo vive fora dos blueprints de rotas para evitar dependências
 circulares: dashboard, planeador e serviço "Esta Noite" importam daqui.
 
-- ``CATALOG``: lista mínima de reserva usada quando a base de dados está
-  vazia (mantida por compatibilidade com versões anteriores).
 - ``MESSIER_CATALOG``: os 110 objetos Messier com magnitude e tamanho
   aparente, permitindo classificar alvos por meio de observação
   (olho nu / binóculos / telescópio) e medir o progresso do catálogo.
+- ``planner_catalog()``: catálogo do planeador de sessão (os 110 Messier +
+  Polaris), fallback estático quando a tabela ``CelestialObject`` está
+  vazia.
 - ``PLANET_TARGETS``: planetas observáveis para o painel "Esta Noite".
 """
 
 import re
-
-# Lista simplificada de objetos Messier e estrelas brilhantes para reserva.
-CATALOG = [
-    {"name": "M31 Andromeda Galaxy", "ra": 0.712, "dec": 41.269},
-    {"name": "M42 Orion Nebula", "ra": 5.588, "dec": -5.391},
-    {"name": "M45 Pleiades", "ra": 3.790, "dec": 24.117},
-    {"name": "M13 Hercules Cluster", "ra": 16.695, "dec": 36.460},
-    {"name": "M51 Whirlpool Galaxy", "ra": 13.498, "dec": 47.195},
-    {"name": "M81 Bode's Galaxy", "ra": 9.926, "dec": 69.065},
-    {"name": "M27 Dumbbell Nebula", "ra": 19.993, "dec": 22.721},
-    {"name": "M57 Ring Nebula", "ra": 18.885, "dec": 33.029},
-    {"name": "M44 Beehive Cluster", "ra": 8.667, "dec": 19.667},
-    {"name": "Polaris", "ra": 2.530, "dec": 89.264},
-]
 
 # Categorias de objeto usadas no catálogo Messier.
 TYPE_GALAXY = "Galáxia"
@@ -186,6 +173,25 @@ def classify_target(magnitude: float | None) -> str:
     if magnitude < BINOCULAR_LIMIT:
         return "binoculos"
     return "telescopio"
+
+
+# Estrela de referência do planeador: Polaris, circumpolar e útil como âncora
+# de orientação (o catálogo Messier não contém estrelas).
+_POLARIS = ("Polaris", 2.530, 89.264)
+
+
+def planner_catalog() -> list[dict]:
+    """Catálogo do planeador de sessão: os 110 Messier + Polaris.
+
+    Fallback estático quando a tabela ``CelestialObject`` está vazia; o
+    planeador prefere a base de dados quando tem objetos registados. As
+    entradas seguem o mesmo formato do antigo ``CATALOG`` (``name``/``ra``
+    em horas/``dec`` em graus) para o código do planeador não mudar.
+    """
+    return [
+        {"name": name, "ra": ra, "dec": dec}
+        for name, ra, dec, _mag, _size, _category, _desc in MESSIER_CATALOG
+    ] + [{"name": _POLARIS[0], "ra": _POLARIS[1], "dec": _POLARIS[2]}]
 
 
 # Planetas relevantes para o painel "Esta Noite" (chaves do kernel DE440).
