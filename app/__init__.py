@@ -132,7 +132,16 @@ class _StructuredFormatter(logging.Formatter):
 
 
 def configure_logging(app):
-    """Configura o sistema de registo estruturado para consola / journalctl."""
+    """Configura o sistema de registo estruturado para consola / journalctl.
+
+    O handler é instalado no *logger raiz* (não apenas no ``app``), para que
+    todos os módulos ``app.*`` e bibliotecas de terceiros usem o mesmo
+    formato. É idempotente: múltiplas criações de app no mesmo processo
+    (testes, reloads) reutilizam o handler marcado em vez de acumularem
+    handlers duplicados. O logger da aplicação fica no nível configurado; o
+    raiz fica em WARNING para bibliotecas externas não inundarem o journal em
+    DEBUG.
+    """
     log_level_name = str(app.config.get("LOG_LEVEL", "INFO")).upper()
     log_level = getattr(logging, log_level_name, logging.INFO)
     log_format = str(app.config.get("LOG_FORMAT", "text")).lower()
@@ -142,19 +151,44 @@ def configure_logging(app):
     )
     formatter.as_json = log_format == "json"
 
-    root_logger = logging.getLogger("app")
-    if not root_logger.handlers:
-        handler = logging.StreamHandler()
-        handler.setFormatter(formatter)
-        handler.setLevel(log_level)
-        root_logger.addHandler(handler)
-    else:
-        for handler in root_logger.handlers:
-            handler.setFormatter(formatter)
-            handler.setLevel(log_level)
+    class _AppOnlyBelowWarning(logging.Filter):
+        """Registos da app no nível configurado; terceiros só WARNING+.
 
-    root_logger.setLevel(log_level)
+        O handler vive no logger raiz para formatar tudo de forma consistente,
+        mas o nível do handler fica em NOTSET para não cortar DEBUG da app;
+        este filtro reproduz a política "app em LOG_LEVEL, bibliotecas
+        externas em WARNING" mesmo para bibliotecas que definem o seu próprio
+        nível baixo (ex.: astropy/matplotlib).
+        """
+
+        def filter(self, record: logging.LogRecord) -> bool:  # noqa: A003
+            if record.name == "app" or record.name.startswith("app."):
+                return True
+            return record.levelno >= logging.WARNING
+
+    root_logger = logging.getLogger()
+    handler = next(
+        (h for h in root_logger.handlers if getattr(h, "_astrotools_handler", False)),
+        None,
+    )
+    if handler is None:
+        handler = logging.StreamHandler()
+        handler._astrotools_handler = True  # type: ignore[attr-defined]
+        handler.addFilter(_AppOnlyBelowWarning())
+        root_logger.addHandler(handler)
+    handler.setFormatter(formatter)
+    # NOTSET: o filtro e os níveis dos loggers é que decidem; assim o DEBUG
+    # da app não é cortado por um nível global do handler.
+    handler.setLevel(logging.NOTSET)
+
+    # Registos da aplicação no nível pretendido; terceiros apenas WARNING+.
+    logging.getLogger("app").setLevel(log_level)
     app.logger.setLevel(log_level)
+    root_logger.setLevel(logging.WARNING)
+    # Nota: não criar aqui o logger "astropy" (nem outros que usem classes de
+    # logger próprias no import): o astropy regista uma AstropyLogger e falha
+    # se o nome já existir como Logger base. O filtro do handler e o nível
+    # WARNING do root já filtram a verbosidade dessas bibliotecas.
 
 
 def register_error_handlers(app):
@@ -313,6 +347,7 @@ def create_app(config_name=None):
     from app.dashboard.routes import dashboard_bp
     from app.ephemeris.routes import ephemeris_bp
     from app.gallery.routes import gallery_bp
+    from app.health.routes import health_bp
     from app.observations.routes import observations_bp
     from app.planner.routes import planner_bp
     from app.telescopius.routes import telescopius_bp
@@ -320,6 +355,8 @@ def create_app(config_name=None):
 
     app.register_blueprint(auth_bp, url_prefix="/auth")
     app.register_blueprint(gallery_bp, url_prefix="/gallery")
+    # Sem prefixo: /healthz e /readyz (sondas públicas para systemd/monitorização).
+    app.register_blueprint(health_bp)
     app.register_blueprint(astrometry_bp, url_prefix="/astrometry")
     app.register_blueprint(ephemeris_bp, url_prefix="/ephemeris")
     app.register_blueprint(telescopius_bp, url_prefix="/telescopius")

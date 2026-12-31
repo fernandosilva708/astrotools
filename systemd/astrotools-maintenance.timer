@@ -1,0 +1,16 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Timer de manutenção da base de dados AstroTools: corre semanalmente
+# (segunda-feira, 03:17, com atraso aleatório até 30 min) para consolidar a
+# housekeeping fora das horas de observação. Persistent=true recupera uma
+# execução perdida por a Raspberry Pi estar desligada.
+
+[Unit]
+Description=Timer de manutenção da BD AstroTools (semanal)
+
+[Timer]
+OnCalendar=Mon *-*-* 03:17:00
+Persistent=true
+RandomizedDelaySec=1800
+
+[Install]
+WantedBy=timers.target

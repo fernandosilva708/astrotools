@@ -205,6 +205,27 @@ def test_configure_logging_aceita_formato_json(app):
     configure_logging(app)
 
 
+def test_configure_logging_handler_unico_no_root(app):
+    """configure_logging é idempotente: um só handler marcado no root.
+
+    Múltiplas criações de app no mesmo processo (testes, reloads) não podem
+    acumular StreamHandlers, e o handler passa a viver no logger raiz para
+    cobrir também loggers de terceiros.
+    """
+    import logging
+
+    from app import configure_logging
+
+    configure_logging(app)
+    configure_logging(app)
+    marcados = [h for h in logging.getLogger().handlers if getattr(h, "_astrotools_handler", False)]
+    assert len(marcados) == 1
+    # O logger da aplicação fica no nível configurado (INFO por defeito)...
+    assert logging.getLogger("app").level == logging.INFO
+    # ...enquanto o root fica em WARNING para terceiros não inundarem o journal.
+    assert logging.getLogger().level == logging.WARNING
+
+
 def test_413_em_api_devolve_json(app):
     """Pedidos acima de MAX_CONTENT_LENGTH em rotas /api devolvem 413 JSON."""
     app.config["MAX_CONTENT_LENGTH"] = 32

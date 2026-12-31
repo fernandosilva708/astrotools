@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: GPL-2.0-only
+# Unidade de manutenção periódica da base de dados AstroTools (housekeeping).
+# Executa scripts/maintenance.py prune --all (Type=oneshot); o agendamento é
+# feito pelo astrotools-maintenance.timer (semanal, de madrugada).
+#
+# Instruções de instalação:
+# 1. sudo cp systemd/astrotools-maintenance.service /etc/systemd/system/
+# 2. sudo cp systemd/astrotools-maintenance.timer /etc/systemd/system/
+# 3. sudo systemctl daemon-reload
+# 4. sudo systemctl enable --now astrotools-maintenance.timer
+# 5. Testar manualmente (sem apagar nada):
+#    /home/fsilva/astrotools/venv/bin/python scripts/maintenance.py prune --dry-run
+#    sudo systemctl start astrotools-maintenance.service
+
+[Unit]
+Description=AstroTools - Manutenção da base de dados (cache, rate limits, histórico)
+After=network-online.target
+
+[Service]
+Type=oneshot
+User=fsilva
+Group=fsilva
+WorkingDirectory=/home/fsilva/astrotools
+EnvironmentFile=/home/fsilva/astrotools/.env
+ExecStart=/home/fsilva/astrotools/venv/bin/python scripts/maintenance.py prune --all
+PrivateTmp=true
+NoNewPrivileges=true

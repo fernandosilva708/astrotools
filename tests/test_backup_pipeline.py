@@ -741,3 +741,98 @@ def test_phase_b_timeout_sessao_timeout(tmp_path, monkeypatch):
         assert result["ok"] is False
         assert result["status"] == "timeout"
         assert "tempo limite" in result["result"]
+
+
+# ---------------------------------------------------------------------------
+# Batching / paginação por cursor (item 3 da auditoria)
+# ---------------------------------------------------------------------------
+
+
+def test_mark_uploaded_processa_mais_de_um_lote(tmp_path, monkeypatch):
+    """Com mais de IMAGE_BATCH_SIZE pendentes, o cursor percorre todos os lotes.
+
+    Regressão para a paginação por id: a função não pode processar apenas o
+    primeiro lote nem carregar todas as imagens numa única query.
+    """
+    total = backup_sync.IMAGE_BATCH_SIZE + 25
+    # Entradas lsjson apenas para alguns nomes (de 50 em 50): são as que
+    # devem ser marcadas como uploaded.
+    nomes_remotos = {f"LOTE_{i:04d}.jpg" for i in range(0, total, 50)}
+    entries = [{"Name": nome, "Size": 10} for nome in sorted(nomes_remotos)]
+
+    app, user_id, gallery = _setup_phase_b(tmp_path, monkeypatch, [])
+
+    def _run_lsjson(cmd, **kwargs):
+        if cmd[1] == "copy":
+            return subprocess.CompletedProcess(cmd, 0, stdout="", stderr="")
+        return subprocess.CompletedProcess(cmd, 0, stdout=json.dumps(entries), stderr="")
+
+    monkeypatch.setattr(backup_sync.subprocess, "run", _run_lsjson)
+
+    with app.app_context():
+        for i in range(total):
+            nome = f"LOTE_{i:04d}.jpg"
+            db.session.add(
+                GalleryImage(
+                    filename=nome,
+                    filepath=str(gallery / nome),
+                    user_id=user_id,
+                    file_size=10,
+                    upload_status="pending",
+                )
+            )
+        db.session.commit()
+        session = _dummy_session()
+
+        verified = backup_sync.mark_uploaded_from_remote(session, str(gallery), "remote:x")
+
+        assert verified == len(nomes_remotos)
+        assert GalleryImage.query.filter_by(upload_status="uploaded").count() == len(nomes_remotos)
+        assert GalleryImage.query.filter_by(upload_status="pending").count() == (
+            total - len(nomes_remotos)
+        )
+        # As imagens marcadas têm sessão e data de verificação.
+        marcada = GalleryImage.query.filter_by(filename="LOTE_0000.jpg").first()
+        assert marcada is not None
+        assert marcada.upload_status == "uploaded"
+        assert marcada.upload_session_id == session.id
+        assert marcada.verified_at is not None
+
+        db.session.remove()
+        db.drop_all()
+
+
+def test_purge_processa_mais_de_um_lote(tmp_path):
+    """Purga com mais de IMAGE_BATCH_SIZE imagens: todas são marcadas purged."""
+    from app import create_app
+
+    total = backup_sync.IMAGE_BATCH_SIZE + 10
+    test_app = create_app("testing")
+    with test_app.app_context():
+        db.create_all()
+        user = User(username="purge_lotes", email="purge_lotes@example.com")
+        user.set_password("x")
+        db.session.add(user)
+        db.session.commit()
+
+        for i in range(total):
+            # Ficheiros inexistentes: o unlink é ignorado (is_file() False),
+            # mas a marcação purged acontece na mesma.
+            db.session.add(
+                GalleryImage(
+                    filename=f"PURGA_{i:04d}.jpg",
+                    filepath=str(tmp_path / f"PURGA_{i:04d}.jpg"),
+                    user_id=user.id,
+                    upload_status="uploaded",
+                )
+            )
+        db.session.commit()
+
+        removed = purge_local_uploaded()
+
+        assert removed == total
+        assert GalleryImage.query.filter_by(upload_status="purged").count() == total
+        assert GalleryImage.query.filter_by(upload_status="uploaded").count() == 0
+
+        db.session.remove()
+        db.drop_all()

@@ -8,7 +8,8 @@ agendado pelo timer systemd ``astrotools-healthcheck.timer`` (2 em 2 minutos).
 
 Verificações efetuadas:
   1. Estado systemd do serviço ``astrotools.service`` (``systemctl is-active``).
-  2. Resposta HTTP do endpoint público ``/auth/login`` (200 esperado).
+  2. Resposta HTTP do endpoint público e leve ``/healthz`` (200 esperado;
+     sem autenticação, sem acesso à base de dados — sonda de liveness).
 
 Notificação (opcional, reutiliza os canais do alerta de céu limpo R1-7):
   - ntfy.sh se ``NTFY_TOPIC`` estiver definido (tem prioridade);
@@ -59,11 +60,13 @@ def check_systemd_service() -> tuple[bool, str]:
 
 
 def check_http() -> tuple[bool, str]:
-    """Confirma que a aplicação responde no endpoint público /auth/login."""
+    """Confirma que a aplicação responde no endpoint público /healthz."""
     import requests
 
     port = os.environ.get("PORT", "5000")
-    url = f"http://127.0.0.1:{port}/auth/login"
+    # /healthz é liveness pura (não toca na BD); /readyz cobriria a BD.
+    path = os.environ.get("HEALTHCHECK_HTTP_PATH", "/healthz")
+    url = f"http://127.0.0.1:{port}{path}"
     try:
         resp = requests.get(url, timeout=10)
         ok = resp.status_code == 200

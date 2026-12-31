@@ -241,6 +241,40 @@ class SlidingWindowRateLimiter:
         except sqlite3.OperationalError:
             logger.exception("Erro ao resetar rate limiter SQLite")
 
+    def prune_events(self, older_than_seconds: float) -> int:
+        """Remove eventos de rate limit mais antigos que a idade indicada.
+
+        A limpeza automática do caminho SQLite só remove eventos da própria
+        chave a cada verificação; chaves que deixam de ser usadas (ex.: IPs
+        rotativos) acumulavam linhas para sempre. Esta purga global é usada
+        pela manutenção periódica (``app.maintenance`` /
+        ``scripts/maintenance.py``). Devolve o número de eventos removidos.
+        """
+        age = max(0.0, float(older_than_seconds))
+        if self._db_conn is not None:
+            try:
+                cutoff = time.time() - age
+                with self._lock:
+                    cursor = self._db_conn.execute(
+                        "DELETE FROM rate_limit_events WHERE ts <= ?",
+                        (cutoff,),
+                    )
+                    self._db_conn.commit()
+                return int(cursor.rowcount or 0)
+            except sqlite3.Error as exc:
+                logger.error("Purga global de rate_limit_events falhou: %s", exc)
+                return 0
+
+        # Caminho em memória: o relógio é monotónico, coerente com _check_mem.
+        cutoff = time.monotonic() - age
+        removed = 0
+        with self._lock:
+            for bucket in self._events.values():
+                while bucket and bucket[0] <= cutoff:
+                    bucket.popleft()
+                    removed += 1
+        return removed
+
     def close(self) -> None:
         """Fecha a ligação SQLite."""
         if self._db_conn is not None:

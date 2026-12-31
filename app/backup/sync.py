@@ -39,6 +39,11 @@ BACKUP_JOB_KEY = "rclone_backup"
 # Limite duro da subprocesso rclone (a cópia completa pode demorar horas).
 RCLONE_SUBPROCESS_TIMEOUT_S = 3600
 
+# Dimensão dos lotes nas varreduras de imagens (verificação remota e purga
+# local): em vez de carregar milhares de ORM objects para RAM de uma vez,
+# processam-se páginas por cursor de id com commit por lote (Raspberry Pi).
+IMAGE_BATCH_SIZE = 200
+
 logger_sync = logging.getLogger("astrotools.backup_sync")
 
 
@@ -150,39 +155,54 @@ def mark_uploaded_from_remote(session: BackupSession, source: str, dest: str) ->
     root = resolve_project_path(source)
     now = utc_now_naive()
     verified = 0
-    pending_images = (
-        GalleryImage.query.filter_by(upload_status="pending").order_by(GalleryImage.id).all()
-    )
-    for image in pending_images:
-        path = _resolve_image_path(image)
-        if path is None or not _is_under(path, root):
-            continue
-        entry = by_name.get(path.name)
-        if entry is None:
-            continue
-        remote_size = entry.get("Size")
-        local_size = image.file_size
-        if local_size is None and path.is_file():
-            try:
-                local_size = path.stat().st_size
-            except OSError:
-                local_size = None
-        if remote_size is not None and local_size is not None and remote_size != local_size:
-            logger_sync.warning(
-                "Tamanho divergente no remoto para %s (%s vs %s).",
-                path.name,
-                remote_size,
-                local_size,
+    # Varredura por cursor de id (chaves por páginas): uma galeria com
+    # milhares de imagens não é materializada toda em memória. O cursor
+    # avança para o id máximo do lote antes do commit (os atributos expiram
+    # no commit, mas o id do último já ficou capturado).
+    last_id = 0
+    while True:
+        pending_batch = (
+            GalleryImage.query.filter(
+                GalleryImage.upload_status == "pending",
+                GalleryImage.id > last_id,
             )
-            continue
-        image.upload_status = "uploaded"
-        image.upload_session_id = session.id
-        image.remote_path = f"{str(dest).rstrip('/')}/{path.name}"
-        image.uploaded_at = now
-        image.verified_at = now
-        image.backup_status = True
-        verified += 1
-    db.session.commit()
+            .order_by(GalleryImage.id)
+            .limit(IMAGE_BATCH_SIZE)
+            .all()
+        )
+        if not pending_batch:
+            break
+        last_id = pending_batch[-1].id
+        for image in pending_batch:
+            path = _resolve_image_path(image)
+            if path is None or not _is_under(path, root):
+                continue
+            entry = by_name.get(path.name)
+            if entry is None:
+                continue
+            remote_size = entry.get("Size")
+            local_size = image.file_size
+            if local_size is None and path.is_file():
+                try:
+                    local_size = path.stat().st_size
+                except OSError:
+                    local_size = None
+            if remote_size is not None and local_size is not None and remote_size != local_size:
+                logger_sync.warning(
+                    "Tamanho divergente no remoto para %s (%s vs %s).",
+                    path.name,
+                    remote_size,
+                    local_size,
+                )
+                continue
+            image.upload_status = "uploaded"
+            image.upload_session_id = session.id
+            image.remote_path = f"{str(dest).rstrip('/')}/{path.name}"
+            image.uploaded_at = now
+            image.verified_at = now
+            image.backup_status = True
+            verified += 1
+        db.session.commit()
     return verified
 
 
@@ -295,19 +315,34 @@ def purge_local_uploaded() -> int:
     """
     now = utc_now_naive()
     removed = 0
-    images = GalleryImage.query.filter_by(upload_status="uploaded").order_by(GalleryImage.id).all()
-    for image in images:
-        path = _resolve_image_path(image)
-        if path is not None and path.is_file():
-            try:
-                path.unlink()
-            except OSError as exc:
-                logger_sync.warning("Não foi possível eliminar %s: %s", path, exc)
-                continue
-        image.upload_status = "purged"
-        image.purged_at = now
-        removed += 1
-    db.session.commit()
+    # Mesma paginação por cursor da Fase B: só um lote de imagens uploaded
+    # é carregado de cada vez, com commit por lote.
+    last_id = 0
+    while True:
+        images = (
+            GalleryImage.query.filter(
+                GalleryImage.upload_status == "uploaded",
+                GalleryImage.id > last_id,
+            )
+            .order_by(GalleryImage.id)
+            .limit(IMAGE_BATCH_SIZE)
+            .all()
+        )
+        if not images:
+            break
+        last_id = images[-1].id
+        for image in images:
+            path = _resolve_image_path(image)
+            if path is not None and path.is_file():
+                try:
+                    path.unlink()
+                except OSError as exc:
+                    logger_sync.warning("Não foi possível eliminar %s: %s", path, exc)
+                    continue
+            image.upload_status = "purged"
+            image.purged_at = now
+            removed += 1
+        db.session.commit()
     if removed:
         logger_sync.info("Fase C: %s ficheiros locais eliminados após verificação remota.", removed)
     return removed

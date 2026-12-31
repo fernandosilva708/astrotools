@@ -321,3 +321,39 @@ class ExternalCacheService:
             entry.fetched_at = now
             entry.expires_at = expires_at
         db.session.commit()
+
+    @classmethod
+    def prune_expired(cls, *, batch_limit: int = 500) -> int:
+        """Remove entradas expiradas da cache persistente.
+
+        A cache só deixava de *devolver* as entradas expiradas (o registo
+        permanecia na tabela), pelo que a tabela crescia indefinidamente no
+        cartão SD. Esta operação é idempotente e segura com a aplicação em
+        execução: seleciona chaves expiradas em lotes curtos e apaga cada lote
+        com commit próprio, evitando transações longas e picos de memória.
+        Devolve o número de linhas removidas.
+        """
+        if not has_app_context():
+            return 0
+        total = 0
+        cutoff = utc_now_naive()
+        while True:
+            keys = [
+                row[0]
+                for row in db.session.query(ExternalCache.cache_key)
+                .filter(ExternalCache.expires_at <= cutoff)
+                .limit(batch_limit)
+                .all()
+            ]
+            if not keys:
+                break
+            deleted = (
+                db.session.query(ExternalCache)
+                .filter(ExternalCache.cache_key.in_(keys))
+                .delete(synchronize_session=False)
+            )
+            db.session.commit()
+            total += int(deleted or 0)
+            if len(keys) < batch_limit:
+                break
+        return total
