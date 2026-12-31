@@ -174,6 +174,50 @@ def test_formatter_estruturado_em_json():
     assert "exc" not in data
 
 
+def test_request_id_propagado_e_gerado(client):
+    """O header X-Request-ID é reutilizado ou gerado e devolvido na resposta."""
+    r1 = client.get("/auth/login", headers={"X-Request-ID": "teste-123"})
+    assert r1.headers.get("X-Request-ID") == "teste-123"
+    r2 = client.get("/auth/login")
+    gerado = r2.headers.get("X-Request-ID") or ""
+    assert len(gerado) == 12
+
+
+def test_formatter_estruturado_inclui_correlation_id():
+    """Com correlation_id definido no contexto, o JSON inclui-o no payload."""
+    from app import _StructuredFormatter, correlation_id
+
+    fmt = _StructuredFormatter()
+    fmt.as_json = True
+    token = correlation_id.set("cid-teste")
+    try:
+        record = logging.LogRecord("app.teste", logging.INFO, "teste.py", 1, "msg", (), None)
+        data = json.loads(fmt.format(record))
+    finally:
+        correlation_id.reset(token)
+    assert data["correlation_id"] == "cid-teste"
+
+
+def test_formatter_estruturado_inclui_auditoria():
+    """O payload JSON inclui o objecto ``audit`` quando presente no LogRecord."""
+    from app import _StructuredFormatter
+
+    fmt = _StructuredFormatter()
+    fmt.as_json = True
+    record = logging.LogRecord(
+        "astrotools.audit", logging.INFO, "utils.py", 10, "AUDIT teste", (), None
+    )
+    record.audit = {
+        "action": "gallery_delete",
+        "actor": "admin",
+        "count": 1,
+        "reason": "teste",
+    }
+    data = json.loads(fmt.format(record))
+    assert data["audit"]["action"] == "gallery_delete"
+    assert data["audit"]["actor"] == "admin"
+
+
 def test_formatter_estruturado_json_inclui_excecao():
     """Com exc_info definido, o payload JSON inclui o traceback formatado."""
     from app import _StructuredFormatter

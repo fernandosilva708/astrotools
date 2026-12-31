@@ -13,7 +13,7 @@ from flask import has_app_context
 from sqlalchemy import CursorResult, and_, or_, update
 from sqlalchemy.exc import IntegrityError
 
-from app import db
+from app import correlation_id, db
 from app.models import BackgroundJob, ExternalCache
 
 logger = logging.getLogger(__name__)
@@ -114,6 +114,8 @@ class BackgroundJobService:
         db.session.commit()
         if res.rowcount != 1:
             return None
+        # Propaga o ID de correlação aos logs emitidos pela tarefa (mesmo em thread).
+        correlation_id.set(f"job:{resource_key}")
         return BackgroundJob.query.filter_by(resource_key=resource_key).first()
 
     @classmethod
@@ -303,7 +305,12 @@ class ExternalCacheService:
 
     @classmethod
     def set(cls, cache_key: str, data: Any, *, ttl_seconds: int) -> None:
-        """Guarda ou actualiza um registo em cache com TTL em segundos."""
+        """Guarda ou actualiza um registo em cache com TTL em segundos.
+
+        Aproveita a escrita para remover entradas expiradas (o índice em
+        ``expires_at`` torna a limpeza barata), evitando crescimento ilimitado
+        da base SQLite numa Raspberry Pi.
+        """
         now = utc_now_naive()
         expires_at = now + timedelta(seconds=ttl_seconds)
         serialized = json.dumps(data)
@@ -321,3 +328,15 @@ class ExternalCacheService:
             entry.fetched_at = now
             entry.expires_at = expires_at
         db.session.commit()
+        cls.cleanup_expired()
+
+    @classmethod
+    def cleanup_expired(cls) -> int:
+        """Remove entradas cujo TTL já terminou; devolve o número de linhas apagadas."""
+        now = utc_now_naive()
+        removed = ExternalCache.query.filter(ExternalCache.expires_at <= now).delete(
+            synchronize_session=False
+        )
+        if removed:
+            db.session.commit()
+        return removed

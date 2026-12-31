@@ -120,6 +120,25 @@ def test_observation_delete_security(client, app):
         assert db.session.get(Observation, obs_id) is None
 
 
+def test_observation_delete_regista_auditoria(client, app):
+    """A eliminação de uma observação emite um registo de auditoria."""
+    u_id = create_user(app, "audit_obs", "audit_obs@example.com")
+    with app.app_context():
+        obs = Observation(target="M42", notes="Teste auditoria", user_id=u_id)
+        db.session.add(obs)
+        db.session.commit()
+        obs_id = obs.id
+
+    client.post("/auth/login", data={"username": "audit_obs", "password": "pass123"})
+    with patch("app.utils.audit_logger.info") as mock_audit:
+        resp = client.post(f"/observations/delete/{obs_id}", follow_redirects=True)
+    assert resp.status_code == 200
+    mock_audit.assert_called_once()
+    extra = mock_audit.call_args.kwargs["extra"]["audit"]
+    assert extra["action"] == "observation_delete"
+    assert extra["actor"] == "audit_obs"
+
+
 def test_observation_details_pagina_completa(client, app):
     """A página de detalhes mostra os metadados e as imagens associadas."""
     u_id = create_user(app, "detalhes_obs", "detalhes@example.com")

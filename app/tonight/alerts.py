@@ -199,6 +199,64 @@ def run_clean_sky_alert(
         return {"status": "error", "detail": str(exc)}
 
 
+def check_backup_failures(app) -> int:
+    """Notifica falhas recentes de backup (galeria ou base) uma única vez.
+
+    Chamado pelo healthcheck (timer de 2 em 2 min) quando existe canal ntfy ou
+    SMTP configurado. A deduplicação usa ``ExternalCache`` por ID de sessão
+    durante 24 h, para não repetir a mesma falha a cada ciclo.
+    """
+    from datetime import UTC, datetime, timedelta
+
+    from app.jobs import ExternalCacheService
+    from app.models import BackupSession
+
+    cfg = load_alert_config(app)
+    if not (cfg["ntfy_topic"] or cfg["email_cfg"]):
+        return 0
+
+    cutoff = datetime.now(UTC).replace(tzinfo=None) - timedelta(hours=24)
+    failed = (
+        BackupSession.query.filter(
+            BackupSession.status.in_(("failed", "timeout")),
+            BackupSession.started_at >= cutoff,
+        )
+        .order_by(BackupSession.started_at.desc())
+        .limit(10)
+        .all()
+    )
+    sent = 0
+    for session in failed:
+        dedup_key = f"backup_failure_notified:{session.id}"
+        try:
+            if ExternalCacheService.get(dedup_key) is not None:
+                continue
+        except Exception:
+            logger.debug("Falha ao consultar dedup de alerta de backup.", exc_info=True)
+        sample = (session.error_sample or "sem detalhe")[:300]
+        message = "\n".join(
+            [
+                "AstroTools: falha no backup!",
+                f"Origem: {session.triggered_by} | Estado: {session.status}",
+                f"Início: {session.started_at:%d/%m/%Y %H:%M} UTC",
+                f"Detalhe: {sample}",
+            ]
+        )
+        if cfg["ntfy_topic"]:
+            ok = send_ntfy(
+                message, cfg["ntfy_topic"], cfg["ntfy_base_url"], "AstroTools: backup falhou"
+            )
+        else:
+            ok = send_email(message, cfg["email_cfg"])
+        if ok:
+            try:
+                ExternalCacheService.set(dedup_key, {"session_id": session.id}, ttl_seconds=86400)
+            except Exception:
+                logger.debug("Falha ao guardar dedup de alerta de backup.", exc_info=True)
+            sent += 1
+    return sent
+
+
 def load_alert_config(app) -> dict:
     """Lê a configuração do alerta das variáveis de ambiente da aplicação."""
     email_cfg = None

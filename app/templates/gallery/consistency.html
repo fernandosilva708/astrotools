@@ -64,6 +64,10 @@
 <article>
     <h2 data-i18n="gallery_consistency_missing_title">Registos sem ficheiro no disco</h2>
     <p data-i18n="gallery_consistency_missing_note">Estes registos apontam para ficheiros que já não existem no disco. Nenhuma acção automática é tomada: uma montagem remota desmontada (ex.: CIFS) pode fazer os ficheiros parecerem em falta. Verifique manualmente antes de eliminar os registos.</p>
+    <form method="post" action="{{ url_for('gallery.consistency_repair') }}">
+        <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+        <button type="submit" class="secondary" data-confirm-i18n="gallery_consistency_repair_confirm" data-confirm="Marcar como guardados no remoto apenas os registos com backup verificado?" data-i18n="gallery_consistency_repair_btn">Marcar registos verificados no backup</button>
+    </form>
     <div class="table-responsive">
         <table>
             <thead>

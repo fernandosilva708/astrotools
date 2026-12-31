@@ -173,7 +173,9 @@ def _delete_remote_snapshot(dest: str, name: str) -> bool:
     return True
 
 
-def prune_old_snapshots(remote: str, keep: int | None = None) -> tuple[int, int]:
+def prune_old_snapshots(
+    remote: str, keep: int | None = None, *, actor: str = "cli"
+) -> tuple[int, int]:
     """Poda os snapshots antigos do remoto, mantendo apenas os mais recentes.
 
     Devolve ``(mantidos, removidos)``. Só remove ficheiros cujo nome segue o
@@ -215,6 +217,15 @@ def prune_old_snapshots(remote: str, keep: int | None = None) -> tuple[int, int]
         if _delete_remote_snapshot(dest, name):
             removed += 1
             logger_sync.info("Snapshot antigo removido do remoto: %s", name)
+    if removed:
+        from app.utils import audit_action
+
+        audit_action(
+            "backup_prune_snapshots",
+            actor=actor,
+            count=removed,
+            reason=f"política de retenção keep={keep}",
+        )
     return keep, removed
 
 
@@ -390,7 +401,7 @@ def run_database_backup(*, triggered_by: str = "ui", user_id: int | None = None)
                 # Retenção: após confirmar o snapshot novo, poda os antigos
                 # mantendo apenas os mais recentes (nunca apaga o que acabou
                 # de ser verificado).
-                kept, removed = prune_old_snapshots(remote)
+                kept, removed = prune_old_snapshots(remote, actor=triggered_by)
                 if removed:
                     summary += (
                         f" Retenção: {removed} snapshot(s) antigo(s) removido(s)"
@@ -442,3 +453,67 @@ def run_database_backup(*, triggered_by: str = "ui", user_id: int | None = None)
         "result": summary,
         "session_id": session.id,
     }
+
+
+def verify_sqlite_integrity(path: Path) -> bool:
+    """Confirma que ``path`` é uma base SQLite íntegra (PRAGMA integrity_check)."""
+    try:
+        with sqlite3.connect(f"file:{path}?mode=ro", uri=True) as conn:
+            row = conn.execute("PRAGMA integrity_check").fetchone()
+            return bool(row and row[0] == "ok")
+    except sqlite3.Error:
+        return False
+
+
+def download_snapshot(snapshot_name: str, dest_dir: Path) -> Path:
+    """Descarrega e verifica um snapshot remoto para ``dest_dir``.
+
+    Aceita apenas nomes no padrão ``astrotools-AAAAMMDD-HHMMSS.db`` (nunca
+    aceita caminhos arbitrários), confirma o tamanho via ``rclone lsjson`` e
+    a integridade SQLite antes de devolver o caminho local. Levanta
+    ``ValueError`` ou ``RuntimeError`` em caso de falha — o chamador (CLI)
+    decide como abortar com segurança.
+    """
+    if not isinstance(snapshot_name, str) or not _SNAPSHOT_NAME_RE.fullmatch(snapshot_name):
+        raise ValueError("Nome de snapshot inválido.")
+    remote = (get_runtime_config("RCLONE_REMOTE", "") or "").strip()
+    if not remote:
+        raise RuntimeError("RCLONE_REMOTE não está configurado.")
+    dest = database_backup_dest(remote)
+    dest_dir = Path(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    # Tamanho esperado no remoto (verificação independente do returncode).
+    ls = subprocess.run(
+        ["rclone", "lsjson", f"{dest}/{snapshot_name}", "--retries", "3"],
+        capture_output=True,
+        text=True,
+        timeout=RCLONE_SUBPROCESS_TIMEOUT_S,
+    )
+    if ls.returncode != 0:
+        raise RuntimeError(f"lsjson do snapshot falhou: {(ls.stderr or '').strip()[:300]}")
+    try:
+        entries = json.loads(ls.stdout or "[]")
+    except ValueError as exc:
+        raise RuntimeError("lsjson do snapshot devolveu JSON inválido.") from exc
+    expected_size = None
+    for entry in entries:
+        if isinstance(entry, dict) and entry.get("Name") == snapshot_name:
+            expected_size = entry.get("Size")
+            break
+    if expected_size is None:
+        raise RuntimeError(f"Snapshot {snapshot_name} não encontrado no remoto.")
+
+    cmd = ["rclone", "copy", f"{dest}/{snapshot_name}", str(dest_dir), "--retries", "3"]
+    result = subprocess.run(
+        cmd, capture_output=True, text=True, timeout=RCLONE_SUBPROCESS_TIMEOUT_S
+    )
+    if result.returncode != 0:
+        raise RuntimeError(f"rclone copy do snapshot falhou: {(result.stderr or '').strip()[:300]}")
+
+    local = dest_dir / snapshot_name
+    if not local.is_file() or local.stat().st_size != expected_size:
+        raise RuntimeError("Tamanho do snapshot descarregado diverge do remoto.")
+    if not verify_sqlite_integrity(local):
+        raise RuntimeError("O snapshot descarregado falhou a verificação de integridade SQLite.")
+    return local

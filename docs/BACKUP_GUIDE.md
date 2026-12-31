@@ -8,15 +8,23 @@ Certifique-se de que o `rclone` está instalado:
 sudo apt install rclone
 ```
 
-## 2. Configuração (Exemplo: Proton Drive / GDrive / OneDrive)
-1. Execute o assistente de configuração:
+## 2. Configuração (destinos usados em produção: Proton Drive e partilha CIFS)
+
+Em produção o AstroTools usa dois destinos verificados: **Proton Drive**
+(remoto `proton:AstroTools/gallery`) e uma partilha CIFS/SMB local montada
+(ex.: `//192.168.88.1/disco` em `/mnt/disco`, usada como caminho local).
+Qualquer backend do `rclone` funciona, mas os exemplos abaixo cobrem os
+destinos suportados.
+
+1. Execute o assistente de configuração (alternativa à configuração em linha de comandos abaixo):
    ```bash
    rclone config
    ```
 2. Escolha `n` (New remote).
-3. Dê um nome (ex: `astro_backup`).
-4. Selecione o serviço (ex: `drive` para Google Drive, `onedrive`, etc.).
-5. Siga as instruções no navegador para autenticar.
+3. Dê um nome (ex: `proton`).
+4. Selecione o serviço (ex: `protondrive`; para um SMB local use um caminho
+   montado em vez de um remoto).
+5. Siga as instruções para autenticar.
 
 ### Proton Drive (sem browser)
 
@@ -73,7 +81,7 @@ As definições `RCLONE_REMOTE` e `RCLONE_PATH` também podem ser configuradas n
 > [!IMPORTANT]
 > O AstroTools executa `rclone copy` (e não `sync`): os ficheiros são copiados para o destino sem apagar remotamente ficheiros que já lá existam. Cada execução tem um limite de 3600 segundos no processo local e um `--timeout 10m` por transferência do rclone. Após uma cópia bem-sucedida **e verificação remota** (`rclone lsjson`: nome e tamanho), as imagens concerned são marcadas com `backup_status=True` e `upload_status='uploaded'`. O estado da tarefa é persistido na tabela `background_jobs`, pelo que os botões da UI e o CLI manual partilham o mesmo lock atómico e nunca correm em simultâneo. Na importação USB do Seestar, as imagens são copiadas para a pasta da galeria e os originais só são removidos depois de confirmados na base de dados; a sincronização e a desmontagem (`sync` + `umount`) são executadas num bloco de limpeza garantido, mesmo que o `sync` exceda o tempo limite.
 
-## 5. Pipeline de cópia em duas fases (Seestar → Raspberry Pi → Cloud)
+## 4. Pipeline de cópia em duas fases (Seestar → Raspberry Pi → Cloud)
 
 O pipeline completo tem três fases:
 
@@ -100,13 +108,14 @@ Diagnóstico e recuperação por CLI (partilham o mesmo lock atómico da UI):
 .venv/bin/python scripts/backup-sync.py purge        # Fase C (retenção local)
 .venv/bin/python scripts/backup-sync.py database    # cópia da base de dados
 .venv/bin/python scripts/backup-sync.py prune       # poda manual dos snapshots antigos
+.venv/bin/python scripts/backup-sync.py restore-db --yes  # restaura o snapshot mais recente (verifica tamanho e integridade SQLite)
 ```
 
 O estado em tempo real (incluindo o número de imagens pendentes, enviadas e a última sessão) está disponível em `/backup/status.json` para utilizadores administradores, e no cartão **Pipeline de cópia** da página `/backup`.
 
 A mesma página inclui o cartão **Histórico de Sessões**: todas as execuções registadas em `backup_sessions` (UI, CLI e timers partilham a mesma tabela), paginadas por 10 e com filtro por estado (em curso, concluída, parcial, falhou, timeout). Cada linha mostra a data/hora no fuso do utilizador, a origem (interface, CLI ou timer) e as contagens de ficheiros copiados, verificados e totais — útil para auditar execuções passadas sem consultar a base de dados diretamente.
 
-## 4. Montagem USB do Seestar sem `sudo` (`udisks2` + `udev`)
+## 5. Montagem USB do Seestar sem `sudo` (`udisks2` + `udev`)
 A importação USB tenta primeiro montar e desmontar através de `udisksctl` (`udisks2`), dispensando permissões `sudo`. Na Raspberry Pi, instale os ficheiros fornecidos em `systemd/`:
 ```bash
 sudo cp systemd/99-seestar-udisks2.rules /etc/udev/rules.d/

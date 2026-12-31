@@ -45,6 +45,10 @@ scratch/
 # OpenCode local settings
 opencode.json
 
+# Node (ESLint local)
+node_modules/
+package-lock.json
+
 # Cobertura de testes (pytest-cov)
 .coverage
 htmlcov/

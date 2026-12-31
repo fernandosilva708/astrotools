@@ -354,6 +354,16 @@ cp ./restauracao/astrotools-AAAAMMDD-HHMMSS.db instance/astrotools.db
 sudo systemctl start astrotools.service
 ```
 
+**Forma recomendada (automatizada):** o CLI restaura o snapshot mais recente
+(ou um nome concreto com `--snapshot`), verifica o tamanho contra `rclone lsjson`
+e a integridade SQLite antes de substituir a base, cria uma cópia
+`astrotools.db.pre-restore-*` e gere a paragem/reinício do serviço:
+
+```bash
+.venv/bin/python scripts/backup-sync.py restore-db --yes
+.venv/bin/python scripts/backup-sync.py restore-db --snapshot astrotools-20261226-120000.db --yes
+```
+
 ---
 
 ## ❓ Resolução de Problemas Comuns

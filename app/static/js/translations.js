@@ -349,6 +349,9 @@ const TRANSLATIONS = {
     gallery_consistency_back: 'Voltar à Galeria',
     gallery_consistency_registered: '{count} imagem(ns) registada(s) na galeria.',
     gallery_consistency_register_failed: 'Não foi possível registar os ficheiros: {error}',
+    gallery_consistency_repair_btn: 'Marcar registos verificados no backup',
+    gallery_consistency_repair_confirm: 'Marcar como guardados no remoto apenas os registos com backup verificado?',
+    gallery_consistency_repaired: '{count} registo(s) verificado(s) no remoto marcado(s) como no backup.',
     gallery_consistency_folder_missing: 'Pasta da galeria não encontrada: {path}',
     backup_verified_files: 'ficheiros verificados',
     // Controlo remoto do Seestar (erros JSON dos endpoints /backup/seestar/*).
@@ -981,6 +984,9 @@ const TRANSLATIONS = {
     gallery_consistency_back: 'Back to Gallery',
     gallery_consistency_registered: '{count} image(s) registered in the gallery.',
     gallery_consistency_register_failed: 'Could not register the files: {error}',
+    gallery_consistency_repair_btn: 'Mark backup-verified records',
+    gallery_consistency_repair_confirm: 'Only mark records whose remote backup was verified?',
+    gallery_consistency_repaired: '{count} backup-verified record(s) updated to "Original on backup".',
     gallery_consistency_folder_missing: 'Gallery folder not found: {path}',
     backup_verified_files: 'files verified',
     // Seestar remote control (JSON errors from /backup/seestar/* endpoints).
@@ -1613,6 +1619,9 @@ const TRANSLATIONS = {
     gallery_consistency_back: 'Retour à la Galerie',
     gallery_consistency_registered: "{count} image(s) enregistrée(s) dans la galerie.",
     gallery_consistency_register_failed: "Impossible d'enregistrer les fichiers : {error}",
+    gallery_consistency_repair_btn: 'Marquer les enregistrements vérifiés dans la sauvegarde',
+    gallery_consistency_repair_confirm: 'Marquer uniquement les enregistrements dont la sauvegarde distante est vérifiée ?',
+    gallery_consistency_repaired: '{count} enregistrement(s) vérifié(s) mis à jour « Original dans la sauvegarde ».',
     gallery_consistency_folder_missing: 'Dossier de la galerie introuvable : {path}',
     backup_verified_files: 'fichiers vérifiés',
     // Seestar remote control (JSON errors from /backup/seestar/* endpoints).
@@ -2245,6 +2254,9 @@ const TRANSLATIONS = {
     gallery_consistency_back: 'Torna alla Galleria',
     gallery_consistency_registered: '{count} immagine(i) registrata(e) nella galleria.',
     gallery_consistency_register_failed: 'Impossibile registrare i file: {error}',
+    gallery_consistency_repair_btn: 'Segna i record verificati nel backup',
+    gallery_consistency_repair_confirm: 'Segnare solo i record il cui backup remoto è verificato?',
+    gallery_consistency_repaired: '{count} record verificati aggiornati a « Originale nel backup ».',
     gallery_consistency_folder_missing: 'Cartella della galleria non trovata: {path}',
     backup_verified_files: 'file verificati',
     // Seestar remote control (JSON errors from /backup/seestar/* endpoints).
@@ -2877,6 +2889,9 @@ const TRANSLATIONS = {
     gallery_consistency_back: 'Zurück zur Galerie',
     gallery_consistency_registered: '{count} Bild(er) in der Galerie registriert.',
     gallery_consistency_register_failed: 'Dateien konnten nicht registriert werden: {error}',
+    gallery_consistency_repair_btn: 'Backup-verifizierte Einträge markieren',
+    gallery_consistency_repair_confirm: 'Nur Einträge markieren, deren Remote-Backup verifiziert ist?',
+    gallery_consistency_repaired: '{count} verifizierte Eintrag(e) auf „Original im Backup“ aktualisiert.',
     gallery_consistency_folder_missing: 'Galerieordner nicht gefunden: {path}',
     backup_verified_files: 'Dateien verifiziert',
     // Seestar remote control (JSON errors from /backup/seestar/* endpoints).

@@ -4,9 +4,11 @@
 import logging
 import os
 import sqlite3
+import uuid
+from contextvars import ContextVar
 
 from dotenv import load_dotenv
-from flask import Flask, current_app, has_app_context, jsonify, render_template, request
+from flask import Flask, current_app, g, has_app_context, jsonify, render_template, request
 from flask_login import LoginManager
 from flask_migrate import Migrate
 from flask_sqlalchemy import SQLAlchemy
@@ -22,6 +24,10 @@ db = SQLAlchemy()
 migrate = Migrate()
 login_manager = LoginManager()
 csrf = CSRFProtect()
+
+# Identificador de correlação propagado pelo ContextVar a pedidos HTTP e
+# tarefas em segundo plano (inclui threads do pool de autosolve).
+correlation_id: ContextVar[str | None] = ContextVar("astrotools_correlation_id", default=None)
 
 login_manager.login_view = "auth.login"
 login_manager.login_message = "Por favor inicie sessão para aceder a esta página."
@@ -58,6 +64,11 @@ def get_config(key, default=None):
         config = SystemSetting.query.filter_by(key=key).first()
         return config.value if config else default
     except Exception:
+        logging.getLogger(__name__).warning(
+            "Falha ao ler a configuração global '%s'; a usar o valor por defeito.",
+            key,
+            exc_info=True,
+        )
         return default
 
 
@@ -118,13 +129,19 @@ class _StructuredFormatter(logging.Formatter):
             import json
             from datetime import UTC, datetime
 
-            payload = {
+            payload: dict[str, object] = {
                 "ts": datetime.fromtimestamp(record.created, tz=UTC).isoformat(),
                 "level": record.levelname,
                 "logger": record.name,
                 "module": record.module,
                 "message": record.getMessage(),
             }
+            cid = correlation_id.get()
+            if cid:
+                payload["correlation_id"] = cid
+            audit = getattr(record, "audit", None)
+            if isinstance(audit, dict):
+                payload["audit"] = audit
             if record.exc_info:
                 payload["exc"] = self.formatException(record.exc_info)
             return json.dumps(payload, ensure_ascii=False)
@@ -313,6 +330,7 @@ def create_app(config_name=None):
     from app.dashboard.routes import dashboard_bp
     from app.ephemeris.routes import ephemeris_bp
     from app.gallery.routes import gallery_bp
+    from app.health.routes import health_bp
     from app.observations.routes import observations_bp
     from app.planner.routes import planner_bp
     from app.telescopius.routes import telescopius_bp
@@ -324,6 +342,7 @@ def create_app(config_name=None):
     app.register_blueprint(ephemeris_bp, url_prefix="/ephemeris")
     app.register_blueprint(telescopius_bp, url_prefix="/telescopius")
     app.register_blueprint(backup_bp, url_prefix="/backup")
+    app.register_blueprint(health_bp)
     app.register_blueprint(dashboard_bp, url_prefix="/")
     app.register_blueprint(config_bp, url_prefix="/config")
     app.register_blueprint(observations_bp, url_prefix="/observations")
@@ -333,9 +352,17 @@ def create_app(config_name=None):
     # Registo de páginas semânticas de erro
     register_error_handlers(app)
 
+    @app.before_request
+    def _set_correlation_id():
+        """Atribui/propaga um ID de correlação para ligar pedidos e logs."""
+        cid = (request.headers.get("X-Request-ID") or "").strip() or uuid.uuid4().hex[:12]
+        correlation_id.set(cid)
+        g.correlation_id = cid
+
     @app.after_request
     def set_security_headers(response):
         """Adiciona headers de segurança base a todas as respostas."""
+        response.headers.setdefault("X-Request-ID", getattr(g, "correlation_id", ""))
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")

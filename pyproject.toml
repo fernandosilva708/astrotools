@@ -60,3 +60,10 @@ exclude_lines = [
 
 [tool.pyrefly]
 # Configuração base do verificador de tipos Pyrefly
+# flask_migrate não publica stubs de tipos; tratamos o módulo como Any.
+replace-imports-with-any = ["flask_migrate", "flask_migrate.*"]
+
+[tool.pyrefly.errors]
+# Coerções defensivas (str()/int() sobre valores vindos de .env, JSON ou BD)
+# são intencionais em runtime e geram ruído de "unnecessary-type-conversion".
+unnecessary-type-conversion = "ignore"

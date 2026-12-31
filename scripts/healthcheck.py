@@ -59,10 +59,40 @@ def check_systemd_service() -> tuple[bool, str]:
 
 
 def check_http() -> tuple[bool, str]:
-    """Confirma que a aplicação responde no endpoint público /auth/login."""
+    """Confirma que a aplicação responde e que o relatório /health.json não está vermelho.
+
+    Recua para /auth/login se o endpoint /health.json não existir (versões
+    anteriores da aplicação), mantendo compatibilidade durante o deploy.
+    """
     import requests
 
     port = os.environ.get("PORT", "5000")
+    health_url = f"http://127.0.0.1:{port}/health.json"
+    try:
+        resp = requests.get(health_url, timeout=10)
+        if resp.status_code == 200:
+            try:
+                payload = resp.json()
+            except (AttributeError, ValueError):
+                payload = None
+            if isinstance(payload, dict):
+                verdict = payload.get("verdict") or {}
+                level = verdict.get("level")
+                if level == "red":
+                    reasons = ", ".join(
+                        r.get("text", "") if isinstance(r, dict) else str(r)
+                        for r in (verdict.get("reasons") or [])[:3]
+                    )
+                    return (
+                        False,
+                        f"GET {health_url} → saúde vermelha: {reasons or 'ver /health.json'}",
+                    )
+                return True, f"GET {health_url} → 200 ({level or 'ok'})"
+        elif resp.status_code != 404:
+            return False, f"GET {health_url} → {resp.status_code}"
+    except requests.RequestException as exc:
+        return False, f"GET {health_url} falhou ({type(exc).__name__}: {exc})"
+
     url = f"http://127.0.0.1:{port}/auth/login"
     try:
         resp = requests.get(url, timeout=10)
@@ -93,6 +123,14 @@ def main() -> int:
         systemd_ok, systemd_detail = check_systemd_service()
         http_ok, http_detail = check_http()
         healthy = systemd_ok and http_ok
+
+        # Alertas de falha de backup (galeria/BD), deduplicados por sessão.
+        try:
+            from app.tonight.alerts import check_backup_failures
+
+            check_backup_failures(app)
+        except Exception:
+            print("healthcheck: AVISO: não foi possível verificar falhas de backup.")
 
         previous = ExternalCacheService.get(STATE_KEY)
         was_down = isinstance(previous, dict) and previous.get("state") == "down"

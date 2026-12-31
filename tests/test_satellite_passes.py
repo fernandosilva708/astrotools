@@ -275,10 +275,47 @@ def test_passes_route_coordenadas_invalidas(mock_get_satellite, auth_client):
     assert "latitude" in resp.get_json()["message"]
 
 
+def test_find_passes_varredura_vectorizada_uma_avaliacao():
+    """24 h de passagens usam uma única avaliação vectorizada da janela."""
+    t0 = datetime(2026, 6, 28, 0, 0, tzinfo=UTC)
+    inner = _FakePassObserver(t0, _triangular_curve([(100, 40, 60.0)]))
+    calls = {"vector": 0, "scalar": 0}
+
+    class _CountingObserver:
+        def at(self, t):
+            if isinstance(t, list):
+                calls["vector"] += 1
+            else:
+                calls["scalar"] += 1
+            return inner.at(t)
+
+    with patch("app.ephemeris.service.ts", _FakeTimescale()):
+        find_passes(_CountingObserver(), t0, hours=24, min_altitude_degrees=10.0)
+    assert calls["vector"] == 1
+    assert calls["scalar"] == 0  # refinação por bissecção sobre a série já calculada
+
+
 def test_passes_route_requires_login(client):
     """O endpoint de passagens exige autenticação."""
     resp = client.post("/ephemeris/passes", json={"satellite": "ISS (ZARYA)"})
     assert resp.status_code in (302, 401)
+
+
+@patch("app.ephemeris.routes.find_passes", return_value=[])
+@patch("app.ephemeris.routes.get_satellite")
+def test_passes_route_usa_cache_entre_pedidos_iguais(
+    mock_get_satellite, mock_find_passes, auth_client
+):
+    """Pedidos repetidos no mesmo bucket de 5 min não recalculam as passagens."""
+    satellite = MagicMock()
+    satellite.name = "ISS (ZARYA)"
+    mock_get_satellite.return_value = satellite
+    payload = {"satellite": "ISS (ZARYA)", "hours": 12, "min_altitude": 15}
+    r1 = auth_client.post("/ephemeris/passes", json=payload)
+    r2 = auth_client.post("/ephemeris/passes", json=payload)
+    assert r1.status_code == r2.status_code == 200
+    assert r1.get_json() == r2.get_json()
+    assert mock_find_passes.call_count == 1
 
 
 # ---------------------------------------------------------------------------

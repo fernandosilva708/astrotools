@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from unittest.mock import patch
 
 import pytest
 
@@ -237,3 +238,38 @@ def test_planet_object_windows_limiar_impossivel_sem_janelas():
     )
     assert windows is not None
     assert all(window is None for window in windows.values())
+
+
+def test_body_altitudes_over_uma_avaliacao_por_lote():
+    """Um lote de N minutos custa uma única avaliação vectorizada do corpo."""
+    import numpy as np
+
+    from app.ephemeris import planet_plan
+
+    class _Angle:
+        degrees = np.full(13, 42.0)
+
+    class _FakeObserver:
+        def __init__(self):
+            self.calls = 0
+
+        def at(self, times):
+            self.calls += 1
+            return self
+
+        def observe(self, body):
+            return self
+
+        def apparent(self):
+            return self
+
+        def altaz(self):
+            return (_Angle(), _Angle(), None)
+
+    observer = _FakeObserver()
+    minutes = [0, 100, 200, 300, 400, 500, 600, 700, 800, 900, 1000, 1100, 1200]
+    with patch.object(planet_plan, "_times_from_minutes", return_value=list(minutes)):
+        values = planet_plan.body_altitudes_over(observer, object(), _ORIGIN, minutes)
+    assert observer.calls == 1
+    assert float(values[0]) == 42.0
+    assert len(values) == len(minutes)

@@ -2,12 +2,22 @@
  * i18n.js - Simple translation engine for AstroTools
  */
 
+// Idiomas suportados pela aplicação (mesmos 5 locales de translations.js).
+// Qualquer outro valor (localStorage ou navigator.language) recua para PT,
+// evitando que t() devolva a chave crua em browsers com locale não suportado.
+const SUPPORTED_LANGUAGES = ['pt', 'en', 'fr', 'it', 'de'];
+
 function getLanguage() {
-    return localStorage.getItem('language') || navigator.language.split('-')[0] || 'pt';
+    const stored = localStorage.getItem('language');
+    if (stored && SUPPORTED_LANGUAGES.includes(stored)) {
+        return stored;
+    }
+    const browser = (navigator.language || '').split('-')[0].toLowerCase();
+    return SUPPORTED_LANGUAGES.includes(browser) ? browser : 'pt';
 }
 
 function setLanguage(lang) {
-    if (TRANSLATIONS[lang]) {
+    if (SUPPORTED_LANGUAGES.includes(lang) && TRANSLATIONS[lang]) {
         localStorage.setItem('language', lang);
         applyTranslations();
         document.documentElement.lang = lang;
@@ -17,7 +27,8 @@ function setLanguage(lang) {
 
 function t(key, vars) {
     const lang = getLanguage();
-    let value = (TRANSLATIONS[lang] && TRANSLATIONS[lang][key]) || key;
+    const locale = TRANSLATIONS[lang] || TRANSLATIONS['pt'] || {};
+    let value = locale[key] || (TRANSLATIONS['pt'] && TRANSLATIONS['pt'][key]) || key;
     // Fallback opcional como string (segundo argumento): quando a chave não
     // existe no locale ativo, mostra o fallback em vez da própria chave.
     // É o mecanismo esperado por telescopius.js, por exemplo.

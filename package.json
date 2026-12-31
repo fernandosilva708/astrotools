@@ -1,0 +1,12 @@
+{
+  "name": "astrotools-lint",
+  "private": true,
+  "description": "Ferramentas de lint do frontend da AstroTools (apenas desenvolvimento).",
+  "scripts": {
+    "lint:js": "eslint app/static/js"
+  },
+  "devDependencies": {
+    "eslint": "^9.0.0",
+    "globals": "^16.0.0"
+  }
+}

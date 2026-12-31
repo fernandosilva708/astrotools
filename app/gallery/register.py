@@ -234,3 +234,29 @@ def check_gallery_consistency(
         "missing_total": missing_total,
         "list_limit": list_limit,
     }
+
+
+def mark_backed_up_missing_as_purged() -> int:
+    """Marca como ``purged`` registos sem ficheiro local mas verificados no remoto.
+
+    Só toca em imagens que tenham ``backup_status=True`` e ``remote_path``
+    preenchido (isto é, cuja cópia na nuvem foi confirmada pela Fase B),
+    preservando a miniatura em cache e o selo "Original no backup". Registos
+    sem confirmação remota são deixados intactos para revisão manual, evitando
+    perder dados por uma montagem CIFS temporariamente desligada.
+    """
+    now = datetime.now(UTC).replace(tzinfo=None)
+    changed = 0
+    for image in GalleryImage.query.filter(
+        GalleryImage.upload_status != "purged",
+        GalleryImage.backup_status.is_(True),
+        GalleryImage.remote_path.isnot(None),
+    ).all():
+        if image.filepath and Path(image.filepath).is_file():
+            continue
+        image.upload_status = "purged"
+        image.purged_at = now
+        changed += 1
+    if changed:
+        db.session.commit()
+    return changed

@@ -8,6 +8,7 @@ por defeito seguros e leitura de variáveis de ambiente.
 import os
 from pathlib import Path
 
+from cryptography.fernet import Fernet
 from dotenv import load_dotenv
 
 # Directório base da aplicação (raiz do projecto)
@@ -109,10 +110,13 @@ class Config:
     # O tema escuro (R2-8) NÃO requer relaxamento: o theme.js apenas define o
     # atributo data-theme via setAttribute (não é conteúdo inline) e a folha
     # usa seletores de atributo simples num ficheiro externo.
+    # Chart.js 4.5.0 é servido localmente em app/static/js/vendor/ (sem CDN),
+    # permitindo que os gráficos funcionem offline na Raspberry Pi e mantendo
+    # script-src restrito a 'self'.
     CONTENT_SECURITY_POLICY = os.getenv(
         "CONTENT_SECURITY_POLICY",
         "default-src 'self'; "
-        "script-src 'self' https://cdn.jsdelivr.net; "
+        "script-src 'self'; "
         "style-src 'self'; "
         "img-src 'self' data:; "
         "connect-src 'self'; "
@@ -194,6 +198,17 @@ class TestingConfig(Config):
     SQLALCHEMY_DATABASE_URI = "sqlite:///:memory:"
 
 
+def is_valid_fernet_key(value: str | None) -> bool:
+    """Indica se ``value`` é uma chave Fernet válida (base64 urlsafe de 32 bytes)."""
+    if not value:
+        return False
+    try:
+        Fernet(value.encode())
+        return True
+    except (ValueError, TypeError):
+        return False
+
+
 class ProductionConfig(Config):
     """Configuração destinada à execução em produção (Raspberry Pi 5 / Servidor)."""
 
@@ -206,6 +221,10 @@ class ProductionConfig(Config):
     @classmethod
     def init_app(cls, app):
         """Validações estritas de segurança para o ambiente de produção."""
+        # Cookies de sessão apenas via HTTPS por defeito; SESSION_COOKIE_SECURE=0
+        # permite opt-out explícito em instalações LAN servidas só por HTTP.
+        app.config["SESSION_COOKIE_SECURE"] = os.getenv("SESSION_COOKIE_SECURE", "1") == "1"
+
         secret = app.config.get("SECRET_KEY")
         chaves_inseguras = {
             "chave-secreta-padrao-desenvolvimento",
@@ -225,6 +244,24 @@ class ProductionConfig(Config):
                 "ERRO DE SEGURANÇA: SECRET_KEY em produção deve ter pelo menos 32 "
                 "caracteres aleatórios. Gere uma com: python -c "
                 '"import secrets; print(secrets.token_hex(32))"'
+            )
+
+        # A encriptação de campos sensíveis (ex.: astrometry_api_key) não pode
+        # depender silentemente de SECRET_KEY em produção. Exige-se FERNET_KEY
+        # válida; ALLOW_FERNET_FALLBACK=1 documenta uma migração legada explícita.
+        fernet_key = os.getenv("FERNET_KEY", "")
+        if not is_valid_fernet_key(fernet_key):
+            if os.getenv("ALLOW_FERNET_FALLBACK", "0") != "1":
+                raise ValueError(
+                    "ERRO DE SEGURANÇA: FERNET_KEY válida é obrigatória em produção. "
+                    "Gere uma com: python -c "
+                    '"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"'
+                )
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "ALLOW_FERNET_FALLBACK=1: a derivar a chave Fernet de SECRET_KEY "
+                "(modo legado; migre os campos cifrados para FERNET_KEY)."
             )
 
 

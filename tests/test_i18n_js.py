@@ -58,7 +58,7 @@ Object.defineProperty(globalThis, "localStorage", {{
     writable: true,
 }});
 Object.defineProperty(globalThis, "navigator", {{
-    value: {{ language: "pt-PT" }},
+    value: {{ language: {json.dumps(str(script.get("navigatorLanguage", "pt-PT")))} }},
     configurable: true,
     writable: true,
 }});
@@ -363,3 +363,32 @@ def test_troca_de_idioma_por_delegacao_de_clique(node, tmp_path):
         tmp_path,
     )
     assert result == {"prevented": True, "stored": "en", "reloads": 1, "otherPrevented": False}
+
+
+def test_idioma_browser_nao_suportado_recua_para_pt(node, tmp_path):
+    """Browser em locale não suportado (ex.: es) não devolve chaves cruas em t()."""
+    result = _run_i18n_js(
+        node,
+        {
+            "navigatorLanguage": "es-ES",
+            "evaluate": "({lang: getLanguage(), hello: t('hello'), fallback: t('x', 'PT')})",
+        },
+        tmp_path,
+    )
+    assert result == {"lang": "pt", "hello": "Olá", "fallback": "PT"}
+
+
+def test_localstorage_invalido_ignorado_em_favor_do_browser(node, tmp_path):
+    """Valor inválido em localStorage não bloqueia o idioma detetado no browser."""
+    result = _run_i18n_js(
+        node,
+        {
+            "navigatorLanguage": "en-GB",
+            "evaluate": """(() => {
+                localStorage.setItem("language", "zz");
+                return {lang: getLanguage(), hello: t("hello")};
+            })()""",
+        },
+        tmp_path,
+    )
+    assert result == {"lang": "en", "hello": "Hello"}

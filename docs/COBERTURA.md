@@ -54,10 +54,12 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 - **`backup`** (~68% no pacote): `routes.py` (61%) — rotas de estado/diagnóstico e caminhos de erro do rclone.
 - **`config`** (63%), **`health`** (61%): rotas de administração e verificações de integridade.
 
-## Estado atual — 25/12/2026
+## Estado atual — 31/12/2026
 
-- **Suite:** **1011 testes**, todos a passar (Linux e Windows no CI).
-- **Cobertura global:** **99,87%** (5263/5270 declarações; 7 em falta).
+- **Suite:** **1578 testes**, todos a passar também em ordem inversa.
+- **Cobertura global:** meta mínima do CI reforçada para **95%** (`--cov-fail-under=95`).
+- Melhorias de qualidade do ciclo P1–P5: fallback i18n para locale não suportado (nunca devolve chaves cruas), Chart.js 4.5.0 servido localmente em `app/static/js/vendor/` (CSP `script-src 'self'`, sem CDN), endpoint `/health.json` (loopback para o healthcheck; administradores fora de loopback), cookie de sessão `Secure` e `FERNET_KEY` obrigatória em produção, limpeza automática de `external_cache` expirado, cache persistente de 5 min em `/ephemeris/passes` e `/planner/chart/<obj>`, CLI `scripts/backup-sync.py restore-db --yes`, botão de reparação na consistência disco↔BD (marca como `purged` apenas registos com backup remoto verificado), alertas de falha de backup via healthcheck (dedup por sessão), correlation ID (`X-Request-ID`) nos logs JSON, auditoria estruturada de acções destrutivas, `load_user` tolerante a cookies inválidos, CI com cobertura 95%, Bandit, ESLint e Dependabot; testes de orçamento de performance (varredura vectorizada de passagens e planetas) e guardas de sincronização da documentação/CI.
+- **Cobertura global histórica:** **99,87%** (5263/5270 declarações; 7 em falta).
 - Todos os módulos do pacote `app/` estão a **100%**, com a única exceção de
   `app/astrometry/services.py` (99%), cujas 7 linhas em falta são ramos
   defensivos **inalcançáveis**:
@@ -123,5 +125,6 @@ A configuração de cobertura está em `pyproject.toml` (`[tool.coverage.run]`,
 
 | 25/12/2026 | 1162 testes | 99,69% | Página de detalhes de observação (`/observations/details/<id>`): fecha a lacuna do diário — antes só havia lista/edição/eliminação e o link "ver no diário" da galeria não tinha para onde ir. Mostra metadados (alvo, data/hora no fuso local, RA/Dec, notas) e as imagens associadas com miniaturas; a lista do diário ganha o botão "Detalhes" e a ficha da galeria liga directamente à página da observação. 4 chaves i18n novas nos 5 locales; +6 testes. |
 | 26/12/2026 | 1162 testes | 99,69% | Correção das efemérides: para estrelas fixas e objetos de céu profundo (M31, M42…) o Skyfield não tem distância real e devolvia um valor sem sentido (~10¹⁴ "AU"); a rota `/ephemeris/calculate` passa a omitir o campo `distance` para `body_type == "star"` e o cliente esconde a linha da tabela. 2 testes actualizados (rota + harness JS). |
+| 31/12/2026 | 1578 testes | meta 95% | Ciclo de melhoramentos P1–P5 e endurecimento de qualidade: fallback i18n, Chart.js local (CSP `script-src 'self'`), `/health.json`, cookie `Secure` e `FERNET_KEY` em produção, limpeza de `external_cache`, cache de passagens/gráfico, CLI `restore-db`, reparação da consistência da galeria, alertas de falha de backup, correlation/audit logs, CI com cobertura 95% + Bandit + ESLint + Dependabot, testes de orçamento vectorizado e guardas de sincronização de docs/CI. |
 
 *Actualize esta tabela sempre que a meta ou a baseline mudarem de forma relevante.*

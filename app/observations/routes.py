@@ -20,7 +20,7 @@ from app.timezone_utils import (
     to_local_time,
     utc_now_naive,
 )
-from app.utils import LocationService, flash_i18n, format_exposure
+from app.utils import LocationService, audit_action, flash_i18n, format_exposure
 from app.weather.history import fetch_observation_weather
 
 logger = logging.getLogger(__name__)
@@ -449,5 +449,11 @@ def delete(obs_id):
 
     db.session.delete(obs)
     db.session.commit()
+    audit_action(
+        "observation_delete",
+        actor=current_user.username,
+        count=1,
+        reason=f"observação {obs.id}",
+    )
     flash_i18n("observation_deleted", "Observação eliminada com sucesso.", "success")
     return redirect(url_for("observations.index"))

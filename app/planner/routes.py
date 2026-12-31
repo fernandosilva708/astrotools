@@ -27,6 +27,7 @@ from app.ephemeris.window import (
     dark_intervals,
     moonless_intervals_for,
 )
+from app.jobs import ExternalCacheService
 from app.models import CelestialObject
 from app.timezone_utils import format_hm_local, format_phase_when, get_zoneinfo, to_local_time
 from app.utils import LocationService
@@ -356,6 +357,24 @@ def get_chart_data(object_name):
     search_dt, _, _ = _parse_search_datetime(request.args, local_tz)
     start_time = search_dt or datetime.now(UTC)
 
+    # Cache persistente de curta duração para o gráfico (13 avaliações do alvo
+    # + 13 da Lua): buckets de 5 min quando "agora", minuto exacto na pesquisa.
+    if search_dt is None:
+        bucket = start_time.replace(minute=(start_time.minute // 5) * 5, second=0, microsecond=0)
+    else:
+        bucket = start_time.replace(second=0, microsecond=0)
+    cache_key = (
+        f"chart:{object_name.lower()}:{lat:.3f}:{lon:.3f}:"
+        f"{getattr(local_tz, 'key', str(local_tz))}:{bucket.isoformat()}"
+    )
+    try:
+        cached = ExternalCacheService.get(cache_key)
+    except Exception:
+        logger.debug("Falha ao ler cache do gráfico do planeador.", exc_info=True)
+        cached = None
+    if isinstance(cached, dict) and "altitudes" in cached:
+        return jsonify(cached)
+
     # Procura primeiro na base de dados
     db_obj = CelestialObject.query.filter(CelestialObject.name.ilike(object_name)).first()
     target_body = None
@@ -442,4 +461,8 @@ def get_chart_data(object_name):
         payload["airmasses"] = airmasses
     if moon_altitudes is not None:
         payload["moon_altitudes"] = moon_altitudes
+    try:
+        ExternalCacheService.set(cache_key, payload, ttl_seconds=300)
+    except Exception:
+        logger.debug("Falha ao guardar cache do gráfico do planeador.", exc_info=True)
     return payload

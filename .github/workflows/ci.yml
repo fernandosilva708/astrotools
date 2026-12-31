@@ -60,7 +60,7 @@ jobs:
         run: |
           echo "::notice title=Ambiente de teste::$({ python -V; uname -srm; } | tr '\n' ' ')"
           set +e
-          pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70 2>&1 | tee pytest-output.log
+          pytest -q --cov=app --cov-report=term-missing --cov-fail-under=95 2>&1 | tee pytest-output.log
           status=$?
           set -e
           if [ "$status" -ne 0 ]; then
@@ -148,7 +148,7 @@ jobs:
         run: |
           echo "::notice title=Ambiente de teste::$({ python -V; uname -srm; } | tr '\n' ' ')"
           set +e
-          pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70 2>&1 | tee pytest-output.log
+          pytest -q --cov=app --cov-report=term-missing --cov-fail-under=95 2>&1 | tee pytest-output.log
           status=$?
           set -e
           if [ "$status" -ne 0 ]; then
@@ -156,6 +156,36 @@ jobs:
             echo "::error title=Suite de testes falhou (exit $status)::$tail_msg"
             exit "$status"
           fi
+
+  # Análise de segurança estática (Bandit) e lint do JavaScript (ESLint).
+  analise-extra:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Obter código-fonte
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Instalar Bandit
+        run: python -m pip install --upgrade pip && python -m pip install bandit==1.8.6
+
+      - name: Análise de segurança estática (Bandit)
+        run: bandit -q -r app scripts -ll -x tests
+
+      - name: Configurar Node para ESLint
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar ESLint
+        run: npm install --no-save eslint@9 globals
+
+      - name: Verificar JavaScript (ESLint)
+        run: npx --no-install eslint app/static/js
 
   # CD: deploy via SSH para o destino (Raspberry Pi ou outro host Linux).
   # Só corre no push para master/main e apenas se os secrets estiverem
@@ -202,6 +232,14 @@ jobs:
             --exclude 'uploads' \
             --exclude '__pycache__' \
             --exclude 'D80' \
+            --exclude '.playwright-mcp' \
+            --exclude '.screenshots-tmp' \
+            --exclude '.coverage' \
+            --exclude '.pytest_cache' \
+            --exclude '.ruff_cache' \
+            --exclude '.serena' \
+            --exclude 'opencode.json.old' \
+            --exclude 'node_modules' \
             -e "ssh -i ~/.ssh/id_deploy" \
             ./ "$SSH_DEPLOY_USER@$SSH_DEPLOY_HOST:$DEPLOY_PATH/"
 
@@ -226,4 +264,13 @@ jobs:
             fi
             sudo systemctl restart astrotools.service
             systemctl is-active astrotools.service
+            # Smoke test HTTP: confirma que a app responde e o veredicto de
+            # saúde não é vermelho (disco/BD/kernel/TLE/jobs/backup).
+            for _ in 1 2 3 4 5; do
+              if curl -fsS "http://127.0.0.1:\${PORT:-5000}/health.json" \
+                  | python -c 'import json,sys; d=json.load(sys.stdin); assert d["verdict"]["level"] != "red", d["verdict"]'; then
+                break
+              fi
+              sleep 2
+            done
           EOF

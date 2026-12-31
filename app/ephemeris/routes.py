@@ -32,6 +32,7 @@ from app.ephemeris.service import (
 )
 from app.ephemeris.sun import altitude_of, twilight_state
 from app.ephemeris.visibility import find_rise_set, find_transit
+from app.jobs import ExternalCacheService
 from app.observations.suggestions import user_target_suggestions
 from app.timezone_utils import format_hm_local, format_phase_when, get_user_timezone
 from app.utils import LocationService, format_exposure
@@ -470,15 +471,30 @@ def calculate_passes():
         min_altitude = PASS_MIN_ALTITUDE_DEGREES
     min_altitude = max(0.0, min(min_altitude, 80.0))
 
+    user_tz = get_user_timezone(current_user)
+    # Cache persistente de curta duração: a janela de previsão é ancorada num
+    # bucket de 5 minutos para evitar recalcular ~80 ms a cada pedido do mesmo
+    # utilizador/localização/satélite.
+    now = datetime.now(UTC)
+    bucket = now.replace(minute=(now.minute // 5) * 5, second=0, microsecond=0)
+    cache_key = (
+        f"passes:{satellite_name}:{lat:.3f}:{lon:.3f}:{int(elev)}:"
+        f"{hours}:{min_altitude:.1f}:{user_tz}:{bucket.isoformat()}"
+    )
+    try:
+        cached = ExternalCacheService.get(cache_key)
+    except Exception:
+        logger.debug("Falha ao ler cache de passagens.", exc_info=True)
+        cached = None
+    if isinstance(cached, dict) and "passes" in cached:
+        return jsonify(cached)
+
     # Vector topocêntrico directo (mesmo padrão do ramo satélite de
     # /ephemeris/calculate): satélite - local do observador.
     topos = wgs84.latlon(latitude_degrees=lat, longitude_degrees=lon, elevation_m=elev)
     observer = satellite - topos
-    passes = find_passes(
-        observer, datetime.now(UTC), hours=hours, min_altitude_degrees=min_altitude
-    )
+    passes = find_passes(observer, now, hours=hours, min_altitude_degrees=min_altitude)
 
-    user_tz = get_user_timezone(current_user)
     payload_passes = []
     for item in passes:
         duration_seconds = (item["end"] - item["start"]).total_seconds()
@@ -493,7 +509,12 @@ def calculate_passes():
                 "az_key": _azimuth_direction_key(item["azimuth"]),
             }
         )
-    return jsonify({"status": "success", "satellite": satellite.name, "passes": payload_passes})
+    payload = {"status": "success", "satellite": satellite.name, "passes": payload_passes}
+    try:
+        ExternalCacheService.set(cache_key, payload, ttl_seconds=300)
+    except Exception:
+        logger.debug("Falha ao guardar cache de passagens.", exc_info=True)
+    return jsonify(payload)
 
 
 @ephemeris_bp.route("/update_ephemeris", methods=["POST"])

@@ -159,3 +159,32 @@ def test_external_cache_roundtrip_e_actualizacao(app):
         assert ExternalCacheService.get("cache:ok") == {"version": 2}
         # Não criou uma segunda linha.
         assert ExternalCache.query.filter_by(cache_key="cache:ok").count() == 1
+
+
+def test_external_cache_limpeza_de_expirados(app):
+    """Entradas expiradas são apagadas automaticamente; válidas permanecem."""
+    agora = datetime.now(UTC).replace(tzinfo=None)
+    with app.app_context():
+        db.session.add(
+            ExternalCache(
+                cache_key="cache:antigo",
+                payload="{}",
+                fetched_at=agora - timedelta(days=2),
+                expires_at=agora - timedelta(days=1),
+            )
+        )
+        db.session.commit()
+        ExternalCacheService.set("cache:valido", {"ok": True}, ttl_seconds=900)
+        assert ExternalCache.query.filter_by(cache_key="cache:antigo").count() == 0
+        assert ExternalCacheService.get("cache:valido") == {"ok": True}
+        # Limpeza explícita também devolve a contagem de removidos.
+        db.session.add(
+            ExternalCache(
+                cache_key="cache:outro-antigo",
+                payload="{}",
+                fetched_at=agora - timedelta(days=2),
+                expires_at=agora - timedelta(seconds=1),
+            )
+        )
+        db.session.commit()
+        assert ExternalCacheService.cleanup_expired() == 1

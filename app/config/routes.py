@@ -2,6 +2,7 @@
 """Rotas e controladores de configuração de utilizador e definições globais."""
 
 import ipaddress
+import logging
 import re
 from collections.abc import Iterable
 from pathlib import Path
@@ -33,6 +34,8 @@ from app.models import CelestialObject, Location, SystemSetting, User
 from app.security import password_policy_message, validate_password_policy_items
 from app.timezone_utils import validate_timezone_name
 from app.utils import flash_i18n, validate_directory_setting, validate_path_text
+
+logger = logging.getLogger(__name__)
 
 config_bp = Blueprint("config", __name__)
 
@@ -366,7 +369,11 @@ def index():
                         if old_avatar_path.exists():
                             old_avatar_path.unlink()
                     except Exception:
-                        pass
+                        logger.debug(
+                            "Não foi possível remover o avatar anterior %s.",
+                            old_avatar_path,
+                            exc_info=True,
+                        )
 
                 avatar_filepath = avatar_dir / safe_name
                 avatar_file.save(avatar_filepath)

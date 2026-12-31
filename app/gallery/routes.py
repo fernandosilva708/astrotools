@@ -33,7 +33,11 @@ from app.gallery.ingest import (
     ingest_seestar_folder,
     unique_destination_path,
 )
-from app.gallery.register import check_gallery_consistency, register_existing_images
+from app.gallery.register import (
+    check_gallery_consistency,
+    mark_backed_up_missing_as_purged,
+    register_existing_images,
+)
 from app.gallery.stats import collect_gallery_stats
 from app.gallery.thumbs import ensure_thumbnail, thumbnail_path_for
 from app.jobs import BackgroundJobService
@@ -41,6 +45,7 @@ from app.models import GalleryImage, Observation, PlateSolveAttempt
 from app.timezone_utils import format_hm_local, get_user_timezone, to_local_time
 from app.utils import (
     LocationService,
+    audit_action,
     flash_i18n,
     format_exposure,
     get_gallery_upload_dir,
@@ -317,6 +322,12 @@ def index():
                 _remove_image_file(image)
                 db.session.delete(image)
             db.session.commit()
+            audit_action(
+                "gallery_bulk_delete",
+                actor=current_user.username,
+                count=len(images),
+                reason="eliminação em lote pelo utilizador",
+            )
             flash_i18n("gallery_images_deleted", "Imagens eliminadas.", "success")
 
         elif action == "associate":
@@ -575,6 +586,21 @@ def consistency_register():
         "{count} imagem(ns) registada(s) na galeria.",
         "success",
         count=summary["registered"],
+    )
+    return redirect(url_for("gallery.consistency"))
+
+
+@gallery_bp.route("/consistency/repair", methods=["POST"])
+@login_required
+@admin_required
+def consistency_repair():
+    """Marca registos sem ficheiro local cujo backup remoto foi verificado."""
+    count = mark_backed_up_missing_as_purged()
+    flash_i18n(
+        "gallery_consistency_repaired",
+        "{count} registo(s) verificado(s) no remoto marcado(s) como no backup.",
+        "success",
+        count=count,
     )
     return redirect(url_for("gallery.consistency"))
 
@@ -865,6 +891,12 @@ def delete(image_id):
     _remove_image_file(image)
     db.session.delete(image)
     db.session.commit()
+    audit_action(
+        "gallery_delete",
+        actor=current_user.username,
+        count=1,
+        reason=f"imagem {image.id}",
+    )
     flash_i18n("gallery_image_deleted", "Imagem eliminada com sucesso.", "success")
     return redirect(url_for("gallery.index"))
 

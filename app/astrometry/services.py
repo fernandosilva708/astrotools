@@ -363,7 +363,10 @@ class AstapPlateSolver:
             try:
                 return fits.Header.fromstring(normalized_lines, sep="\n")
             except Exception:
-                pass
+                logger.debug(
+                    "Cabeçalho WCS com quebras de linha não parseável; a tentar padding 80 colunas.",
+                    exc_info=True,
+                )
 
         padded = raw
         if len(padded) % 80:
@@ -592,7 +595,7 @@ class AstapPlateSolver:
             try:
                 os.remove(wcs_path)
             except Exception:
-                pass
+                logger.debug("Não foi possível remover o WCS antigo %s.", wcs_path, exc_info=True)
 
         try:
             proc = subprocess.run(
@@ -847,7 +850,9 @@ class AstrometryNetPlateSolver:
                         job_id = jobs[0]
                         break
             except Exception:
-                pass
+                logger.debug(
+                    "Falha ao consultar o estado de submissão no Astrometry.net.", exc_info=True
+                )
             time.sleep(poll_interval)
 
         if not job_id:
@@ -919,7 +924,7 @@ class AstrometryNetPlateSolver:
                             duration_ms=duration_ms,
                         )
             except Exception:
-                pass
+                logger.debug("Falha ao consultar o estado do job no Astrometry.net.", exc_info=True)
             time.sleep(poll_interval)
 
         duration_ms = int((time.time() - start_time) * 1000)

@@ -21,8 +21,12 @@ def test_content_security_policy_present(client):
     assert "frame-ancestors 'none'" in csp
     assert "base-uri 'self'" in csp
     assert "form-action 'self'" in csp
-    # Chart.js (planeador) é a única origem externa de scripts permitida
-    assert "https://cdn.jsdelivr.net" in csp
+    # Chart.js é servido localmente: nenhuma origem externa de scripts é necessária.
+    assert "https://cdn.jsdelivr.net" not in csp
+    script_src = next(
+        (part for part in csp.split(";") if part.strip().startswith("script-src")), ""
+    )
+    assert "'self'" in script_src
 
 
 def test_csp_script_src_has_no_unsafe_inline(client):

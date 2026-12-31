@@ -29,7 +29,7 @@ from flask import current_app
 from app import db, get_runtime_config
 from app.jobs import BackgroundJobService, utc_now_naive
 from app.models import BackupSession, GalleryImage
-from app.utils import resolve_project_path
+from app.utils import audit_action, resolve_project_path
 
 logger = logging.getLogger(__name__)
 
@@ -286,7 +286,7 @@ def run_phase_b(*, triggered_by: str = "ui", user_id: int | None = None) -> dict
     }
 
 
-def purge_local_uploaded() -> int:
+def purge_local_uploaded(*, actor: str = "cli") -> int:
     """Fase C: elimina localmente apenas ficheiros verificados no remoto (I1).
 
     Só actua sobre ``upload_status == 'uploaded'`` (marcado após verificação
@@ -310,6 +310,12 @@ def purge_local_uploaded() -> int:
     db.session.commit()
     if removed:
         logger_sync.info("Fase C: %s ficheiros locais eliminados após verificação remota.", removed)
+        audit_action(
+            "backup_purge_local",
+            actor=actor,
+            count=removed,
+            reason="ficheiros verificados no remoto via lsjson",
+        )
     return removed
 
 

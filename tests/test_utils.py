@@ -303,3 +303,19 @@ def test_flash_i18n_fallback_com_chaves_literais_mantem_se_sem_interpolar(app):
 
         payload = session["_flashes"][-1][1]
         assert payload["fallback"] == "Valor inválido: {'campo': 'x'}"
+
+
+def test_audit_action_emite_campos_estruturados():
+    """Acções destrutivas registam actor, contagem e motivo em log estruturado."""
+    from unittest.mock import patch
+
+    from app.utils import audit_action, audit_logger
+
+    with patch.object(audit_logger, "info") as mock_info:
+        audit_action("gallery_delete", actor="admin", count=2, reason="limpeza")
+    mock_info.assert_called_once()
+    extra = mock_info.call_args.kwargs["extra"]["audit"]
+    assert extra["action"] == "gallery_delete"
+    assert extra["actor"] == "admin"
+    assert extra["count"] == 2
+    assert extra["reason"] == "limpeza"

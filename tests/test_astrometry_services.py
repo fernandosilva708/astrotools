@@ -228,7 +228,7 @@ def test_set_api_key_strips_and_persists(user):
     AstrometrySettingsService.set_api_key("  abc123  ", user=user)
     assert user.astrometry_api_key == "abc123"
     AstrometrySettingsService.set_api_key(None, user=user)
-    assert user.astrometry_api_key is None
+    assert user.astrometry_api_key is None  # pyrefly: ignore[unnecessary-comparison]
 
 
 def test_mask_key_variants():

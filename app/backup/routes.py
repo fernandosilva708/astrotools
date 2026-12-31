@@ -257,7 +257,7 @@ def detect_seestar_usb():
                         if "seestar" in mnt_pt.lower() or mnt_pt.startswith("/media/"):
                             return mnt_pt, False
         except Exception:
-            pass
+            logger.debug("Não foi possível ler /proc/mounts para detetar o Seestar.", exc_info=True)
 
         # 3. Preferir montagem sem privilégios de root através do udisks2 (udisksctl + udev/polkit)
         if shutil.which("udisksctl"):

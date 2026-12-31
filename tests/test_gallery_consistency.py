@@ -176,3 +176,46 @@ def test_galeria_link_consistency_so_admin(client, app, tmp_path, monkeypatch):
     _login(client, "link_admin")
     html = client.get("/gallery/").get_data(as_text=True)
     assert "/gallery/consistency" in html
+
+
+def test_consistency_repair_marca_apenas_verificados_no_backup(client, app, tmp_path, monkeypatch):
+    """Só registos sem ficheiro e com backup confirmado passam a 'purged'."""
+    monkeypatch.setattr("app.gallery.register.get_gallery_upload_dir", lambda: tmp_path)
+    _create_user("cons_repair", is_admin=True)
+    _login(client, "cons_repair")
+
+    with app.app_context():
+        backed_up = GalleryImage(
+            filename="no_backup.fit",
+            filepath=str(tmp_path / "no_backup.fit"),
+            user_id=1,
+            backup_status=True,
+            remote_path="proton:AstroTools/gallery/no_backup.fit",
+            upload_status="pending",
+        )
+        not_backed_up = GalleryImage(
+            filename="sem_backup.fit",
+            filepath=str(tmp_path / "sem_backup.fit"),
+            user_id=1,
+            backup_status=False,
+            upload_status="pending",
+        )
+        db.session.add_all([backed_up, not_backed_up])
+        db.session.commit()
+
+    resp = client.post("/gallery/consistency/repair", follow_redirects=True)
+    assert resp.status_code == 200
+    with app.app_context():
+        assert (
+            GalleryImage.query.filter_by(filename="no_backup.fit").one().upload_status == "purged"
+        )
+        assert (
+            GalleryImage.query.filter_by(filename="sem_backup.fit").one().upload_status == "pending"
+        )
+    assert "marcado(s) como no backup" in resp.get_data(as_text=True)
+
+
+def test_consistency_repair_rejeita_nao_admin(client, app):
+    _create_user("cons_repair_plain")
+    _login(client, "cons_repair_plain")
+    assert client.post("/gallery/consistency/repair").status_code == 403

@@ -14,6 +14,29 @@ from flask_login import current_user
 from app.timezone_utils import DEFAULT_TIMEZONE
 
 logger = logging.getLogger(__name__)
+audit_logger = logging.getLogger("astrotools.audit")
+
+
+def audit_action(
+    action: str, *, actor: str, count: int = 0, reason: str = "", **details: Any
+) -> None:
+    """Regista uma acção destrutiva ou de retenção em log estruturado.
+
+    Os campos ``action``, ``actor`` (utilizador, ``cli`` ou ``system``),
+    ``count`` e ``reason`` são emitidos num objecto ``audit`` no formato JSON
+    e também presentes na mensagem de texto, permitindo auditoria em journald
+    ou no ficheiro ``backup_sync.log`` sem exigir uma tabela adicional na BD.
+    """
+    payload = {"action": action, "actor": actor, "count": int(count), "reason": reason, **details}
+    audit_logger.info(
+        "AUDIT %s actor=%s count=%d reason=%s",
+        action,
+        actor,
+        count,
+        reason,
+        extra={"audit": payload},
+    )
+
 
 # Intervalos reservados que não devem ser alcançados a partir do exterior
 _RESERVED_RANGES = (

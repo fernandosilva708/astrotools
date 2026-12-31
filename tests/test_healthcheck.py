@@ -61,6 +61,54 @@ def test_http_check_failure(healthcheck):
     assert "falhou" in detail
 
 
+def test_http_check_health_json_green(healthcheck):
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {"verdict": {"level": "green", "reasons": []}}
+
+    with patch("requests.get", return_value=FakeResponse()) as mock_get:
+        ok, detail = healthcheck.check_http()
+    assert ok is True
+    assert "health.json" in detail
+    assert "green" in detail
+    assert "/health.json" in mock_get.call_args[0][0]
+
+
+def test_http_check_health_json_red_falha(healthcheck):
+    class FakeResponse:
+        status_code = 200
+
+        def json(self):
+            return {
+                "verdict": {
+                    "level": "red",
+                    "reasons": [{"text": "Disco crítico"}],
+                }
+            }
+
+    with patch("requests.get", return_value=FakeResponse()):
+        ok, detail = healthcheck.check_http()
+    assert ok is False
+    assert "vermelha" in detail
+    assert "Disco crítico" in detail
+
+
+def test_http_check_recua_para_login_quando_health_404(healthcheck):
+    class Fake404:
+        status_code = 404
+
+    class FakeLogin:
+        status_code = 200
+
+    with patch("requests.get", side_effect=[Fake404(), FakeLogin()]) as mock_get:
+        ok, detail = healthcheck.check_http()
+    assert ok is True
+    assert "/auth/login" in detail
+    assert mock_get.call_count == 2
+
+
 # --- fluxo principal (main) --------------------------------------------------
 
 

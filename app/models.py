@@ -21,16 +21,32 @@ def get_cipher_key():
 
     Quando ``FERNET_KEY`` não está definida (ex: ambiente de testes), recua para o
     antigo comportamento de derivar a chave a partir de ``SECRET_KEY`` para manter
-    compatibilidade com dados existentes.
+    compatibilidade com dados existentes. Em produção a derivação silenciosa é
+    proibida: exige-se ``FERNET_KEY`` válida (ou ``ALLOW_FERNET_FALLBACK=1`` para
+    uma migração legada explícita).
     """
+    from config import is_valid_fernet_key
+
+    producao = os.getenv("APP_ENV") == "production"
+    permete_fallback_legado = os.getenv("ALLOW_FERNET_FALLBACK", "0") == "1"
     fernet_key = os.getenv("FERNET_KEY")
+
+    if producao and not permete_fallback_legado and not is_valid_fernet_key(fernet_key):
+        raise ValueError(
+            "ERRO DE SEGURANÇA: FERNET_KEY válida é obrigatória em produção. "
+            "Gere uma com: python -c "
+            '"from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"'
+        )
+
     if fernet_key:
-        # Tenta usar diretamente como chave Fernet válida (deve ser base64 de 32 bytes)
+        # Tenta usar diretamente como chave Fernet válida (base64 de 32 bytes)
         try:
             Fernet(fernet_key.encode())
             return fernet_key.encode()
         except Exception:
-            # Deriva uma chave Fernet válida a partir da string fornecida
+            if producao and not permete_fallback_legado:
+                raise ValueError("ERRO DE SEGURANÇA: FERNET_KEY inválida em produção.")
+            # Deriva uma chave Fernet válida a partir da string fornecida (legado)
             key_bytes = sha256(fernet_key.encode()).digest()
             return base64.urlsafe_b64encode(key_bytes)
 
@@ -50,8 +66,17 @@ def utc_now():
 
 @login_manager.user_loader
 def load_user(user_id):
-    """Carrega o utilizador para a sessão do Flask-Login."""
-    return db.session.get(User, int(user_id))
+    """Carrega o utilizador para a sessão do Flask-Login.
+
+    Um cookie de sessão manipulado pode conter um ID não numérico; devolver
+    ``None`` (em vez de deixar ``int()`` levantar ``ValueError``) faz o
+    Flask-Login tratar o pedido como anónimo sem 500.
+    """
+    try:
+        user_pk = int(user_id)
+    except (TypeError, ValueError):
+        return None
+    return db.session.get(User, user_pk)
 
 
 class SystemSetting(db.Model):

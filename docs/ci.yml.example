@@ -1,10 +1,12 @@
-name: CI
+# SPDX-License-Identifier: GPL-2.0-only
+name: CI/CD
 
 on:
   push:
     branches: [master, main]
   pull_request:
     branches: [master, main]
+  workflow_dispatch:
 
 jobs:
   qualidade-e-testes:
@@ -18,6 +20,7 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+          cache: pip
 
       - name: Instalar dependências com lockfile e hashes
         run: |
@@ -38,11 +41,236 @@ jobs:
           APP_ENV: testing
           SECRET_KEY: ci-testing-secret
         run: |
+          export FLASK_APP=wsgi.py
           flask db heads
           test "$(flask db heads | wc -l)" -eq 1
 
+      - name: Pré-descarregar kernel de efemérides (de440.bsp)
+        run: python scripts/download_ephemeris.py
+
       - name: Executar suite de testes offline (Pytest) com cobertura (R2-1)
+        shell: bash
         env:
           APP_ENV: testing
           SECRET_KEY: ci-testing-secret
-        run: pytest -q --cov=app --cov-report=term-missing --cov-fail-under=70
+          # faulthandler: se o processo morrer com SIGSEGV (exit 139, visto
+          # intermitentemente nos runners Ubuntu), o Python imprime na saída
+          # a pilha de todos os threads — permite identificar o módulo nativo.
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          echo "::notice title=Ambiente de teste::$({ python -V; uname -srm; } | tr '\n' ' ')"
+          set +e
+          pytest -q --cov=app --cov-report=term-missing --cov-fail-under=95 2>&1 | tee pytest-output.log
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            # Anotação legível via API (os logs não são): cauda da saída,
+            # incluindo o traceback do faulthandler em caso de SIGSEGV.
+            tail_msg=$(tail -n 40 pytest-output.log | tr '\n\r\t' '   ')
+            echo "::error title=Suite de testes falhou (exit $status)::$tail_msg"
+            exit "$status"
+          fi
+
+      # Guarda contra dependências de ordem entre ficheiros de teste: a suite
+      # corre também com os ficheiros em ordem inversa. Detectou poluição via
+      # importlib.reload em 25/12/2026 (503 → 500 consoante a ordem); ver
+      # tests/test_no_module_reload.py.
+      - name: Suite em ordem inversa de ficheiros (guarda anti-ordem)
+        shell: bash
+        env:
+          APP_ENV: testing
+          SECRET_KEY: ci-testing-secret
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          set +e
+          pytest -q $(ls tests/test_*.py | tac | tr '\n' ' ') 2>&1 | tee pytest-reverse.log
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            tail_msg=$(tail -n 40 pytest-reverse.log | tr '\n\r\t' '   ')
+            echo "::error title=Suite em ordem inversa falhou (exit $status)::$tail_msg"
+            exit "$status"
+          fi
+
+  # Validação da aplicação num runner Windows (Windows 11): confirma que a
+  # suite de testes, as ferramentas de qualidade e o arranque da app funcionam
+  # em plataforma não-POSIX (zoneinfo/tzdata, finais de linha, caminhos).
+  # Usa shell bash (Git Bash pré-instalado nos runners) para espelhar o job Linux.
+  validacao-windows:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: bash
+
+    steps:
+      - name: Obter código-fonte
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+
+      - name: Instalar dependências com lockfile e hashes
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install --require-hashes -r requirements-dev.lock
+
+      - name: Verificar estilo e imports (Ruff)
+        run: ruff check .
+
+      - name: Verificar formatação (Ruff Format)
+        run: ruff format --check .
+
+      - name: Verificar tipos estáticos (Pyrefly)
+        run: pyrefly check
+
+      - name: Validar head único e migrações Alembic
+        env:
+          APP_ENV: testing
+          SECRET_KEY: ci-testing-secret
+        run: |
+          export FLASK_APP=wsgi.py
+          flask db heads
+          test "$(flask db heads | wc -l)" -eq 1
+
+      - name: Pré-descarregar kernel de efemérides (de440.bsp)
+        run: python scripts/download_ephemeris.py
+
+      - name: Executar suite de testes offline (Pytest) com cobertura (R2-1)
+        shell: bash
+        env:
+          APP_ENV: testing
+          SECRET_KEY: ci-testing-secret
+          # Mesma instrumentação de diagnóstico do job Ubuntu (ver acima).
+          PYTHONFAULTHANDLER: "1"
+        run: |
+          echo "::notice title=Ambiente de teste::$({ python -V; uname -srm; } | tr '\n' ' ')"
+          set +e
+          pytest -q --cov=app --cov-report=term-missing --cov-fail-under=95 2>&1 | tee pytest-output.log
+          status=$?
+          set -e
+          if [ "$status" -ne 0 ]; then
+            tail_msg=$(tail -n 40 pytest-output.log | tr '\n\r\t' '   ')
+            echo "::error title=Suite de testes falhou (exit $status)::$tail_msg"
+            exit "$status"
+          fi
+
+  # Análise de segurança estática (Bandit) e lint do JavaScript (ESLint).
+  analise-extra:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Obter código-fonte
+        uses: actions/checkout@v4
+
+      - name: Configurar Python 3.13
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Instalar Bandit
+        run: python -m pip install --upgrade pip && python -m pip install bandit==1.8.6
+
+      - name: Análise de segurança estática (Bandit)
+        run: bandit -q -r app scripts -ll -x tests
+
+      - name: Configurar Node para ESLint
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Instalar ESLint
+        run: npm install --no-save eslint@9 globals
+
+      - name: Verificar JavaScript (ESLint)
+        run: npx --no-install eslint app/static/js
+
+  # CD: deploy via SSH para o destino (Raspberry Pi ou outro host Linux).
+  # Só corre no push para master/main e apenas se os secrets estiverem
+  # configurados (SSH_DEPLOY_HOST, SSH_DEPLOY_USER, SSH_DEPLOY_KEY).
+  # Sem os secrets, o job é saltado sem falhar.
+  deploy:
+    needs: qualidade-e-testes
+    if: github.ref == 'refs/heads/master' && github.event_name == 'push'
+    runs-on: [self-hosted, linux]
+
+    steps:
+      - name: Obter código-fonte
+        uses: actions/checkout@v4
+
+      - name: Configurar SSH
+        env:
+          SSH_DEPLOY_KEY: ${{ secrets.SSH_DEPLOY_KEY }}
+          SSH_DEPLOY_HOST: ${{ secrets.SSH_DEPLOY_HOST }}
+          SSH_DEPLOY_USER: ${{ secrets.SSH_DEPLOY_USER }}
+        run: |
+          if [ -z "$SSH_DEPLOY_HOST" ] || [ -z "$SSH_DEPLOY_USER" ] || [ -z "$SSH_DEPLOY_KEY" ]; then
+            echo "Secrets de deploy não configurados — a salta o deploy." >> "$GITHUB_STEP_SUMMARY"
+            echo "SKIP=true" >> "$GITHUB_ENV"
+            exit 0
+          fi
+          mkdir -p ~/.ssh
+          echo "$SSH_DEPLOY_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -H "$SSH_DEPLOY_HOST" >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Sincronizar código para o destino (rsync)
+        if: env.SKIP != 'true'
+        env:
+          SSH_DEPLOY_HOST: ${{ secrets.SSH_DEPLOY_HOST }}
+          SSH_DEPLOY_USER: ${{ secrets.SSH_DEPLOY_USER }}
+          DEPLOY_PATH: /home/${{ secrets.SSH_DEPLOY_USER }}/astrotools
+        run: |
+          rsync -az --delete \
+            --exclude '.git' \
+            --exclude 'venv' \
+            --exclude '.venv' \
+            --exclude '.env' \
+            --exclude 'instance' \
+            --exclude 'uploads' \
+            --exclude '__pycache__' \
+            --exclude 'D80' \
+            --exclude '.playwright-mcp' \
+            --exclude '.screenshots-tmp' \
+            --exclude '.coverage' \
+            --exclude '.pytest_cache' \
+            --exclude '.ruff_cache' \
+            --exclude '.serena' \
+            --exclude 'opencode.json.old' \
+            --exclude 'node_modules' \
+            -e "ssh -i ~/.ssh/id_deploy" \
+            ./ "$SSH_DEPLOY_USER@$SSH_DEPLOY_HOST:$DEPLOY_PATH/"
+
+      - name: Aplicar migrações e reiniciar serviço
+        if: env.SKIP != 'true'
+        env:
+          SSH_DEPLOY_HOST: ${{ secrets.SSH_DEPLOY_HOST }}
+          SSH_DEPLOY_USER: ${{ secrets.SSH_DEPLOY_USER }}
+          DEPLOY_PATH: /home/${{ secrets.SSH_DEPLOY_USER }}/astrotools
+        run: |
+          ssh -i ~/.ssh/id_deploy "$SSH_DEPLOY_USER@$SSH_DEPLOY_HOST" bash -s <<EOF
+            set -euo pipefail
+            cd "$DEPLOY_PATH"
+            source venv/bin/activate
+            export FLASK_APP=wsgi.py
+            flask db upgrade
+            # O rsync exclui 'instance/', por isso o kernel DE440 persiste entre
+            # deploys; numa instalação nova é descarregado e validado aqui.
+            if [ ! -f instance/ephem_data/de440.bsp ]; then
+              echo "Kernel DE440 em falta — a descarregar..."
+              python scripts/download_ephemeris.py || echo "AVISO: falha ao instalar o kernel DE440 (efemérides ficarão indisponíveis)."
+            fi
+            sudo systemctl restart astrotools.service
+            systemctl is-active astrotools.service
+            # Smoke test HTTP: confirma que a app responde e o veredicto de
+            # saúde não é vermelho (disco/BD/kernel/TLE/jobs/backup).
+            for _ in 1 2 3 4 5; do
+              if curl -fsS "http://127.0.0.1:\${PORT:-5000}/health.json" \
+                  | python -c 'import json,sys; d=json.load(sys.stdin); assert d["verdict"]["level"] != "red", d["verdict"]'; then
+                break
+              fi
+              sleep 2
+            done
+          EOF

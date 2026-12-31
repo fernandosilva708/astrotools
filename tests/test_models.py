@@ -134,3 +134,12 @@ def test_cipher_global_esta_inicializado():
     # O cipher é criado no import; garante que continua utilizável.
     token = models_module.cipher.encrypt(b"teste")
     assert models_module.cipher.decrypt(token) == b"teste"
+
+
+def test_sessao_com_user_id_invalido_nao_rebenta(client, app):
+    """IDs não numéricos no cookie de sessão não causam 500 (tratados como anónimo)."""
+    with client.session_transaction() as sess:
+        sess["_user_id"] = "nao-numerico"
+    response = client.get("/gallery/")
+    assert response.status_code in (302, 401)
+    assert response.status_code != 500

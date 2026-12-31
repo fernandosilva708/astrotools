@@ -599,3 +599,31 @@ def test_planner_chart_masa_de_aire_nula_abaixo_do_horizonte(
     # A série de altitude mantém o clamp a 0°, mas a masa de aire é null.
     assert data["altitudes"] == [0.0] * 13
     assert data["airmasses"] == [None] * 13
+
+
+@patch("app.planner.routes.planets")
+@patch("app.utils.LocationService.get_current_location")
+@patch("app.planner.routes.earth")
+@patch("app.planner.routes.ts")
+def test_planner_chart_usa_cache_entre_pedidos_iguais(
+    mock_ts, mock_earth, mock_location, mock_planets, auth_client
+):
+    """Pedidos repetidos no mesmo bucket não recalculam as 13 avaliações."""
+    from app.ephemeris.service import EphemerisDataUnavailable
+
+    mock_loc = MagicMock()
+    mock_loc.latitude = 40.0
+    mock_loc.longitude = -8.0
+    mock_location.return_value = mock_loc
+    mock_observer = MagicMock()
+    mock_earth.__add__.return_value = mock_observer
+    mock_altaz = MagicMock()
+    mock_altaz.degrees = 30.0
+    mock_observer.at().observe().apparent().altaz.return_value = (mock_altaz, mock_altaz, None)
+    mock_planets.__getitem__.side_effect = EphemerisDataUnavailable("sem kernel")
+
+    r1 = auth_client.get("/planner/chart/Polaris")
+    calls = mock_ts.utc.call_count
+    r2 = auth_client.get("/planner/chart/Polaris")
+    assert r1.get_json() == r2.get_json()
+    assert mock_ts.utc.call_count == calls

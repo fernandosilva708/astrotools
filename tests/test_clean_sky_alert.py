@@ -4,10 +4,13 @@
 import smtplib
 from unittest.mock import MagicMock, patch
 
+from app import db
 from app.jobs import BackgroundJobService
+from app.models import BackupSession
 from app.tonight.alerts import (
     JOB_LOCK_KEY,
     build_alert_message,
+    check_backup_failures,
     evaluate_tonight,
     load_alert_config,
     run_clean_sky_alert,
@@ -270,3 +273,18 @@ def test_load_alert_config_with_email_and_ntfy(app):
     assert cfg["email_cfg"]["to"] == "dest@ex.com"
     assert cfg["email_cfg"]["smtp_port"] == 465
     assert cfg["email_cfg"]["start_tls"] is False
+
+
+def test_check_backup_failures_notifica_uma_vez(app):
+    """Falhas recentes de backup são notificadas uma única vez (dedup)."""
+    app.config["NTFY_TOPIC"] = "alertas-teste"
+    with app.app_context():
+        failed = BackupSession(status="failed", triggered_by="cli", error_sample="rclone: 422")
+        ok = BackupSession(status="completed", triggered_by="ui")
+        db.session.add_all([failed, ok])
+        db.session.commit()
+        with patch("app.tonight.alerts.send_ntfy", return_value=True) as mock_ntfy:
+            assert check_backup_failures(app) == 1
+            assert check_backup_failures(app) == 0
+        assert mock_ntfy.call_count == 1
+        assert "422" in mock_ntfy.call_args[0][0]
