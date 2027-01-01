@@ -350,6 +350,7 @@ def create_app(config_name=None):
     from app.health.routes import health_bp
     from app.observations.routes import observations_bp
     from app.planner.routes import planner_bp
+    from app.sync.routes import sync_bp
     from app.telescopius.routes import telescopius_bp
     from app.weather.routes import weather_bp
 
@@ -366,6 +367,9 @@ def create_app(config_name=None):
     app.register_blueprint(observations_bp, url_prefix="/observations")
     app.register_blueprint(planner_bp, url_prefix="/planner")
     app.register_blueprint(weather_bp, url_prefix="/weather")
+    # API JSON de sincronização móvel (Bearer token, sem CSRF de sessão).
+    app.register_blueprint(sync_bp, url_prefix="/api/sync")
+    csrf.exempt(sync_bp)
 
     # Registo de páginas semânticas de erro
     register_error_handlers(app)

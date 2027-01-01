@@ -207,6 +207,7 @@ class GalleryImage(db.Model):
     filepath = db.Column(db.String(512), nullable=False)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True)
     created_at = db.Column(db.DateTime, default=utc_now, index=True)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now, nullable=True, index=True)
 
     # Dados de resolução astrométrica (Plate Solve)
     ra = db.Column(db.Float)  # Ascensão Reta em graus
@@ -275,6 +276,7 @@ class Observation(db.Model):
     dec = db.Column(db.Float)
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), index=True)
     created_at = db.Column(db.DateTime, default=utc_now, index=True)
+    updated_at = db.Column(db.DateTime, default=utc_now, onupdate=utc_now, nullable=True, index=True)
 
     # Relação: uma observação pode ter várias imagens associadas
     images = db.relationship("GalleryImage", backref="observation", lazy="dynamic")
@@ -435,3 +437,28 @@ class ExternalCache(db.Model):
 
     def __repr__(self):
         return f"<ExternalCache {self.cache_key}>"
+
+
+class SyncToken(db.Model):
+    """Token de acesso pessoal para sincronização móvel (API /api/sync).
+
+    Apenas o hash SHA-256 do token é persistido; o valor em claro só é
+    devolvido uma vez no login da API.
+    """
+
+    __tablename__ = "sync_tokens"
+
+    id = db.Column(db.Integer, primary_key=True)
+    user_id = db.Column(
+        db.Integer, db.ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True
+    )
+    token_hash = db.Column(db.String(64), unique=True, nullable=False, index=True)
+    created_at = db.Column(db.DateTime, default=utc_now, nullable=False)
+    last_used_at = db.Column(db.DateTime, nullable=True)
+    user = db.relationship("User", backref=db.backref("sync_tokens", lazy="dynamic"))
+
+    def __init__(self, **kwargs):
+        super().__init__(**kwargs)
+
+    def __repr__(self):
+        return f"<SyncToken #{self.id} user={self.user_id}>"
